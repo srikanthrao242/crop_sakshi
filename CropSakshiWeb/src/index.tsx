@@ -1,34 +1,10 @@
-import React from 'react';
-import ReactDOM from 'react-dom/client';
-import './index.css';
-import App from './App';
-import reportWebVitals from './reportWebVitals';
+import React from "react";
+import ReactDOM from "react-dom/client";
 import { BrowserRouter } from "react-router-dom";
-import { DevSupport } from "@react-buddy/ide-toolbox";
-import { ComponentPreviews, useInitial } from "./dev";
-import './components/Utils/date-extensions';
+import App from "./App";
 
-const script = document.createElement('script');
-script.src = 'https://checkout.razorpay.com/v1/checkout.js';
-script.async = true;
-document.body.appendChild(script);
-
-const root = ReactDOM.createRoot(
-    document.getElementById('root') as HTMLElement
-);
-root.render(
+ReactDOM.createRoot(document.getElementById("root") as HTMLElement).render(
     <React.StrictMode>
-        <BrowserRouter>
-            <DevSupport ComponentPreviews={ComponentPreviews}
-                useInitialHook={useInitial}
-            >
-                <App />
-            </DevSupport>
-        </BrowserRouter>
-    </React.StrictMode>
+        <BrowserRouter><App /></BrowserRouter>
+    </React.StrictMode>,
 );
-
-// If you want to start measuring performance in your app, pass a function
-// to log results (for example: reportWebVitals(console.log))
-// or send to an analytics endpoint. Learn more: https://bit.ly/CRA-vitals
-reportWebVitals();

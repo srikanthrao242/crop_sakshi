@@ -121,7 +121,7 @@ SELECT p.id                                   AS parcel_id,
            WHEN ov.crop_code IS NOT NULL THEN 'OFFICER_VERIFIED'
            WHEN fv.decision_code = 'CONFIRMED' THEN 'FARMER_CONFIRMED'
            WHEN fv.decision_code = 'CORRECTED' THEN 'DISPUTED'
-           WHEN lp.status_code IS NOT NULL THEN 'AWAITING_FARMER'
+           WHEN lp.status_code IS NOT NULL AND lp.status_code <> 'INSUFFICIENT_DATA' THEN 'AWAITING_FARMER'
            WHEN b.id IS NOT NULL THEN 'REPORTED_ONLY'
            ELSE 'NO_DATA'
            END                                AS register_status,

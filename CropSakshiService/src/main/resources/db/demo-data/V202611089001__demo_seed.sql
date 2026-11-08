@@ -19,8 +19,8 @@ DECLARE
     v_pw       VARCHAR := 'pbkdf2_sha256$120000$8BWoNIAVh+F6Vw++bynDgA==$HPBjGuvMia2f8TqgNUroFWhMG5G6+xUo+JxviVnG0T8=';
     v_src_demo UUID;
     v_geo_ok   UUID;
-    v_base_lon DOUBLE PRECISION := 78.8500;
-    v_base_lat DOUBLE PRECISION := 18.1000;
+    v_base_lon DOUBLE PRECISION := 79.3000;
+    v_base_lat DOUBLE PRECISION := 17.9500;
     v_dx       DOUBLE PRECISION := 0.00095; -- ~100 m
     v_dy       DOUBLE PRECISION := 0.00090; -- ~100 m
     v_n        INT;

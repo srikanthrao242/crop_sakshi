@@ -1,0 +1,94 @@
+import React, { PropsWithChildren, useCallback, useContext, useEffect, useMemo, useState } from "react";
+import { DictionaryActions, GeographyActions } from "../api/actions/Actions";
+import { DictionaryEntry, GeoUnit, Season } from "../api/Types";
+import { Lang, StringKey, strings } from "../i18n/strings";
+import { useAuth } from "./AuthContext";
+import { useNotify } from "./NotifyContext";
+
+const DICTIONARY_TYPES = ["CS_CROP", "CS_PREDICTION_STATUS", "CS_TASK_REASON", "CS_TASK_STATUS", "CS_ALERT_STATUS",
+    "CS_IRRIGATION", "CS_EVIDENCE_SOURCE", "CS_VERIFICATION_DECISION", "CS_PERMISSION_GROUP", "CS_GEO_LEVEL", "CS_PARCEL_SOURCE"];
+
+interface IAppContext {
+    lang: Lang;
+    toggleLang: () => void;
+    t: (key: StringKey) => string;
+    seasons: Season[];
+    season: Season | null;
+    setSeasonId: (id: string) => void;
+    villages: GeoUnit[];
+    villageId: string | null;
+    setVillageId: (id: string | null) => void;
+    selectedParcelId: string | null;
+    selectParcel: (id: string | null) => void;
+    dict: Record<string, DictionaryEntry[]>;
+    label: (typeCode: string, code?: string | null) => string;
+    refreshKey: number;
+    refresh: () => void;
+}
+
+const AppContext = React.createContext<IAppContext>(null as unknown as IAppContext);
+export const useApp = () => useContext(AppContext);
+
+const LANG_KEY = "cropsakshi.lang";
+
+export function AppProvider(props: PropsWithChildren) {
+    const { user } = useAuth();
+    const notify = useNotify();
+    const [lang, setLang] = useState<Lang>(() => {
+        try { return (localStorage.getItem(LANG_KEY) as Lang) || "en"; } catch { return "en"; }
+    });
+    const [seasons, setSeasons] = useState<Season[]>([]);
+    const [seasonId, setSeasonId] = useState<string | null>(null);
+    const [villages, setVillages] = useState<GeoUnit[]>([]);
+    const [villageId, setVillageId] = useState<string | null>(null);
+    const [selectedParcelId, selectParcel] = useState<string | null>(null);
+    const [dict, setDict] = useState<Record<string, DictionaryEntry[]>>({});
+    const [refreshKey, setRefreshKey] = useState(0);
+
+    useEffect(() => {
+        if (!user) return;
+        Promise.all([GeographyActions.seasons(), GeographyActions.villages(), DictionaryActions.byCodes(DICTIONARY_TYPES)])
+            .then(([s, v, d]) => {
+                setSeasons(s.payload);
+                // Default to the season whose window contains today, else the latest.
+                const today = new Date().toISOString().slice(0, 10);
+                const current = s.payload.find(x => x.startDate <= today && today <= x.endDate) ?? s.payload[0];
+                setSeasonId(prev => prev ?? current?.id ?? null);
+                setVillages(v.payload);
+                setVillageId(prev => prev ?? v.payload[0]?.id ?? null);
+                setDict(d.payload);
+            })
+            .catch(notify.error);
+    }, [user, notify.error]);
+
+    const toggleLang = useCallback(() => setLang(l => {
+        const next: Lang = l === "en" ? "te" : "en";
+        try { localStorage.setItem(LANG_KEY, next); } catch { /* ignore */ }
+        return next;
+    }), []);
+
+    const value = useMemo<IAppContext>(() => ({
+        lang,
+        toggleLang,
+        t: (key) => strings[lang][key],
+        seasons,
+        season: seasons.find(s => s.id === seasonId) ?? null,
+        setSeasonId,
+        villages,
+        villageId,
+        setVillageId,
+        selectedParcelId,
+        selectParcel,
+        dict,
+        label: (typeCode, code) => {
+            if (!code) return "—";
+            const e = dict[typeCode]?.find(x => x.code === code);
+            if (!e) return code;
+            return lang === "te" && e.displayNameTe ? e.displayNameTe : e.displayName;
+        },
+        refreshKey,
+        refresh: () => setRefreshKey(k => k + 1),
+    }), [lang, toggleLang, seasons, seasonId, villages, villageId, selectedParcelId, dict, refreshKey]);
+
+    return <AppContext.Provider value={value}>{props.children}</AppContext.Provider>;
+}

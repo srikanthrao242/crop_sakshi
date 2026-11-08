@@ -16,13 +16,22 @@ export default function TileLayoutComponent(props: WindowGridComponentProps) {
     const layoutContext = useLayout();
 
     useEffect(() => {
-        setLayouts({ lg: props.defaultLayout });
+        // Phones/tablets: stack tiles in reading order, full width; give short tiles more height.
+        const stacked: Layout[] = [...props.defaultLayout]
+            .sort((a, b) => a.y - b.y || a.x - b.x)
+            .reduce<Layout[]>((acc, l) => {
+                const y = acc.length ? acc[acc.length - 1].y + acc[acc.length - 1].h : 0;
+                return [...acc, { ...l, x: 0, y, w: 4, h: l.i === "KpiTile" ? 5 : Math.max(l.h, 5) }];
+            }, []);
+        setLayouts({ lg: props.defaultLayout, md: props.defaultLayout, sm: stacked, xs: stacked, xxs: stacked });
         layoutContext.updateConfigState(props?.preferenceKey ? props.preferenceKey : "no-key-defined");
+    // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [props?.preferenceKey]);
 
     const RenderChildren = React.useCallback(() => {
+        // eslint-disable-next-line react-hooks/exhaustive-deps
         if (layouts && layouts['lg']) {
-            return layouts['lg'].map((c, i) => (
+            return layouts['lg'].map((c) => (
                 <div key={c.i}>
                     <GetComponent {...c} />
                 </div>
@@ -47,14 +56,15 @@ export default function TileLayoutComponent(props: WindowGridComponentProps) {
                 overflowY: "auto",
                 overflowX: "hidden",
                 padding: '1px', // Padding around the layout
-                backgroundColor: '#f0f0f0', // Background color for the layout
+                backgroundColor: '#f3f4ef',
             }}
             onLayoutChange={updateLayout}
-            draggableHandle=".sms-tile-toolbar-container"
+            draggableHandle=".cs-tile-header"
             isDraggable={layoutContext.inEdit}
             isResizable={true}
             layouts={layouts || undefined}
             autoSize={true}
+            rowHeight={90}
             breakpoints={BreakPoints}
             cols={{ lg: 12, md: 12, sm: 4, xs: 4, xxs: 4 }}
         >

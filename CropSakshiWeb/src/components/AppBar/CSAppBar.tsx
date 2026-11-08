@@ -1,0 +1,108 @@
+import AdminPanelSettingsIcon from "@mui/icons-material/AdminPanelSettings";
+import AssignmentIcon from "@mui/icons-material/Assignment";
+import DashboardIcon from "@mui/icons-material/Dashboard";
+import EditIcon from "@mui/icons-material/Edit";
+import EditOffIcon from "@mui/icons-material/EditOff";
+import GrassIcon from "@mui/icons-material/Grass";
+import ListAltIcon from "@mui/icons-material/ListAlt";
+import LogoutIcon from "@mui/icons-material/Logout";
+import MapIcon from "@mui/icons-material/Map";
+import MenuIcon from "@mui/icons-material/Menu";
+import WarningAmberIcon from "@mui/icons-material/WarningAmber";
+import { AppBar, Box, Button, Divider, Drawer, IconButton, List, ListItemButton, ListItemIcon, ListItemText, ListSubheader, MenuItem, TextField, Toolbar, Tooltip, Typography, useMediaQuery, useTheme } from "@mui/material";
+import React, { useState } from "react";
+import { useLocation, useNavigate } from "react-router-dom";
+import { useApp } from "../../context/AppContext";
+import { useAuth } from "../../context/AuthContext";
+import { useLayout } from "../../context/LayoutContext";
+import { StringKey } from "../../i18n/strings";
+import { PAGES } from "../../pages/Layouts";
+
+const ICON: Record<string, React.JSX.Element> = {
+    dashboard: <DashboardIcon />, gisMap: <MapIcon />, parcels: <ListAltIcon />, verification: <AssignmentIcon />,
+    stress: <WarningAmberIcon />, users: <AdminPanelSettingsIcon />, roles: <AdminPanelSettingsIcon />,
+    dictionaries: <AdminPanelSettingsIcon />, audit: <AdminPanelSettingsIcon />,
+};
+const DRAWER = 230;
+
+export default function CSAppBar(props: React.PropsWithChildren) {
+    const { user, logout, has } = useAuth();
+    const app = useApp();
+    const layout = useLayout();
+    const nav = useNavigate();
+    const loc = useLocation();
+    const theme = useTheme();
+    const mobile = useMediaQuery(theme.breakpoints.down("md"));
+    const [open, setOpen] = useState(false);
+    const visible = PAGES.filter(p => has(...p.permissions));
+    const main = visible.filter(p => !p.path.startsWith("admin"));
+    const admin = visible.filter(p => p.path.startsWith("admin"));
+
+    const drawer = (
+        <Box sx={{ width: DRAWER }}>
+            <Toolbar />
+            {mobile && (
+                <Box sx={{ p: 1.5 }}>
+                    <TextField select fullWidth size="small" label={app.t("village")} value={app.villageId ?? ""}
+                        onChange={e => { app.setVillageId(e.target.value || null); app.selectParcel(null); setOpen(false); }}>
+                        {app.villages.map(v => <MenuItem key={v.id} value={v.id}>{app.lang === "te" && v.nameTe ? v.nameTe : v.name}</MenuItem>)}
+                    </TextField>
+                </Box>
+            )}
+            <List dense>
+                {main.map(p => (
+                    <ListItemButton key={p.path} selected={loc.pathname.endsWith(p.path)} onClick={() => { nav(`/${p.path}`); setOpen(false); }}>
+                        <ListItemIcon>{ICON[p.nav]}</ListItemIcon><ListItemText primary={app.t(p.nav as StringKey)} />
+                    </ListItemButton>
+                ))}
+            </List>
+            {admin.length > 0 && <>
+                <Divider />
+                <List dense subheader={<ListSubheader>{app.t("administration")}</ListSubheader>}>
+                    {admin.map(p => (
+                        <ListItemButton key={p.path} selected={loc.pathname.endsWith(p.path)} onClick={() => { nav(`/${p.path}`); setOpen(false); }}>
+                            <ListItemIcon>{ICON[p.nav]}</ListItemIcon><ListItemText primary={app.t(p.nav as StringKey)} />
+                        </ListItemButton>
+                    ))}
+                </List>
+            </>}
+        </Box>
+    );
+
+    return (
+        <Box sx={{ display: "flex", height: "100vh" }}>
+            <AppBar position="fixed" sx={{ zIndex: t => t.zIndex.drawer + 1 }}>
+                <Toolbar sx={{ gap: 1.5 }}>
+                    {mobile && <IconButton color="inherit" edge="start" onClick={() => setOpen(true)} aria-label="menu"><MenuIcon /></IconButton>}
+                    <GrassIcon />
+                    <Typography variant="h6" noWrap sx={{ mr: 2 }}>{app.t("appName")}</Typography>
+                    <TextField select size="small" variant="filled" label={app.t("season")} value={app.season?.id ?? ""}
+                        onChange={e => app.setSeasonId(e.target.value)} sx={{ minWidth: 170, bgcolor: "rgba(255,255,255,0.9)", borderRadius: 1 }}>
+                        {app.seasons.map(s => <MenuItem key={s.id} value={s.id}>{app.lang === "te" && s.seasonNameTe ? s.seasonNameTe : s.seasonName} {s.agriYear}</MenuItem>)}
+                    </TextField>
+                    {!mobile && (
+                        <TextField select size="small" variant="filled" label={app.t("village")} value={app.villageId ?? ""}
+                            onChange={e => { app.setVillageId(e.target.value || null); app.selectParcel(null); }} sx={{ minWidth: 200, bgcolor: "rgba(255,255,255,0.9)", borderRadius: 1 }}>
+                            {app.villages.map(v => <MenuItem key={v.id} value={v.id}>{app.lang === "te" && v.nameTe ? v.nameTe : v.name}</MenuItem>)}
+                        </TextField>
+                    )}
+                    <Box sx={{ flex: 1 }} />
+                    <Button color="inherit" onClick={app.toggleLang}>{app.t("language")}</Button>
+                    <Tooltip title={layout.inEdit ? app.t("lockLayout") : app.t("editLayout")}>
+                        <IconButton color="inherit" onClick={layout.toggleEdit}>{layout.inEdit ? <EditOffIcon /> : <EditIcon />}</IconButton>
+                    </Tooltip>
+                    {!mobile && <Typography variant="body2">{user?.fullName}</Typography>}
+                    <Tooltip title={app.t("signOut")}><IconButton color="inherit" onClick={logout}><LogoutIcon /></IconButton></Tooltip>
+                </Toolbar>
+            </AppBar>
+            <Drawer variant={mobile ? "temporary" : "permanent"} open={mobile ? open : true} onClose={() => setOpen(false)}
+                sx={{ width: mobile ? 0 : DRAWER, flexShrink: 0, "& .MuiDrawer-paper": { width: DRAWER, boxSizing: "border-box" } }}>
+                {drawer}
+            </Drawer>
+            <Box component="main" sx={{ flexGrow: 1, minWidth: 0, display: "flex", flexDirection: "column", bgcolor: "#f3f4ef" }}>
+                <Toolbar />
+                {props.children}
+            </Box>
+        </Box>
+    );
+}

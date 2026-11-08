@@ -20,37 +20,35 @@ export default function WindowTile(props: WindowTileProps) {
 
     const styles = {
         body: {
-            boxShadow: "0 4px 10px rgba(0,0,0,0.2)",
+            boxShadow: "none",
             display: "flex",
             flexGrow: 1,
-            overflow: "hidden",
-            background: "#fff",
-            borderRadius: "0 0 15px 15px",
+            overflow: "auto",
+            background: theme.palette.background.paper,
+            borderRadius: "0 0 12px 12px",
             height: `calc(100% - ${headerSize})`,
             transition: "background-color 0.3s ease"
         },
         main: {
-            boxShadow: "0 4px 10px rgba(0,0,0,0.2)",
+            boxShadow: "0 1px 3px rgba(0,0,0,0.12)",
             display: "flex",
             border: '1px solid #ece7e7',
-            borderRadius: "15px",
+            borderRadius: "12px", height: "100%", flexDirection: "column", flexWrap: "nowrap",
             backgroundColor: theme.palette.background.paper,
             transition: "transform 0.3s ease",
         },
         header: {
             flexGrow: 0,
             boxShadow: "0 2px 5px rgba(0,0,0,0.1)",
-            borderRadius: "15px 15px 0 0",
+            borderRadius: "12px 12px 0 0",
             height: headerSize,
-            background: "linear-gradient(#66d9ff, #80e1ff 0%, #e6f9ff 100%)", // Gradient background
+            background: theme.palette.primary.light, color: theme.palette.primary.contrastText,
             display: "flex",
             alignItems: "center",
             padding: "0 16px",
             position: "relative",
             transition: "background-color 0.3s ease",
-            "&:hover": {
-                background: "linear-gradient(#66d9ff, #80e1ff 100%, #e6f9ff 0%)"
-            }
+            "&:hover": { background: theme.palette.primary.main }
         },
         menu: {
             zIndex: 100,
@@ -79,7 +77,7 @@ export default function WindowTile(props: WindowTileProps) {
         <Grid container
             key={props.windowKey}
             sx={styles.main}
-            className="sms-tile-container"
+            className="cs-tile-container"
             role="region"
             aria-label={props.title ? 'Window Tile - ' + props.title : 'Window Tile'}
         >
@@ -89,15 +87,15 @@ export default function WindowTile(props: WindowTileProps) {
                 </ToolBarContainer>
             )}
             {props.title && (
-                <Grid item className="sms-tile-header" sx={styles.header}>
+                <Grid item className="cs-tile-header" sx={styles.header}>
                     {props.title}
                 </Grid>
             )}
-            <Grid item xs={12} className={props.title ? "sms-tile-body" : "sms-tile-body-content sms-tile-body"} sx={styles.body}>
+            <Grid item xs={12} className={props.title ? "cs-tile-body" : "cs-tile-body"} sx={styles.body}>
                 {props.body}
             </Grid>
             {props.footer && (
-                <Grid item className="sms-tile-footer" sx={{ padding: '8px', backgroundColor: theme.palette.grey[200] }}>
+                <Grid item className="cs-tile-footer" sx={{ padding: '8px', backgroundColor: theme.palette.grey[200] }}>
                     {props.footer}
                 </Grid>
             )}

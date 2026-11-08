@@ -1,4 +1,3 @@
-import { Layout } from "react-grid-layout";
 import React, { PropsWithChildren, useContext, useEffect, useState } from "react";
 
 
@@ -17,7 +16,7 @@ interface ConfigState {
 }
 
 const defaultContext = {
-    inEdit: true,
+    inEdit: false,
     toggleEdit: () => null,
     updateConfigState: (layoutKey: string) => null,
     currentContext: null,
@@ -33,7 +32,7 @@ export function useLayout() {
 export function LayoutProvider(props: PropsWithChildren) {
     const [layoutConfig, setLayoutConfig] = useState<ConfigState>({ layout: {} })
     const [currentContext, setCurrentContext] = useState<string>()
-    const [inEdit, setInEdit] = useState<boolean>(true)
+    const [inEdit, setInEdit] = useState<boolean>(false)
 
     const toggleEdit = () => {
         if (currentContext) {
@@ -47,7 +46,7 @@ export function LayoutProvider(props: PropsWithChildren) {
 
     useEffect(() => {
         if (currentContext) {
-            const isInEdit = layoutConfig.layout[currentContext] ? layoutConfig.layout[currentContext].inEdit : true;
+            const isInEdit = layoutConfig.layout[currentContext] ? layoutConfig.layout[currentContext].inEdit : false;
             setInEdit(isInEdit)
             setLayoutConfig(
                 { layout: { ...layoutConfig.layout, [currentContext]: { ...defaultValue, inEdit: isInEdit } } }
@@ -69,9 +68,6 @@ export function LayoutProvider(props: PropsWithChildren) {
     } as ILayoutContext
 
 
-
-    function RegisterLayout(layoutKey: string, defaultLayout: Layout[]) {
-    }
 
     return (
         <LayoutContext.Provider value={defaultValue}>

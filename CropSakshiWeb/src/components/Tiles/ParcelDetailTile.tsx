@@ -1,0 +1,119 @@
+import AgricultureIcon from "@mui/icons-material/Agriculture";
+import BadgeIcon from "@mui/icons-material/Badge";
+import GavelIcon from "@mui/icons-material/Gavel";
+import SatelliteAltIcon from "@mui/icons-material/SatelliteAlt";
+import { Box, Button, Chip, Divider, LinearProgress, List, ListItem, ListItemIcon, ListItemText, Stack, Typography } from "@mui/material";
+import { useState } from "react";
+import { ParcelActions } from "../../api/actions/Actions";
+import { ParcelDetail } from "../../api/Types";
+import { useApp } from "../../context/AppContext";
+import { useAuth } from "../../context/AuthContext";
+import { CropChip, dt, ha, IllustrativeChip, pct, RegisterStatusChip } from "../Common/Chips";
+import { useLoad } from "../Common/useLoad";
+import { INK, SERIES } from "../Common/viz";
+import { AssignDialog, RequestInspectionDialog, ResolveDialog } from "./TaskDialogs";
+
+function EvidenceColumn({ title, color, icon, children }: { title: string; color: string; icon: JSX.Element; children: React.ReactNode }) {
+    return (
+        <Box sx={{ flex: "1 1 150px", borderTop: `3px solid ${color}`, pt: 1, px: 1 }}>
+            <Stack direction="row" spacing={0.5} alignItems="center" sx={{ color: INK.secondary, mb: 0.5 }}>
+                {icon}<Typography variant="overline">{title}</Typography>
+            </Stack>
+            {children}
+        </Box>
+    );
+}
+
+export default function ParcelDetailTile() {
+    const { t, season, selectedParcelId, refreshKey, refresh, label } = useApp();
+    const { has } = useAuth();
+    const { data, loading } = useLoad<ParcelDetail>(
+        () => ParcelActions.detail(selectedParcelId!, season!.id).then(r => r.payload),
+        [selectedParcelId, season?.id, refreshKey], !!selectedParcelId && !!season,
+    );
+    const [dialog, setDialog] = useState<null | { kind: "request" } | { kind: "assign" | "resolve"; taskId: string; crop?: string }>(null);
+    const close = (changed: boolean) => { setDialog(null); if (changed) refresh(); };
+
+    if (!selectedParcelId) return <Typography sx={{ p: 2, color: INK.muted }}>{t("selectParcel")}</Typography>;
+    if (loading && !data) return <LinearProgress sx={{ width: "100%" }} />;
+    if (!data) return null;
+
+    const s = data.summary;
+    const latest = data.predictions[0];
+    const farmerV = data.verifications.find(v => v.sourceCode === "FARMER");
+    const officerV = data.verifications.find(v => v.sourceCode === "FIELD_OFFICER");
+    const supervisorV = data.verifications.find(v => v.sourceCode === "SUPERVISOR");
+    const booking = data.bookings.find(b => !b.superseded);
+
+    const history = [
+        ...data.bookings.map(b => ({ at: b.createdAt, icon: <AgricultureIcon />, text: `Crop reported by ${b.reportedByName ?? "farmer"}: ${b.items.map(i => `${label("CS_CROP", i.cropCode)} ${i.areaHa} ha`).join(", ")}${b.superseded ? " (superseded)" : ""}` })),
+        ...data.predictions.map(p => ({ at: p.createdAt, icon: <SatelliteAltIcon />, text: `${p.modelName} ${p.modelVersion}: ${p.cropCode ? label("CS_CROP", p.cropCode) : "no crop"} · ${label("CS_PREDICTION_STATUS", p.statusCode)}${p.confidence != null ? ` · ${pct(p.confidence)}` : ""}${p.isIllustrative ? " · illustrative" : ""}` })),
+        ...data.verifications.map(v => ({ at: v.uploadedAt, icon: v.sourceCode === "SUPERVISOR" ? <GavelIcon /> : <BadgeIcon />, text: `${label("CS_EVIDENCE_SOURCE", v.sourceCode)} (${v.verifiedByName ?? ""}): ${label("CS_VERIFICATION_DECISION", v.decisionCode)} ${label("CS_CROP", v.cropCode)}${v.notes ? ` — “${v.notes}”` : ""}${v.gpsAccuracyM != null ? ` · GPS ±${v.gpsAccuracyM} m` : ""}` })),
+    ].sort((a, b) => b.at.localeCompare(a.at));
+
+    return (
+        <Box sx={{ width: "100%", p: 1.5 }}>
+            <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap" useFlexGap>
+                <Typography variant="h6">Sy. {s.surveyNumber}{s.subdivision && `/${s.subdivision}`}</Typography>
+                <Typography variant="body2" sx={{ color: INK.secondary }}>{s.villageName} · {ha(s.areaHa)}</Typography>
+                <RegisterStatusChip status={s.registerStatus} />
+                {s.isDemo && <Chip size="small" color="warning" variant="outlined" label={label("CS_PARCEL_SOURCE", data.sourceCode)} />}
+                <Box sx={{ flex: 1 }} />
+                {has("CS_ASSIGN_TASK") && <Button size="small" variant="outlined" onClick={() => setDialog({ kind: "request" })}>{t("createTask")}</Button>}
+            </Stack>
+
+            <Stack direction="row" spacing={1} sx={{ mt: 1.5 }} flexWrap="wrap" useFlexGap>
+                <EvidenceColumn title={t("farmer")} color={SERIES.farmer} icon={<AgricultureIcon fontSize="small" />}>
+                    {booking ? booking.items.map(i => <div key={i.cropCode}><CropChip code={i.cropCode} /> <Typography variant="caption">{i.areaHa} ha{i.isIntercrop && " (intercrop)"}</Typography></div>)
+                        : <Typography variant="body2" sx={{ color: INK.muted }}>{t("noData")}</Typography>}
+                    {booking?.sowingDate && <Typography variant="caption" component="div" sx={{ color: INK.secondary }}>Sown {dt(booking.sowingDate)}</Typography>}
+                    {farmerV && <Typography variant="caption" component="div" sx={{ color: INK.secondary }}>{label("CS_VERIFICATION_DECISION", farmerV.decisionCode)}: {label("CS_CROP", farmerV.cropCode)}</Typography>}
+                    {data.farmers.map(f => <Typography key={f.farmerId} variant="caption" component="div" sx={{ color: INK.muted }}>{f.name} {f.phoneMasked}</Typography>)}
+                </EvidenceColumn>
+                <EvidenceColumn title={t("model")} color={SERIES.model} icon={<SatelliteAltIcon fontSize="small" />}>
+                    {latest ? (<>
+                        <Stack direction="row" spacing={0.5} alignItems="center"><CropChip code={latest.cropCode} />
+                            <Typography variant="body2">{pct(latest.confidence)}</Typography></Stack>
+                        <Typography variant="caption" component="div" sx={{ color: INK.secondary }}>{label("CS_PREDICTION_STATUS", latest.statusCode)}{latest.statusReason && ` — ${latest.statusReason}`}</Typography>
+                        <Typography variant="caption" component="div" sx={{ color: INK.secondary }}>{t("observations")}: {latest.observationCount} · {t("evidenceCutoff")} {dt(latest.evidenceCutoff)}</Typography>
+                        <Stack direction="row" spacing={0.5} sx={{ mt: 0.5 }}>
+                            <IllustrativeChip show={latest.isIllustrative} />
+                            {latest.modelIsExperimental && <Chip size="small" variant="outlined" label={t("experimental")} />}
+                        </Stack>
+                    </>) : <Typography variant="body2" sx={{ color: INK.muted }}>{t("noData")}</Typography>}
+                </EvidenceColumn>
+                <EvidenceColumn title={`${t("officer")} / ${t("register")}`} color={SERIES.register} icon={<BadgeIcon fontSize="small" />}>
+                    {officerV ? <div><CropChip code={officerV.cropCode} /> <Typography variant="caption">{officerV.verifiedByName}</Typography></div>
+                        : <Typography variant="body2" sx={{ color: INK.muted }}>{t("noData")}</Typography>}
+                    {supervisorV && <Typography variant="caption" component="div">{t("supervisor")}: {label("CS_CROP", supervisorV.cropCode)}</Typography>}
+                    <Typography variant="caption" component="div" sx={{ mt: 0.5, color: INK.secondary }}>{t("register")}: <b>{label("CS_CROP", s.registerCropCode)}</b></Typography>
+                </EvidenceColumn>
+            </Stack>
+
+            {data.tasks.filter(x => x.statusCode !== "RESOLVED").map(task => (
+                <Stack key={task.id} direction="row" spacing={1} alignItems="center" sx={{ mt: 1.5, p: 1, bgcolor: "#f6f5f0", borderRadius: 1 }} flexWrap="wrap" useFlexGap>
+                    <Chip size="small" label={label("CS_TASK_REASON", task.reasonCode)} />
+                    <Typography variant="body2">{label("CS_TASK_STATUS", task.statusCode)}{task.assignedToName && ` · ${task.assignedToName}`}{task.dueDate && ` · ${t("due")} ${dt(task.dueDate)}`}</Typography>
+                    <Box sx={{ flex: 1 }} />
+                    {has("CS_ASSIGN_TASK") && <Button size="small" onClick={() => setDialog({ kind: "assign", taskId: task.id })}>{t("assign")}</Button>}
+                    {has("CS_RESOLVE_DISPUTE") && <Button size="small" variant="contained" onClick={() => setDialog({ kind: "resolve", taskId: task.id, crop: officerV?.cropCode ?? farmerV?.cropCode })}>{t("resolve")}</Button>}
+                </Stack>
+            ))}
+
+            <Divider sx={{ my: 1.5 }} />
+            <Typography variant="overline" sx={{ color: INK.secondary }}>{t("history")}</Typography>
+            <List dense disablePadding>
+                {history.map((h, i) => (
+                    <ListItem key={i} disableGutters>
+                        <ListItemIcon sx={{ minWidth: 32, color: INK.muted }}>{h.icon}</ListItemIcon>
+                        <ListItemText primary={h.text} secondary={new Date(h.at).toLocaleString("en-IN")} />
+                    </ListItem>
+                ))}
+            </List>
+
+            {dialog?.kind === "request" && <RequestInspectionDialog open parcelId={s.id} villageId={s.villageId} onClose={close} />}
+            {dialog?.kind === "assign" && <AssignDialog open taskId={dialog.taskId} villageId={s.villageId} onClose={close} />}
+            {dialog?.kind === "resolve" && <ResolveDialog open taskId={dialog.taskId} suggestedCrop={dialog.crop} onClose={close} />}
+        </Box>
+    );
+}
