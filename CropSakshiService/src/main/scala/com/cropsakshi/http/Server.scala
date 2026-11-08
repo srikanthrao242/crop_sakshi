@@ -17,7 +17,8 @@ type AppTask[A] = RIO[AppEnv, A]
 object Server {
 
   val endpoints: List[ZServerEndpoint[AppEnv, Any]] =
-    SessionRoutes.routes ++ PermissionRoutes.routes
+    SessionRoutes.routes ++ PermissionRoutes.routes ++ DictionaryRoutes.routes ++ UserRoutes.routes ++
+      GeographyRoutes.routes ++ ParcelRoutes.routes ++ CropRoutes.routes ++ TaskRoutes.routes ++ DashboardRoutes.routes
 
   private val swagger: List[ZServerEndpoint[AppEnv, Any]] =
     SwaggerInterpreter().fromServerEndpoints[AppTask](endpoints, "CropSakshi API", "0.1.0")

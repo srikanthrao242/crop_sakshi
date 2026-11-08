@@ -8,4 +8,8 @@ import java.util.UUID
 object PlainSql {
   given SetParameter[UUID] = (v: UUID, pp: PositionedParameters) => pp.setObject(v, java.sql.Types.OTHER)
   given GetResult[UUID]    = GetResult(r => UUID.fromString(r.nextString()))
+
+  /** SQL literal for a uuid[] built from typed UUIDs (safe: UUID.toString is hex and dashes only). */
+  def uuidArray(ids: Iterable[UUID]): String =
+    if (ids.isEmpty) "ARRAY[]::uuid[]" else ids.map(id => s"'$id'").mkString("ARRAY[", ",", "]::uuid[]")
 }
