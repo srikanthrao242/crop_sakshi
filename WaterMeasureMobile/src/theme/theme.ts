@@ -1,0 +1,18 @@
+export const theme = {
+  ink: '#13212B',
+  inkSoft: '#55636C',
+  canvas: '#F7F3EC',
+  surface: '#FFFDFC',
+  line: '#E5DED4',
+  aqua: '#0F7C82',
+  aquaPale: '#DCEFED',
+  blue: '#154C63',
+  navy: '#154C63',
+  coral: '#D98269',
+  amber: '#C89B59',
+  green: '#73957C',
+  muted: '#7B8891',
+  display: 'Georgia',
+  sans: 'Avenir Next',
+  radius: 22,
+};

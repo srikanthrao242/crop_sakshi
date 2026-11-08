@@ -1,0 +1,382 @@
+.contacts {
+
+  h1 {
+    font-family: $font-light;
+    font-size: 2.1rem;
+    text-transform: uppercase;
+    text-align: center;
+    border-bottom: 1px solid $scarpa-flow;
+    padding-bottom: 15px;
+    margin-bottom: 15px;
+    color: $lochmara;
+  }
+
+
+  h2.bar-header {
+    background: $geyser;
+    color: $shuttle-gray;
+    margin-bottom: 10px;
+    font-size: 1.7rem;
+    padding: 5px;
+  }
+
+
+
+  /* manage contacts */
+  &.manage {
+
+
+    .details {
+      width: 100%;
+      background: $porcelain;
+      border-bottom-left-radius: 10px;
+      padding: 8px 5px;
+
+
+      .section {
+        display: flex;
+        margin-bottom: 8px;
+
+        &.single {
+
+          div {
+            width: 100%;
+            padding: 3px;
+          }
+        }
+
+
+        &.double {
+
+          div {
+            width: 50%;
+            padding: 3px;
+          }
+
+        }
+
+
+        &.triple {
+
+          div {
+            padding: 3px;
+          }
+
+        }
+
+
+        input,
+        select {
+          width: 100%;
+          border: 0;
+          text-align: center;
+          height: 30px;
+
+          ::placeholder {}
+        }
+
+      }
+
+      /*section*/
+
+    }
+
+    /*details*/
+
+
+
+    .contact-notes {
+      width: 100%;
+      margin-bottom: 30px;
+
+      h5 {
+        font-size: 1.6rem;
+        line-height: 1.6rem;
+        margin-bottom: 8px;
+        margin-top: 30px;
+      }
+
+
+      p {
+        font-size: 1.4rem;
+        line-height: 1.8rem;
+        padding: 3px;
+        background: $porcelain;
+        min-height: 50px;
+      }
+
+
+    }
+
+    /*notes*/
+
+
+
+    .associated-companies {
+
+      h2 {
+        color: $lime;
+        font-size: 1.9rem;
+        line-height: 1.9rem;
+        margin-bottom: 15px;
+        font-family: $font-bold;
+        text-transform: uppercase;
+      }
+
+
+      .company {
+        width: 100%;
+        margin-bottom: 30px;
+        border-bottom: 2px solid $porcelain;
+
+
+        h3 {
+          color: $lochmara;
+          font-size: 1.9rem;
+          line-height: 2rem;
+          margin-bottom: 15px;
+          background: url('../svg/blk-arrow.svg') left center no-repeat;
+          padding-left: 30px;
+        }
+
+
+        .accordion-panel {
+          width: 100%;
+          background: $porcelain;
+          border-bottom-left-radius: 10px;
+          padding: 15px;
+
+
+          h4 {
+            font-size: 1.6rem;
+            color: $black;
+            margin-bottom: 10px;
+            margin-top: 10px;
+            font-family: $font-bold;
+          }
+
+
+          .section {
+            display: flex;
+
+            span {
+              width: 40%;
+            }
+
+            >div {
+              width: 30%;
+            }
+          }
+        }
+      }
+
+
+    }
+
+    /*associated-companies*/
+
+
+
+    .assign-company {
+      width: 100%;
+      margin-left: auto;
+      margin-right: auto;
+
+
+      h2 {
+        color: $lochmara;
+        font-size: 1.8rem;
+        font-family: $font-bold;
+        margin-bottom: 12px;
+      }
+
+
+      .checkbox-group {
+        width: 100%;
+        display: flex;
+        flex-wrap: wrap;
+        flex-direction: row;
+        justify-content: space-between;
+
+        >div {
+          width: 30%;
+        }
+      }
+
+
+      .parent-company-note {
+        width: 100%;
+        padding-top: 20px;
+        margin-bottom: 30px;
+
+        p {
+          background: url(../svg/arrow-right-green.svg) left center no-repeat;
+          color: $lochmara;
+          font-size: 1.6rem;
+          line-height: 2rem;
+          padding-left: 40px;
+          margin-bottom: 12px;
+        }
+
+        select {
+          width: 100%;
+          background: $porcelain;
+        }
+
+      }
+
+
+      .section {
+        display: flex;
+        margin-bottom: 8px;
+
+        &.single {
+
+          div {
+            width: 100%;
+            padding: 3px;
+          }
+        }
+
+
+        &.double {
+
+          div {
+            width: 50%;
+            padding: 3px;
+          }
+
+        }
+
+
+        &.triple {
+
+          div {
+            padding: 3px;
+          }
+
+        }
+
+
+        input,
+        select {
+          width: 100%;
+          border: 0;
+          text-align: center;
+          height: 30px;
+          background: $porcelain;
+
+          ::placeholder {}
+        }
+
+
+        &.white input,
+        select {
+          background: $white;
+        }
+
+
+      }
+
+      /*section*/
+
+
+      h2.billing-addr {
+        display: flex;
+
+        .chkbox {
+          display: inline-flex;
+          margin-left: 10px;
+          margin-bottom: 0;
+
+          label {
+            color: $black;
+            font-family: $font-primary;
+          }
+        }
+      }
+
+
+      .assign-physical,
+      .assign-billing {
+        margin-bottom: 30px;
+      }
+
+
+      .location-type {
+        margin-bottom: 30px;
+      }
+
+
+      .notification-preferences {
+        margin-bottom: 30px;
+
+        .accordion-panel {
+          width: 100%;
+          background: $porcelain;
+          border-bottom-left-radius: 10px;
+          padding: 8px 5px;
+        }
+      }
+
+
+      .location-contact {
+        width: 95%;
+        margin-left: auto;
+        margin-right: auto;
+        display: flex;
+        align-items: center;
+        border-bottom: 1px solid $white;
+        padding-bottom: 10px;
+        margin-bottom: 10px;
+
+        &.additional {
+          width: 100%;
+          border-bottom: 1px solid $porcelain;
+        }
+
+        .name {
+          width: 65%;
+
+          h3 {
+            font-size: 1.8rem;
+            line-height: 2.2rem;
+            color: $lochmara;
+          }
+
+          p {
+            font-size: 1.6rem;
+            color: $black;
+
+            span {
+              font-family: $font-bold;
+              ;
+            }
+          }
+        }
+
+        .notify {
+          width: 30%;
+          margin-bottom: 0;
+        }
+
+        .dots {
+          width: 5%;
+        }
+      }
+
+
+    }
+
+    /*assign-company*/
+
+
+  }
+
+  /*manage*/
+
+
+
+}
+
+/*contacts */

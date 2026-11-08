@@ -1,0 +1,32 @@
+.sms-tile-container {
+  display: flex;
+  height: calc(100% - 5px);
+}
+
+.sms-tile-header>h1 {
+  font-family: $font-primary;
+  color: $font-primary;
+  text-transform: uppercase;
+  font-size: 2.0rem;
+}
+
+.sms-tile-header {
+  flex-grow: 0;
+  box-shadow: 3px 2px 5px $mid-gray;
+  border-radius: 50px 5px 5px 0;
+  height: $tile-header-height;
+  background: $tile-header-color;
+}
+
+.sms-tile-body {
+  box-shadow: 2px 2px 5px $mid-gray;
+  display: flex;
+  flex-grow: 1;
+  background: white;
+  border-radius: 0 0 50px 0;
+  height: calc(100% - $tile-header-height)
+}
+
+.sms-tile-body-content {
+  //border-radius: 50px 5px 50px 0 !important;
+}

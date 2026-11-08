@@ -1,0 +1,168 @@
+<html>
+<head>
+    <style>
+        body {
+            font-family: sans-serif;
+            font-size: 10pt;
+        }
+
+        p {
+            margin: 0pt;
+        }
+
+        table.items {
+            border: 0.1mm solid #e7e7e7;
+        }
+
+        td {
+            vertical-align: top;
+        }
+
+        .items td {
+            border-left: 0.1mm solid #e7e7e7;
+            border-right: 0.1mm solid #e7e7e7;
+        }
+
+        table thead td {
+            text-align: center;
+            border: 0.1mm solid #e7e7e7;
+        }
+
+        .items td.blanktotal {
+            background-color: #EEEEEE;
+            border: 0.1mm solid #e7e7e7;
+            background-color: #FFFFFF;
+            border: 0mm none #e7e7e7;
+            border-top: 0.1mm solid #e7e7e7;
+            border-right: 0.1mm solid #e7e7e7;
+        }
+
+        .items td.totals {
+            text-align: right;
+            border: 0.1mm solid #e7e7e7;
+        }
+
+        .items td.cost {
+            text-align: "."center;
+        }
+    </style>
+</head>
+
+<body>
+<table width="100%" style="font-family: sans-serif;" cellpadding="10">
+    <!-- <tr>
+        <td width="100%" style="padding: 0px; text-align: center;">
+          <a href="#" target="_blank"><img src="https://shezannj.com/wp-content/uploads/2019/01/dummy-logo-png-7.png" width="264" height="110" alt="Logo" align="center" border="0"></a>
+        </td>
+    </tr> -->
+    <tr>
+        <td width="100%" style="text-align: center; font-size: 20px; font-weight: bold; padding: 0px;">
+            INVOICE
+        </td>
+    </tr>
+    <tr>
+        <td height="10" style="font-size: 0px; line-height: 10px; height: 10px; padding: 0px;">&nbsp;</td>
+    </tr>
+</table>
+<table width="100%" style="font-family: sans-serif;" cellpadding="10">
+    <tr>
+        <td width="49%" style="border: 0.1mm solid #eee;">House Number<br><br>
+            Owner<br>
+
+            <br>Month/Year<br><br>Address<br></td>
+        <td width="2%">&nbsp;</td>
+        <td width="49%" style="border: 0.1mm solid #eee; text-align: right;"><strong>${houseNumber}</strong><br><br>${sms_owner_name}<br><br>${sms_month_year}<br><br>${sms_address}<br><br><strong>Telephone:</strong>
+            ${sms_phoneNumber}<br><a href="#" target="_blank"
+                                     style="color: #000; text-decoration: none;">${sms_email}</a></td>
+    </tr>
+</table>
+<br>
+
+<br>
+<table class="items" width="100%" style="font-size: 14px; border-collapse: collapse;" cellpadding="8">
+    <thead>
+    <tr>
+        <td width="5%" style="text-align: left;"><strong>S.NO</strong></td>
+        <td width="70%" style="text-align: left;"><strong>Description</strong></td>
+        <td width="25%" style="text-align: left;"><strong>Amount</strong></td>
+    </tr>
+    </thead>
+    <tbody>
+    <!-- ITEMS HERE -->
+    <!-- Need to loop this for all expenses -->
+    <!-- <tr>
+        <td style="padding: 0px 7px; line-height: 20px;">${sms_serial_number}</td>
+        <td style="padding: 0px 7px; line-height: 20px;">${sms_description}</td>
+        <td style="padding: 0px 7px; line-height: 20px;">${sms_amount}</td>
+    </tr> -->
+    </tbody>
+</table>
+<br>
+<table width="100%" style="font-family: sans-serif; font-size: 14px;">
+    <tr>
+        <td>
+            <table width="60%" align="left" style="font-family: sans-serif; font-size: 14px;">
+                <tr>
+                    <td style="padding: 0px; line-height: 20px;">&nbsp;</td>
+                </tr>
+            </table>
+            <table width="40%" align="right" style="font-family: sans-serif; font-size: 14px;">
+                <tr>
+                    <td style="border: 1px #eee solid; padding: 0px 8px; line-height: 20px;"><strong>Total
+                        Amount</strong></td>
+                    <td style="border: 1px #eee solid; padding: 0px 8px; line-height: 20px;">${sms_total_amount}</td>
+                </tr>
+                <tr>
+                    <td style="border: 1px #eee solid; padding: 0px 8px; line-height: 20px;"><strong>Paid
+                        Amount</strong></td>
+                    <td style="border: 1px #eee solid; padding: 0px 8px; line-height: 20px;">${sms_paid_amount}</td>
+                </tr>
+                <tr>
+                    <td style="border: 1px #eee solid; padding: 0px 8px; line-height: 20px;"><strong>Remaining
+                        Balance</strong></td>
+                    <td style="border: 1px #eee solid; padding: 0px 8px; line-height: 20px;">${sms_pending_amount}</td>
+                </tr>
+            </table>
+        </td>
+    </tr>
+</table>
+<br>
+<table width="100%" style="font-family: sans-serif; font-size: 14px;">
+    <br>
+    <tr>
+        <td>
+            <table width="25%" align="left" style="font-family: sans-serif; font-size: 14px;">
+                <!-- <tr>
+                    <td style="padding: 0px; line-height: 20px;">
+                        <img src="img/protected.png" alt="protected" style="display: block; margin: auto;">
+                    </td>
+                </tr> -->
+            </table>
+            <table width="50%" align="left" style="font-family: sans-serif; font-size: 13px; text-align: center;">
+                <tr>
+                    <td style="padding: 0px; line-height: 20px;">
+                        <strong>Srikanth rao joshi</strong>
+                        <br>
+                        Hyderabad
+                        <br>
+                        Tel: +00 000 000 0000 | Email: info@companyname.com
+                        <br>
+                        Company Registered in Country Name. Company Reg. 12121212.
+                        <br>
+                        VAT Registration No. 021021021 | ATOL No. 1234
+                    </td>
+                </tr>
+            </table>
+            <table width="25%" align="right" style="font-family: sans-serif; font-size: 14px;">
+                <!-- <tr>
+                    <td style="padding: 0px; line-height: 20px;">
+                        <img src="img/abtot.png" alt="abtot" style="display: block; margin: auto;">
+                    </td>
+                </tr> -->
+            </table>
+        </td>
+    </tr>
+    <br>
+</table>
+</body>
+</html>

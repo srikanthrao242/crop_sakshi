@@ -1,0 +1,13 @@
+##FROM node:20-alpine3.20
+
+FROM arm64v8/node:20-alpine
+
+WORKDIR /app
+ENV PATH=/app/node_modules/.bin:$PATH
+
+COPY ./SMSWeb /app/SMSWeb
+WORKDIR /app/SMSWeb
+RUN yarn install
+
+EXPOSE 3000
+CMD ["yarn", "start"]

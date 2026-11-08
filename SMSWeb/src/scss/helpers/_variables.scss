@@ -1,0 +1,87 @@
+// set font variables
+$roboto: 'Roboto', sans-serif;
+$robotocondensed: 'Roboto Condensed', sans-serif;
+
+$font-primary: $roboto;
+$font-secondary: $robotocondensed;
+
+$fontlight: 300;
+$fontmedium: 500;
+$fontbold: 700;
+$fontitalic: italic;
+
+
+
+/*---------------------------
+	Neutral Colors
+----------------------------*/
+
+$dark-gray: #333333;
+$light-gray: #f0f0f0;
+$mid-gray: #cccccc;
+$white: #fff;
+$black: #000;
+$black-trans: rgba(0, 0, 0, 0.9);
+$white-trans: rgba(255, 266, 255, 0.8);
+
+
+/*---------------------------
+	Theme Specific Colors
+----------------------------*/
+
+$mint: #f3f8ee; // mint green
+$lime: #72BA44; //lime green
+$olivine: #8eb673; // faded mint
+$grayblue: #6e8ca5; //greyish blue
+
+$chestnut-rose: #C95257; //pinkish red
+$nevada: #5C6971; // darker blueish gray
+
+$charcoal: #231f20; //dark almost black
+$silver: #bcbec0; // light grey
+$pewter: #808285; // pewter
+$almostwhite: #f1f2f2; //very light gray
+
+
+/*---------------------------
+	Map Colors
+----------------------------*/
+
+$top-notify-text: $chestnut-rose;
+$top-account-text: $charcoal;
+$top-account-border: $silver;
+
+
+$welcome-h1: $pewter;
+$welcome-h2: $pewter;
+$welcome-notify: $chestnut-rose;
+
+
+
+
+// Colors //
+
+$primary-color : $lime;
+
+
+// Tile Header //
+$tile-header-height: 35px;
+$tile-header-color : #8eb673;
+
+
+
+// Main Panel //
+$main-panel-color: #78909c;
+$main-panel-toolbar-color: rgb(84, 100, 109);
+
+
+// App Bar //
+
+$app-bar-width: 90%;
+$app-bar-bg: $white;
+$app-bar-alert-txt: $chestnut-rose;
+
+// Exports //
+:export {
+	primaryColor: $primary-color;
+}

@@ -1,0 +1,71 @@
+.sms-tile-toolbar-container {
+  position: fixed;
+  width: 10px;
+  /* Width and height should be the same for a circle */
+  height: 10px;
+  top: 15px;
+  /* Adjusted from -8px for better visibility */
+  right: 30px;
+  /* Spacing from the edge */
+  background-color: #2196F3;
+  /* Choose a vibrant background color */
+  color: #FFF;
+  /* Ensure text/icon color contrasts well with background */
+  text-align: center;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 50%;
+  /* Makes it a perfect circle */
+  box-shadow: 0 4px 8px rgba(0, 0, 0, 0.2);
+  /* Adds subtle shadow for depth */
+  z-index: 999;
+  /* Keeps it on top of other elements */
+  cursor: pointer;
+  /* Indicates it's clickable */
+  transition: background-color 0.3s, box-shadow 0.3s;
+  /* Smooth transitions for hover effects */
+}
+
+.sms-tile-toolbar-container:hover {
+  background-color: #0D47A1;
+  /* Darker shade for hover effect */
+  box-shadow: 0 6px 12px rgba(0, 0, 0, 0.3);
+  /* Enhanced shadow on hover */
+}
+
+.sms-tile-toolbar-drag-container {
+  position: fixed;
+  height: 60px;
+  top: -22px;
+  right: 2px;
+  text-align: center;
+  display: flex;
+  align-items: center;
+  align-content: center;
+  justify-content: center;
+  z-index: 999;
+}
+
+.sms-toolbar-button {
+  width: 50px;
+  height: 50px;
+  background-color: #FFF;
+  color: #FFF;
+  border-radius: 50px;
+  text-align: center;
+  box-shadow: -2px 1px 1px #000;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.sms-toolbar-button-zoom {
+  transition: transform .2s;
+  /* Animation */
+}
+
+.sms-toolbar-button-zoom:hover {
+  transform: scale(1.2);
+  /* (150% zoom - Note: if the zoom is too large, it will go outside of the viewport) */
+}

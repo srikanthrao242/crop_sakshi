@@ -1,0 +1,2 @@
+INSERT INTO public.dict_permission (id, code, description, display_name, dictionary_type_id, active) VALUES ('b644d1d7-3b73-44e7-ae0a-517b27f73ec3', 'WM_EDIT_WORK_TASKS_STATUS', 'User Update works task status', 'User Update works task status', '3f63e24d-751a-4630-903d-2b6fad4ef21e', 'True');
+INSERT INTO public.dict_permission (id, code, description, display_name, dictionary_type_id, active) VALUES ('77ef57f3-da7e-486a-9bf0-7958142f780a', 'WM_ADD_TRANSACTION', 'User can add/pay amount', 'User can add/pay amount', '3f63e24d-751a-4630-903d-2b6fad4ef21e', 'True');
