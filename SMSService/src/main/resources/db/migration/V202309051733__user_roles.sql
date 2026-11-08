@@ -1,2 +1,0 @@
-INSERT INTO user_role (id, username, person_id, dict_permission_group_id) VALUES ('794e6853-e9ef-4e63-80e5-29e33bc5afd7', 'admin', 'f6eb45ff-4626-49fa-b185-234ecabb3bc0', 'efa7a07a-d46b-49f6-b3e8-a2c6c4176295');
-INSERT INTO user_role (id, username, person_id, dict_permission_group_id) VALUES ('971f7c85-7706-497c-a63f-c0a5eeb39a1e', 'sjoshi', '57c5a5e8-ec40-463d-9391-58274650c8c8', 'efa7a07a-d46b-49f6-b3e8-a2c6c4176295');
