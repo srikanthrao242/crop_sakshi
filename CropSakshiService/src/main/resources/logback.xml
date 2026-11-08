@@ -1,0 +1,10 @@
+<configuration>
+  <appender name="STDOUT" class="ch.qos.logback.core.ConsoleAppender">
+    <encoder><pattern>%d{HH:mm:ss.SSS} %-5level %logger{20} - %msg%n</pattern></encoder>
+  </appender>
+  <logger name="slick" level="WARN"/>
+  <logger name="com.cropsakshi.api.services.persistence.MyPostgresDriver" level="WARN"/>
+  <logger name="org.http4s" level="WARN"/>
+  <logger name="org.flywaydb" level="INFO"/>
+  <root level="INFO"><appender-ref ref="STDOUT"/></root>
+</configuration>

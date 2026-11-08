@@ -1,198 +1,97 @@
 package com.cropsakshi.api.services.repository
 
-import com.cropsakshi.api.data.entity.{ AssignPermissionToPermissionGroup, CreatePermissionGroupReq, GetPermissions, Permission, PermissionGroup, RemovePermissionFromPermissionGroup, SMSSession, UpdatePermissionGroupReq }
-import com.cropsakshi.api.data.error.SMSError.{ DatabaseSMSError, PermissionInsertionError }
-import com.cropsakshi.api.data.request.SimpleRequest
-import com.cropsakshi.api.data.response.SimpleResponse
-import com.cropsakshi.api.services.persistence.SMSDatabaseProviderService.SMSProviderService
-import com.cropsakshi.config.service.SMSApplicationConfigService.SMSApplicationConfigService
-import slick.jdbc.JdbcProfile
-import zio._
-import com.cropsakshi.api.interop.syntax._
-import com.cropsakshi.api.services.repository.PermissionRepository.PermissionService
+import com.cropsakshi.api.data.entity.*
+import com.cropsakshi.api.data.error.CSError
+import com.cropsakshi.api.services.persistence.Db
+import com.cropsakshi.api.services.persistence.MyPostgresDriver.api.*
 import com.cropsakshi.api.table.Tables
-import com.cropsakshi.api.util.Constants
-import com.cropsakshi.api.util.MiscHelper.{ getDbsCoreSMS, sqlTimestampNow }
-import zio.macros.accessible
+import zio.*
+
+import scala.concurrent.ExecutionContext.Implicits.global
 
 import java.util.UUID
-import java.util.UUID.randomUUID
-import scala.concurrent.ExecutionContext
 
-@accessible
-object PermissionRepository {
+trait PermissionRepository {
 
-  type PermissionService = Service
+  /** water_measure semantics: a route self-registers the permission codes it declares in route_has_permission
+    * (so admins can later add more codes to a route from the DB). Access is granted if the user holds any of the
+    * route's permissions.
+    */
+  def check(session: CSSession, route: String, codes: Seq[String]): Task[Unit]
 
-  trait Service {
-
-    def getAllPermissions(
-      req: SimpleRequest[GetPermissions],
-      session: SMSSession,
-    ): Task[SimpleResponse[Seq[PermissionGroup]]]
-
-    def createPermissionGroup(
-      req: SimpleRequest[CreatePermissionGroupReq],
-      session: SMSSession,
-    ): Task[SimpleResponse[Boolean]]
-
-    def updatePermissionGroup(
-      req: SimpleRequest[UpdatePermissionGroupReq],
-      session: SMSSession,
-    ): Task[SimpleResponse[Boolean]]
-
-    def AddPermissionsToGroup(
-      req: SimpleRequest[AssignPermissionToPermissionGroup],
-      session: SMSSession,
-    ): Task[SimpleResponse[Boolean]]
-
-    def removePermissionsToGroup(
-      req: SimpleRequest[RemovePermissionFromPermissionGroup],
-      session: SMSSession,
-    ): Task[SimpleResponse[Boolean]]
-
-  }
-
-  val make
-    : ZLayer[SMSProviderService with SMSApplicationConfigService, Nothing, PermissionService] =
-    ZLayer {
-      for {
-        (provider, database) <- getDbsCoreSMS()
-        config               <- ZIO.service[SMSApplicationConfigService]
-      } yield PermissionRepositoryImpl(provider, database._1, config)
-    }
-
+  def groups(): Task[List[PermissionGroup]]
+  def permissions(): Task[List[PermissionInfo]]
+  def groupPermissions(groupId: UUID): Task[List[PermissionInfo]]
+  def assign(req: GroupPermissionChange, session: CSSession): Task[Boolean]
+  def remove(req: GroupPermissionChange, session: CSSession): Task[Boolean]
 }
 
-case class PermissionRepositoryImpl(
-  db: SMSProviderService,
-  profile: JdbcProfile,
-  config: SMSApplicationConfigService,
-) extends PermissionService {
+object PermissionRepository {
+  val live: ZLayer[Db & AuditRepository, Nothing, PermissionRepository] = ZLayer {
+    for {
+      db    <- ZIO.service[Db]
+      audit <- ZIO.service[AuditRepository]
+      reg   <- Ref.make(Set.empty[String])
+    } yield PermissionRepositoryImpl(db, audit, reg)
+  }
+}
 
-  import profile.api._
+final case class PermissionRepositoryImpl(db: Db, audit: AuditRepository, registered: Ref[Set[String]])
+    extends PermissionRepository {
 
-  override def AddPermissionsToGroup(
-    req: SimpleRequest[AssignPermissionToPermissionGroup],
-    session: SMSSession,
-  ): Task[SimpleResponse[Boolean]] = {
-
-    val permissionGroupHasPermission = Tables.PermissionGroupHasPermissionRow(
-      dictPermissionGroupId = req.payload.permissionGroupId,
-      dictPermissionId = req.payload.permissionId,
-      startDate = Option(sqlTimestampNow()),
-    )
-
-    ZIO.fromDBIO(
-      session,
-      { implicit ec: ExecutionContext =>
-        (for {
-          pgp <- Tables.PermissionGroupHasPermission += permissionGroupHasPermission
-        } yield pgp).transactionally
-      },
-    ).provideLayer(ZLayer.succeed(db))
-      .mapError(err => DatabaseSMSError(err.getMessage))
-      .flatMap {
-        case v if v >= 1 =>
-          ZIO.succeed(SimpleResponse(true, "Record inserted successfully"))
-        case _           => ZIO.fail(PermissionInsertionError())
-      }
+  private def register(route: String, codes: Seq[String]): Task[Unit] = {
+    val key = s"$route|${codes.sorted.mkString(",")}"
+    registered.get.flatMap { done =>
+      ZIO.unless(done.contains(key)) {
+        db.run(
+          Tables.DictPermission.filter(_.code inSet codes).map(_.id).result.flatMap(ids =>
+            DBIO.sequence(ids.map(id => Tables.RouteHasPermission.insertOrUpdate(Tables.RouteHasPermissionRow(route, id)))),
+          ),
+        ) *> registered.update(_ + key)
+      }.unit
+    }
   }
 
-  override def createPermissionGroup(
-    req: SimpleRequest[CreatePermissionGroupReq],
-    session: SMSSession,
-  ): Task[SimpleResponse[Boolean]] = {
-    val permissionGroupUUID = randomUUID
-    val reqPayload          = req.payload
-    val permissionGroupInfo = Tables.DictPermissionGroupRow(
-      id = permissionGroupUUID,
-      code = reqPayload.code,
-      description = reqPayload.description,
-      displayName = reqPayload.displayName,
-      dictionaryTypeId = Constants.DictionaryTypes.IDS.PERMISSION_GROUP,
-    )
-    ZIO.fromDBIO(session, Tables.DictPermissionGroup += permissionGroupInfo)
-      .flatMap {
-        case i if i >= 1 => ZIO.succeed(SimpleResponse(true, "Record inserted successfully"))
-        case _           => ZIO.succeed(SimpleResponse(false, "Record insertion unsuccessfully"))
-      }.provideLayer(ZLayer.succeed(db))
-      .mapError(err => DatabaseSMSError(err.getMessage))
-  }
+  override def check(session: CSSession, route: String, codes: Seq[String]): Task[Unit] =
+    for {
+      _       <- register(route, codes)
+      allowed <- db.run(
+                   (for {
+                     r <- Tables.RouteHasPermission if r.route === route
+                     p <- Tables.DictPermission if p.id === r.dictPermissionId && p.active
+                   } yield p.code).result,
+                 )
+      _       <- ZIO.fail(CSError.Forbidden()).unless(allowed.exists(session.permissions.contains))
+    } yield ()
 
-  override def updatePermissionGroup(
-    req: SimpleRequest[UpdatePermissionGroupReq],
-    session: SMSSession,
-  ): Task[SimpleResponse[Boolean]] = {
-    ZIO.fromDBIO(
-      session,
-      Tables.DictPermissionGroup
-        .filter(v => v.id === req.payload.id)
-        .map(v => (v.displayName, v.description, v.active))
-        .update((req.payload.displayName, req.payload.description, req.payload.active)),
-    )
-      .flatMap {
-        case i if i >= 1 => ZIO.succeed(SimpleResponse(true, "Record udpated successfully"))
-        case _           => ZIO.succeed(SimpleResponse(false, "Record update unsuccessfully"))
-      }.provideLayer(ZLayer.succeed(db))
-      .mapError(err => DatabaseSMSError(err.getMessage))
-  }
+  override def groups(): Task[List[PermissionGroup]] =
+    db.run(Tables.DictPermissionGroup.filter(_.active).sortBy(_.sortOrder).result)
+      .map(_.map(g => PermissionGroup(g.id, g.code, g.displayName, g.displayNameTe, g.description)).toList)
 
-  override def getAllPermissions(
-    req: SimpleRequest[GetPermissions],
-    session: SMSSession,
-  ): Task[SimpleResponse[Seq[PermissionGroup]]] = {
-    ZIO.fromDBIO(
-      session,
-      { implicit ec: ExecutionContext =>
-        for {
-          pg  <- Tables.DictPermissionGroup
-                   .filter(v => v.active)
-                   .filterOpt(req.payload.code)((f, c) => f.code === c)
-                   .filterOpt(req.payload.description)((f, c) =>
-                     f.description.toLowerCase.like(s"%${c.toLowerCase}%"),
-                   )
-                   .filterOpt(req.payload.displayName)((f, c) =>
-                     f.displayName.toLowerCase.like(s"%${c.toLowerCase}%"),
-                   )
-                   .result
-          per <- Tables.DictPermission.join(Tables.PermissionGroupHasPermission)
-                   .on {
-                     case (per, pgp) =>
-                       per.id === pgp.dictPermissionId && pgp.dictPermissionGroupId.inSet(
-                         pg.map(_.id),
-                       )
-                   }.result
-        } yield {
-          pg.map { row =>
-            val permissions = per.collect {
-              case (p, pgp) if pgp.dictPermissionGroupId == row.id =>
-                p
-            }
-            PermissionGroup.applyRow(row, permissions.toList)
-          }
-        }
-      },
-    )
-      .map(v => SimpleResponse(v))
-      .provideLayer(ZLayer.succeed(db))
-      .mapError(err => DatabaseSMSError(err.getMessage))
-  }
+  private def toInfo(p: Tables.DictPermissionRow) = PermissionInfo(p.id, p.code, p.displayName, p.description)
 
-  override def removePermissionsToGroup(
-    req: SimpleRequest[RemovePermissionFromPermissionGroup],
-    session: SMSSession,
-  ): Task[SimpleResponse[Boolean]] = {
-    ZIO.fromDBIO(
-      session,
-      Tables.PermissionGroupHasPermission.filter(v =>
-        v.dictPermissionGroupId === req.payload.permissionGroupId && v.dictPermissionId === req.payload.permissionId,
-      ).delete,
-    )
-      .flatMap {
-        case i if i >= 1 => ZIO.succeed(SimpleResponse(true, "Record udpated successfully"))
-        case _           => ZIO.succeed(SimpleResponse(false, "Record update unsuccessfully"))
-      }.provideLayer(ZLayer.succeed(db))
-      .mapError(err => DatabaseSMSError(err.getMessage))
-  }
+  override def permissions(): Task[List[PermissionInfo]] =
+    db.run(Tables.DictPermission.filter(_.active).sortBy(_.sortOrder).result).map(_.map(toInfo).toList)
+
+  override def groupPermissions(groupId: UUID): Task[List[PermissionInfo]] =
+    db.run(
+      (for {
+        gp <- Tables.PermissionGroupHasPermission if gp.dictPermissionGroupId === groupId && gp.endDate.isEmpty
+        p  <- Tables.DictPermission if p.id === gp.dictPermissionId
+      } yield p).sortBy(_.sortOrder).result,
+    ).map(_.map(toInfo).toList)
+
+  override def assign(req: GroupPermissionChange, session: CSSession): Task[Boolean] =
+    db.run(
+      Tables.PermissionGroupHasPermission.insertOrUpdate(
+        Tables.PermissionGroupHasPermissionRow(req.groupId, req.permissionId, Some(com.cropsakshi.api.util.Time.now()), None),
+      ),
+    ).map(_ > 0) <* audit.log(session, "PERMISSION_ASSIGN", "permission_group", Some(req.groupId), req.permissionId.toString)
+
+  override def remove(req: GroupPermissionChange, session: CSSession): Task[Boolean] =
+    db.run(
+      Tables.PermissionGroupHasPermission
+        .filter(gp => gp.dictPermissionGroupId === req.groupId && gp.dictPermissionId === req.permissionId)
+        .delete,
+    ).map(_ > 0) <* audit.log(session, "PERMISSION_REMOVE", "permission_group", Some(req.groupId), req.permissionId.toString)
 }

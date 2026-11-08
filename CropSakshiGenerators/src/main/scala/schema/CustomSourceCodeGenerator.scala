@@ -5,16 +5,21 @@ import slick.codegen.SourceCodeGenerator
 import slick.model.Model
 import slick.sql.SqlProfile.ColumnOption
 
-class CustomSourceCodeGenerator(model: Model) extends SourceCodeGenerator(model) {
+class CustomSourceCodeGenerator(dbModel: Model) extends SourceCodeGenerator(dbModel) {
 
   override def Table = new Table(_) {
     table =>
 
+    // Plain-SQL GetResult mappers cause cyclic implicit errors in Scala 3 (geometry columns); not needed.
+    override def PlainSqlMapper = new PlainSqlMapper {
+      override def enabled = false
+    }
+
     override def TableClass = new TableClass {
 
       override def body: Seq[Seq[String]] =
-        if (model.name.table.startsWith("v_")) {
-          val s              = "\noverride val sortColumns: Map[String, Rep[_]] = Map(\n"
+        if (table.model.name.table.startsWith("v_")) {
+          val s              = "\noverride val sortColumns: Map[String, Rep[?]] = Map(\n"
           val m: Seq[String] = table.columns.map(c =>
             s"${'"'}${c.name}${'"'} -> this.${c.name},",
           ) :+ ")"
@@ -23,7 +28,7 @@ class CustomSourceCodeGenerator(model: Model) extends SourceCodeGenerator(model)
           super.body
 
       override def parents: Seq[String] = {
-        if (model.name.table.startsWith("v_"))
+        if (table.model.name.table.startsWith("v_"))
           Seq("QueryExtender.HasSortColumns")
         else
           Seq.empty[String]
@@ -64,15 +69,16 @@ class CustomSourceCodeGenerator(model: Model) extends SourceCodeGenerator(model)
       }
 
       override def rawType: String = {
-        model.options.find(_.isInstanceOf[ColumnOption.SqlType]).flatMap {
+        column.model.options.find(_.isInstanceOf[ColumnOption.SqlType]).flatMap {
           tpe =>
             tpe.asInstanceOf[ColumnOption.SqlType].typeName match {
               case "jsonb"    => Option("io.circe.Json")
-              case "geometry" => Option("com.vividsolutions.jts.geom.Geometry")
+              case "_varchar" => Option("List[String]")
+              case "geometry" => Option("org.locationtech.jts.geom.Geometry")
               case _          => None
             }
         }.getOrElse {
-          model.tpe match {
+          column.model.tpe match {
             case _ =>
               super.rawType
           }
@@ -90,16 +96,14 @@ class CustomSourceCodeGenerator(model: Model) extends SourceCodeGenerator(model)
     s"""
 package $pkg
 import com.cropsakshi.api.util.QueryExtender
-// AUTO-GENERATED Slick data model
-/** Stand-alone Slick data model for immediate use */
-object $container extends {
-  val profile = $profile
-} with $container
+// AUTO-GENERATED Slick data model by CropSakshiGenerators/schema.SchemaGenerator. Do not edit.
+object $container extends $container {
+  override val profile: $profile.type = $profile
+}
 
-/** Slick data model trait for extension, choice of backend or usage in the cake pattern. (Make sure to initialize this late.) */
 trait $container${parentType.map(t => s" extends $t").getOrElse("")} {
-  val profile: $profile
-  import profile.api._
+  val profile: $profile.type
+  import profile.api.*
   ${indent(code)}
 }
       """.trim()

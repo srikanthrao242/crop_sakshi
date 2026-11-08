@@ -395,3 +395,10 @@ project/**/metals.sbt
 .vs/*
 
 # End of https://www.toptal.com/developers/gitignore/api/java,intellij,scala,sbt,macos,emacs,node,yarn
+# CropSakshi
+data/
+.bsp/
+.metals/
+.bloop/
+target/
+node_modules/

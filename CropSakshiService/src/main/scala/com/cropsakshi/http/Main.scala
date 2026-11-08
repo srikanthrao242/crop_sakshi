@@ -1,20 +1,15 @@
 package com.cropsakshi.http
 
-import com.cropsakshi.api.system.transactor.Migration.migrate
-import com.cropsakshi.api.util.LogFormat.myConsoleLogger
-import com.cropsakshi.http.Environment.productionEnvironment
-import com.cropsakshi.http.Server.runServer
-import zio._
-import zio.logging.slf4j.bridge.Slf4jBridge
+import com.cropsakshi.api.services.persistence.Migration
+import com.cropsakshi.config.AppConfig
+import zio.*
+import zio.logging.backend.SLF4J
 
 object Main extends ZIOAppDefault {
 
-  override val bootstrap: ZLayer[ZIOAppArgs, Any, Any] =
-    Runtime.removeDefaultLoggers >>> myConsoleLogger >>> Slf4jBridge.initialize
+  override val bootstrap: ZLayer[ZIOAppArgs, Any, Any] = Runtime.removeDefaultLoggers >>> SLF4J.slf4j
 
-  override def run: ZIO[Any with ZIOAppArgs with Scope, Any, Any] =
-    for {
-      _      <- migrate.provideLayer(productionEnvironment).catchAll(e => ZIO.logError(e.getMessage))
-      server <- runServer.provideLayer(productionEnvironment).exitCode
-    } yield server
+  override def run: ZIO[ZIOAppArgs & Scope, Any, Any] =
+    (Migration.migrate.provideLayer(AppConfig.live) *> Server.run.provideLayer(AppEnv.live))
+      .tapErrorCause(c => ZIO.logErrorCause("CropSakshi failed to start", c))
 }

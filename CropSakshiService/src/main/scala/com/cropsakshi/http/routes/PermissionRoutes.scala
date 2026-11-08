@@ -1,122 +1,42 @@
 package com.cropsakshi.http.routes
 
-import com.cropsakshi.api.data.entity.{ AssignPermissionToPermissionGroup, CreatePermissionGroupReq, GetPermissions, Permission, PermissionGroup, RemovePermissionFromPermissionGroup, UpdatePermissionGroupReq }
-import com.cropsakshi.api.data.request.SimpleRequest
-import com.cropsakshi.api.data.response.SimpleResponse
-import com.cropsakshi.api.services.repository.{ PermissionRepository, SessionRepository }
-import com.cropsakshi.api.util.Permissions
-import sttp.tapir.generic.auto.schemaForCaseClass
-import com.cropsakshi.api.data.error.ClientError
-import com.cropsakshi.api.data.error.ClientError._
-import com.cropsakshi.http.Environment.AppEnv
-import sttp.tapir.json.circe._
-import sttp.tapir.ztapir._
-import io.circe.syntax._
+import com.cropsakshi.api.data.entity.*
+import com.cropsakshi.api.data.request.{ Empty, SimpleRequest }
+import com.cropsakshi.api.data.response.{ PaginatedResponse, SimpleResponse }
+import com.cropsakshi.api.data.request.PaginatedRequest
+import com.cropsakshi.api.services.repository.{ AuditRepository, PermissionRepository }
+import com.cropsakshi.api.util.Permissions.*
+import io.circe.generic.auto.*
+import sttp.tapir.generic.auto.*
+import sttp.tapir.json.circe.*
+import zio.*
+
+import java.util.UUID
 
 object PermissionRoutes {
+  private val Tag  = "Permissions"
+  private def repo = ZIO.service[PermissionRepository]
 
-  def getAllPermissionGroupEndpoint = {
-    val route = "permissions" / "group" / "get"
-    SessionRoutes.secureEndpoint
-      .post
-      .in(route)
-      .in(jsonBody[SimpleRequest[GetPermissions]])
-      .out(jsonBody[SimpleResponse[Seq[PermissionGroup]]])
-      .tag("Permissions")
-      .serverLogic(session =>
-        req =>
-          SessionRepository.checkPermissionWithCodes(
-            session,
-            route,
-            List(Permissions.WM_EDIT_PERMISSIONS),
-          ).mapToClientError *>
-            PermissionRepository.getAllPermissions(req, session).mapToClientError,
-      )
-  }
-
-  def createPermissionGroupEndpoint = {
-    val route = "permissions" / "group" / "create"
-    SessionRoutes.secureEndpoint
-      .post
-      .in(route)
-      .in(jsonBody[SimpleRequest[CreatePermissionGroupReq]])
-      .out(jsonBody[SimpleResponse[Boolean]])
-      .tag("Permissions")
-      .serverLogic(session =>
-        req =>
-          SessionRepository.checkPermissionWithCodes(
-            session,
-            route,
-            List(Permissions.WM_EDIT_PERMISSIONS),
-          ).mapToClientError *>
-            PermissionRepository.createPermissionGroup(req, session).mapToClientError,
-      )
-  }
-
-  def updatePermissionGroupEndpoint = {
-    val route = "permissions" / "group" / "update"
-    SessionRoutes.secureEndpoint
-      .post
-      .in(route)
-      .in(jsonBody[SimpleRequest[UpdatePermissionGroupReq]])
-      .out(jsonBody[SimpleResponse[Boolean]])
-      .tag("Permissions")
-      .serverLogic(session =>
-        req =>
-          SessionRepository.checkPermissionWithCodes(
-            session,
-            route,
-            List(Permissions.WM_EDIT_PERMISSIONS),
-          ).mapToClientError *>
-            PermissionRepository.updatePermissionGroup(req, session).mapToClientError,
-      )
-  }
-
-  def addPermissionToPermissionGroupEndpoint = {
-    val route = "permissions" / "group" / "permission" / "add"
-    SessionRoutes.secureEndpoint
-      .post
-      .in(route)
-      .in(jsonBody[SimpleRequest[AssignPermissionToPermissionGroup]])
-      .out(jsonBody[SimpleResponse[Boolean]])
-      .tag("Permissions")
-      .serverLogic(session =>
-        req =>
-          SessionRepository.checkPermissionWithCodes(
-            session,
-            route,
-            List(Permissions.WM_EDIT_PERMISSIONS),
-          ).mapToClientError *>
-            PermissionRepository.AddPermissionsToGroup(req, session).mapToClientError,
-      )
-  }
-
-  def removePermissionToPermissionGroupEndpoint = {
-    val route = "permissions" / "group" / "permission" / "remove"
-    SessionRoutes.secureEndpoint
-      .post
-      .in(route)
-      .in(jsonBody[SimpleRequest[RemovePermissionFromPermissionGroup]])
-      .out(jsonBody[SimpleResponse[Boolean]])
-      .tag("Permissions")
-      .serverLogic(session =>
-        req =>
-          SessionRepository.checkPermissionWithCodes(
-            session,
-            route,
-            List(Permissions.WM_EDIT_PERMISSIONS),
-          ).mapToClientError *>
-            PermissionRepository.removePermissionsToGroup(req, session).mapToClientError,
-      )
-  }
-
-  lazy val routes: Seq[ZServerEndpoint[AppEnv, Any]] =
-    List(
-      getAllPermissionGroupEndpoint.widen[AppEnv],
-      createPermissionGroupEndpoint.widen[AppEnv],
-      updatePermissionGroupEndpoint.widen[AppEnv],
-      addPermissionToPermissionGroupEndpoint.widen[AppEnv],
-      removePermissionToPermissionGroupEndpoint.widen[AppEnv],
-    )
-
+  val routes = List(
+    Secure.post[SimpleRequest[Empty], SimpleResponse[List[PermissionGroup]]]("permission/groups", Tag, CS_VIEW_PERMISSIONS, CS_VIEW_USER)(
+      (_, _) => repo.flatMap(_.groups()).map(SimpleResponse(_)),
+    ),
+    Secure.post[SimpleRequest[Empty], SimpleResponse[List[PermissionInfo]]]("permission/all", Tag, CS_VIEW_PERMISSIONS)(
+      (_, _) => repo.flatMap(_.permissions()).map(SimpleResponse(_)),
+    ),
+    Secure.post[SimpleRequest[UUID], SimpleResponse[List[PermissionInfo]]]("permission/group/permissions", Tag, CS_VIEW_PERMISSIONS)(
+      (_, req) => repo.flatMap(_.groupPermissions(req.payload)).map(SimpleResponse(_)),
+    ),
+    Secure.post[SimpleRequest[GroupPermissionChange], SimpleResponse[Boolean]]("permission/group/assign", Tag, CS_EDIT_PERMISSIONS)(
+      (s, req) => repo.flatMap(_.assign(req.payload, s)).map(SimpleResponse(_)),
+    ),
+    Secure.post[SimpleRequest[GroupPermissionChange], SimpleResponse[Boolean]]("permission/group/remove", Tag, CS_EDIT_PERMISSIONS)(
+      (s, req) => repo.flatMap(_.remove(req.payload, s)).map(SimpleResponse(_)),
+    ),
+    Secure.post[PaginatedRequest[AuditFilter], PaginatedResponse[AuditEntry]]("audit/list", "Audit", CS_VIEW_AUDIT)(
+      (_, req) =>
+        ZIO.serviceWithZIO[AuditRepository](_.list(req.payload.entity, req.payload.entityId, req.limit, req.offset))
+          .map((items, total) => PaginatedResponse(items, total, req.offset, req.limit)),
+    ),
+  )
 }

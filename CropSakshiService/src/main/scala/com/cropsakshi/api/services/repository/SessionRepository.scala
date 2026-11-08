@@ -1,646 +1,204 @@
 package com.cropsakshi.api.services.repository
 
-import com.cropsakshi.api.data.entity._
-import com.cropsakshi.api.data.error.SMSError._
-import com.cropsakshi.api.data.request.{ LoginRequest, PasswordTokenRequest, RefreshTokenRequest, RefreshValidationRequest, SessionValidationRequest, SimpleRequest }
-import com.cropsakshi.api.data.response.SimpleResponse
-import com.cropsakshi.api.services.hash.HashService.HashService
-import com.cropsakshi.api.services.persistence.SMSDatabaseProviderService.SMSProviderService
-import com.cropsakshi.config.service.SMSApplicationConfigService.SMSApplicationConfigService
-import slick.jdbc.JdbcProfile
-import sttp.model.Header
-import zio._
-import zio.macros.accessible
-import com.cropsakshi.api.interop.syntax._
-import com.cropsakshi.api.services.email.EmailService.EmailService
-import com.cropsakshi.api.services.hash.MessageDigest
+import com.cropsakshi.api.data.entity.*
+import com.cropsakshi.api.data.error.CSError
+import com.cropsakshi.api.services.persistence.Db
+import com.cropsakshi.api.services.persistence.MyPostgresDriver.api.*
+import com.cropsakshi.api.services.security.{ Crypto, OtpSender }
 import com.cropsakshi.api.table.Tables
-import com.cropsakshi.api.services.hash.HashService.HashAlgorithm.SHA256.secure
-import com.cropsakshi.api.services.hash.JwtService.{ JwtService, JwtToken }
-import com.cropsakshi.api.table
-import com.cropsakshi.api.util.MiscHelper
-import com.cropsakshi.api.util.MiscHelper.{ getDbsCoreSMS, sqlTimestampNow }
-import io.circe.Json
-import sttp.tapir.EndpointInput
+import com.cropsakshi.api.util.Time.*
+import com.cropsakshi.config.AppConfig
+import zio.*
 
-import java.nio.charset.StandardCharsets
-import java.sql.Timestamp
-import java.time.LocalDateTime
+
+import java.time.Instant
+import java.time.temporal.ChronoUnit
 import java.util.UUID
-import scala.concurrent.ExecutionContext
 
-@accessible
-object SessionRepository {
-
-  type SessionRepositoryService = Service
-
-  trait Service {
-
-    def login(
-      loginRequest: LoginRequest,
-      headers: List[Header],
-    ): Task[SimpleResponse[UserPermissionInfo]]
-
-    def parseTenantIdFromString(tenantId: String): Task[UUID]
-
-    def validateSession(req: SessionValidationRequest): Task[SMSSession]
-
-    def validateUserSession(req: SessionValidationRequest): ZIO[Any, Throwable, UserPermissionInfo]
-
-    def requestPasswordResetToken(req: SimpleRequest[PasswordTokenRequest])
-      : ZIO[Any, Throwable, SimpleResponse[Boolean]]
-
-    def checkPermissionWithCodeAndLog(
-      session: SMSSession,
-      route: EndpointInput[Unit],
-      permissionCode: String,
-      req: Option[Json],
-    ): Task[Seq[String]]
-
-    def checkPermissionWithCodes(
-      session: SMSSession,
-      route: EndpointInput[Unit],
-      permissionCodes: Seq[String],
-    ): Task[Seq[String]]
-
-    def checkPermissionWithCodes(
-      session: SMSSession,
-      route: String,
-      permissionCodes: Seq[String],
-    ): Task[Seq[String]]
-
-    def refreshSession(
-      req: SimpleRequest[RefreshTokenRequest],
-    ): ZIO[HashService with SMSApplicationConfigService, Throwable, UserPermissionInfo]
-
-  }
-
-  val make: ZLayer[
-    SMSProviderService
-      with HashService
-      with JwtService
-      with SMSApplicationConfigService
-      with EmailService,
-    Nothing,
-    Service,
-  ] =
-    ZLayer {
-      for {
-        hash                 <- ZIO.service[HashService]
-        jwt                  <- ZIO.service[JwtService]
-        emailService         <- ZIO.service[EmailService]
-        (provider, database) <- getDbsCoreSMS()
-        config               <- ZIO.service[SMSApplicationConfigService]
-      } yield SessionRepositoryImpl(provider, database._1, hash, jwt, emailService, config)
-    }
-
+trait SessionRepository {
+  def login(req: LoginRequest): Task[UserPermissionInfo]
+  def requestOtp(req: OtpRequest): Task[OtpRequested]
+  def verifyOtp(req: OtpVerifyRequest): Task[UserPermissionInfo]
+  def refresh(req: RefreshRequest): Task[UserPermissionInfo]
+  def logout(session: CSSession): Task[Unit]
+  def validate(token: String): Task[CSSession]
+  def me(session: CSSession): Task[UserPermissionInfo]
 }
 
-case class SessionRepositoryImpl(
-  db: SMSProviderService,
-  profile: JdbcProfile,
-  hashService: HashService,
-  jwt: JwtService,
-  emailService: EmailService,
-  config: SMSApplicationConfigService,
-) extends SessionRepository.SessionRepositoryService {
+object SessionRepository {
+  val live: ZLayer[Db & AppConfig & OtpSender, Nothing, SessionRepository] =
+    ZLayer.fromFunction(SessionRepositoryImpl.apply)
+}
 
-  import profile.api._
+final case class SessionRepositoryImpl(db: Db, config: AppConfig, otpSender: OtpSender) extends SessionRepository {
 
-  val dbLayer = ZLayer.succeed(db)
+  private val phonePattern = "^\\+91[6-9][0-9]{9}$".r
 
-  private def logRequest(session: SMSSession, request: Option[Json], route: String) = {
-    val insertLog = (log: Tables.SessionAuditRow) => ZIO.fromMaster(Tables.SessionAudit += log)
-    val log       = Tables.SessionAuditRow(
-      sessionId = session.id,
-      tenantId = session.tenantId,
-      userRoleId = session.userRoleId,
-      route = Option(route),
-      requestDate = sqlTimestampNow(),
-      request = request,
+  private def audit(userRoleId: Option[UUID], username: String, event: String, detail: Option[String] = None) =
+    db.run(
+      Tables.SessionAudit += Tables.SessionAuditRow(UUID.randomUUID(), userRoleId, Some(username), event, detail, now()),
+    ).unit
+
+  private def permissionsOf(userRoleId: UUID): DBIO[Seq[String]] =
+    (for {
+      u   <- Tables.UserRole if u.id === userRoleId
+      gp  <- Tables.PermissionGroupHasPermission if gp.dictPermissionGroupId === u.dictPermissionGroupId &&
+               (gp.endDate.isEmpty || gp.endDate > now())
+      p   <- Tables.DictPermission if p.id === gp.dictPermissionId && p.active
+    } yield p.code).result
+
+  private def userInfo(userRoleId: UUID): Task[Tables.VUserRow] =
+    db.run(Tables.VUser.filter(_.id === userRoleId).result.headOption).someOrFail(CSError.NotFound("User"))
+
+  private def toInfo(user: Tables.VUserRow, perms: Seq[String], s: Tables.UserRoleSessionRow, token: String, refresh: String) =
+    UserPermissionInfo(
+      userRoleId = user.id.get,
+      personId = user.personId.get,
+      username = user.username.get,
+      fullName = user.fullName.getOrElse(""),
+      fullNameTe = user.fullNameTe,
+      groupCode = user.permissionGroupCode.getOrElse(""),
+      groupName = user.permissionGroupName.getOrElse(""),
+      farmerId = user.farmerId,
+      language = user.preferredLanguage.getOrElse("te"),
+      permissions = perms.toList.sorted,
+      sessionToken = token,
+      refreshToken = refresh,
+      sessionExpires = s.sessionExpires.instant,
+      refreshExpires = s.refreshExpires.instant,
+    )
+
+  private def createSession(userRoleId: UUID, client: String): Task[UserPermissionInfo] = {
+    val token   = Crypto.newToken()
+    val refresh = Crypto.newToken()
+    val nowI    = Instant.now()
+    val row     = Tables.UserRoleSessionRow(
+      id = UUID.randomUUID(),
+      userRoleId = userRoleId,
+      sessionToken = Crypto.sha256(token),
+      refreshToken = Crypto.sha256(refresh),
+      sessionExpires = nowI.plus(config.session.sessionExpireMinutes.toLong, ChronoUnit.MINUTES).ts,
+      refreshExpires = nowI.plus(config.session.refreshExpireHours.toLong, ChronoUnit.HOURS).ts,
+      client = Some(client),
+      valid = true,
+      createdAt = now(),
     )
     for {
-      r <- insertLog(log).provide(dbLayer)
-    } yield r
+      _     <- db.run(
+                 DBIO.seq(
+                   Tables.UserRoleSession += row,
+                   Tables.UserRole.filter(_.id === userRoleId).map(_.lastLoginAt).update(Some(now())),
+                 ).transactionally,
+               )
+      user  <- userInfo(userRoleId)
+      perms <- db.run(permissionsOf(userRoleId))
+    } yield toInfo(user, perms, row, token, refresh)
   }
 
-  private def getPermissionByCode(session: SMSSession, code: String) =
-    ZIO
-      .fromDBIO(
-        session,
-        Tables.DictPermission.filter(_.code.toUpperCase === code.toUpperCase).result.headOption,
-      )
-      .provideLayer(dbLayer)
-
-  private def insertRoute(session: SMSSession, code: String, routeString: String) =
+  override def login(req: LoginRequest): Task[UserPermissionInfo] =
     for {
-      _            <- ZIO.logDebug(s"Inserting rout for code $code")
-      permission   <- getPermissionByCode(session, code)
-      _            <- ZIO.logDebug(s"got permissions for $code are $permission")
-      permissionId <- ZIO.fromOption(permission).mapBoth(_ => PermissionInsertionSMSError(), _.id)
-      insert       <- ZIO
-                        .fromDBIO(
-                          session,
-                          Tables.RouteHasPermission += Tables
-                            .RouteHasPermissionRow(route = routeString, dictPermissionId = permissionId),
-                        )
-                        .provide(dbLayer)
-    } yield insert
+      user <- db.run(Tables.UserRole.filter(u => u.username === req.username.trim.toLowerCase && u.active).result.headOption)
+      ok    = user.exists(_.passwordHash.exists(h => Crypto.verifyPassword(req.password, h)))
+      _    <- (audit(user.map(_.id), req.username, "LOGIN_FAILED") *> ZIO.fail(CSError.InvalidCredentials())).unless(ok)
+      info <- createSession(user.get.id, "password")
+      _    <- audit(Some(info.userRoleId), info.username, "LOGIN")
+    } yield info
 
-  private def routeHasPermissions(session: SMSSession, routeString: String) = {
-    ZIO
-      .fromDBIO(
-        session,
-        Tables.RouteHasPermission
-          .filter(_.route.toUpperCase === routeString)
-          .join(Tables.DictPermission)
-          .on(_.dictPermissionId === _.id)
-          .map(_._2.code.toUpperCase)
-          .result,
-      )
-      .provideLayer(dbLayer)
-      .mapError(err => DatabaseSMSError(err.getMessage))
-  }
-
-  private def getUserPermissionsForSession(session: SMSSession)
-    : ZIO[Any, DatabaseSMSError, Seq[String]] =
-    ZIO
-      .fromDBIO(
-        session,
-        Tables.VUserRolePermissions
-          .filter(_.userRoleId === session.userRoleId)
-          .map(_.permissionCode.toUpperCase)
-          .distinct
-          .result,
-      )
-      .provideLayer(dbLayer)
-      .mapError(err => DatabaseSMSError(err.getMessage))
-      .flatMap(data => ZIO.succeed(data.flatten))
-
-  def checkPermissionWithCode(
-    session: SMSSession,
-    route: EndpointInput[Unit],
-    permissionCode: String,
-  ): Task[Seq[String]] = {
-    val routeString                = route.show.replace(" ", "").toUpperCase()
-    val checkRoutePermissionExists = for {
-      exists <- ZIO
-                  .fromDBIO(
-                    session,
-                    Tables.RouteHasPermission
-                      .join(Tables.DictPermission)
-                      .on(_.dictPermissionId === _.id)
-                      .filter(r =>
-                        r._1.route.toUpperCase === routeString && r._2.code.toUpperCase === permissionCode.toUpperCase,
-                      )
-                      .map(r => (r._1.route, r._2.code, r._2.id))
-                      .result,
-                  )
-                  .provideLayer(dbLayer)
-      _      <- ZIO.ifZIO(ZIO.succeed(exists.isEmpty))(
-                  onTrue = insertRoute(session, permissionCode, routeString),
-                  onFalse = ZIO.unit,
-                )
-    } yield ()
-    for {
-      _                <- checkRoutePermissionExists
-      routePermissions <- routeHasPermissions(session, routeString)
-      userPermissions  <- getUserPermissionsForSession(session)
-      authorized       <- ZIO.succeed(routePermissions.exists(p => userPermissions.contains(p)))
-      v                <-
-        ZIO.ifZIO(ZIO.succeed(authorized))(
-          onTrue = ZIO.succeed(true),
-          onFalse = ZIO.fail(UserDoesntHavePermission()),
-        )
-    } yield userPermissions
-  }
-
-  override def checkPermissionWithCodeAndLog(
-    session: SMSSession,
-    route: EndpointInput[Unit],
-    permissionCode: String,
-    req: Option[Json],
-  ): Task[Seq[String]] = {
-    val routeString = route.show.replace(" ", "").toUpperCase()
-    for {
-      p <- checkPermissionWithCode(session, route, permissionCode)
-      _ <- logRequest(session, req, routeString)
-    } yield p
-  }
-
-  override def parseTenantIdFromString(tenantId: String): Task[UUID] =
-    ZIO
-      .attempt(UUID.fromString(tenantId))
-      .flatMap(tenantId => {
-        ZIO.fromMaster(Tables.Society.filter(_.id === tenantId).result.headOption)
-          .flatMap {
-            case Some(s) => ZIO.succeed(s.id)
-            case None    => ZIO.fail(TenantSMSError())
-          }
-          .provideLayer(dbLayer)
-          .mapError(err => DatabaseSMSError(err.getMessage))
-      })
-      .orElseFail(TenantSMSError(tenantId))
-
-  private def getUserSessionBySessionToken(
-    sessionToken: String,
-    tenantId: UUID,
-  ): Task[Tables.UserRoleSessionRow] =
-    ZIO
-      .fromDBIO(
-        tenantId,
-        Tables.UserRoleSession.filter(v => v.sessionToken === sessionToken && v.valid).result,
-      )
-      .map(_.headOption)
-      .provideLayer(dbLayer)
-      .mapError(err => DatabaseSMSError(err.getMessage))
-      .flatMap(maybeSession => ZIO.getOrFailWith(SessionNotFound())(maybeSession))
-
-  def sessionExpired(userRoleSessionRow: Tables.UserRoleSessionRow)
-    : Task[Tables.UserRoleSessionRow] =
-    jwt.verifySessionToken(JwtToken(userRoleSessionRow.sessionToken))
-      .flatMap {
-        case Some(token) => ZIO.succeed(userRoleSessionRow)
-        case None        => ZIO.fail(ExpiredSessionToken())
-      }
-
-  private def getUserPermissionsForUserRoleId(
-    tenantID: UUID,
-    userRoleId: UUID,
-  ): ZIO[Any, DatabaseSMSError, Seq[String]] =
-    ZIO
-      .fromDBIO(
-        tenantID,
-        Tables.VUserRolePermissions
-          .filter(_.userRoleId === userRoleId)
-          .map(_.permissionCode.toUpperCase)
-          .distinct
-          .result,
-      )
-      .provideLayer(dbLayer)
-      .mapError(err => DatabaseSMSError(err.getMessage))
-      .flatMap(data => ZIO.succeed(data.flatten))
-
-  override def validateSession(req: SessionValidationRequest): Task[SMSSession] =
+  private def farmerAccountByPhone(phone: String): DBIO[Option[Tables.UserRoleRow]] =
     (for {
-      session          <- getUserSessionBySessionToken(req.token, req.tenantID)
-      _                <- sessionExpired(session)
-      society          <- getSocietyDetails(session.userRoleId)
-      permissions      <- getUserPermissionsForUserRoleId(session.tenantId, session.userRoleId)
-      validatedSession <- SMSSession.fromUserRoleSessionRow(session, permissions, society)
-    } yield validatedSession)
-      .orElseFail(ExpiredSessionToken())
+      p <- Tables.Person if p.phone === phone
+      u <- Tables.UserRole if u.personId === p.id && u.active
+      f <- Tables.Farmer if f.userRoleId === u.id
+    } yield u).result.headOption
 
-  override def validateUserSession(req: SessionValidationRequest)
-    : ZIO[Any, Throwable, UserPermissionInfo] =
+  override def requestOtp(req: OtpRequest): Task[OtpRequested] = {
+    val phone = req.phone.replaceAll("\\s", "")
     for {
-      session    <- getUserSessionBySessionToken(req.token, req.tenantID)
-      user       <- getUserBySessionToken(req.token, req.tenantID)
-      society    <- getSocietyDetails(session.userRoleId)
-      permission <- userPermission(user, session, user, req.tenantID, society)
-    } yield permission
-
-  def insertSession(user: UserRole, tenantId: UUID): Task[UUID] = {
-    val sessionUUID = UUID.randomUUID()
-    val c           = config.applicationConfig.sessionConfig
-    for {
-      sessionToken <- jwt.generateSessionToken(tenantId.toString, user.id.toString)
-      refreshToken <- jwt.generateRefreshToken(tenantId.toString, user.id.toString)
-      res          <- ZIO
-                        .fromDBIO(
-                          tenantId,
-                          Tables.UserRoleSession
-                            .returning(
-                              Tables.UserRoleSession.map(_.id),
-                            ) += Tables.UserRoleSessionRow(
-                            id = sessionUUID,
-                            tenantId = tenantId,
-                            userRoleId = user.id,
-                            sessionToken = sessionToken.value,
-                            refreshToken = refreshToken.value,
-                            sessionExpires =
-                              Timestamp.valueOf(LocalDateTime.now.plusHours(c.sessionExpireHours)),
-                            refreshExpires =
-                              Timestamp.valueOf(LocalDateTime.now.plusHours(c.refreshExpireHours)),
-                            valid = Option(true),
-                          ),
-                        )
-                        .provideLayer(dbLayer)
-    } yield res
-
-  }
-
-  private def getSession(id: UUID, tenantId: UUID): Task[Tables.UserRoleSessionRow] =
-    ZIO
-      .fromDBIO(tenantId, Tables.UserRoleSession.filter(v => v.id === id.value && v.valid).result)
-      .map(_.headOption)
-      .provideLayer(dbLayer)
-      .mapError(err => DatabaseSMSError(err.getMessage))
-      .flatMap(maybeSession => ZIO.getOrFailWith(SessionNotFound())(maybeSession))
-
-  def createSession(user: UserRole, tenantId: UUID): Task[Tables.UserRoleSessionRow] =
-    for {
-      sessionId <- insertSession(user, tenantId)
-      session   <- getSession(sessionId, tenantId)
-    } yield session
-
-  def getUserRoleByUsername(username: String): ZIO[Any, DatabaseSMSError, UserRole] =
-    (for {
-      userRow     <- ZIO.fromMaster(Tables.Users.filter(v =>
-                       v.username === username && v.active === true,
-                     ).result.headOption)
-      user        <- ZIO.getOrFailWith(UserNotFound())(userRow)
-      society     <- getSocietyDetails(user.id)
-      societyId   <- ZIO.fromOption(society.id).orElseFail(SocietyNotExistError())
-      userRoleRow <- ZIO.fromDBIO(
-                       societyId,
-                       Tables.UserRole.filter(_.id === userRow.map(_.id)).result.headOption,
-                     )
-      userRole    <- ZIO.getOrFailWith(UserNotFound())(userRoleRow)
-    } yield (user, userRole))
-      .provideLayer(dbLayer)
-      .mapError(err => DatabaseSMSError(err.getMessage))
-      .map {
-        case (user, userRole) => UserRole.fromUserRoleRow(user, userRole)
-        case _                => throw UserNotFoundError()
-      }
-
-  def validatePassword(userRole: UserRole, password: String): Task[Boolean] =
-    userRole.secure match {
-      case Some(pw) =>
-        hashService.verify(password, MessageDigest(pw), StandardCharsets.UTF_8).flatMap {
-          case true  => ZIO.succeed(true)
-          case false => ZIO.fail(UserPasswordSMSError())
-        }
-      case _        =>
-        ZIO.fail(UserPasswordSMSError())
-    }
-
-  def userPermission(
-    userRole: UserRole,
-    session: Tables.UserRoleSessionRow,
-    user: UserRole,
-    tenantId: UUID,
-    society: Society,
-  ): Task[UserPermissionInfo] = {
-    val userPermissionFilter = ZIO
-      .fromDBIO(
-        session.tenantId,
-        Tables.UserRole
-          .filter(_.id === userRole.id)
-          .join(Tables.DictPermissionGroup)
-          .on(_.dictPermissionGroupId === _.id)
-          .join(Tables.PermissionGroupHasPermission)
-          .on(_._2.id === _.dictPermissionGroupId)
-          .join(Tables.DictPermission)
-          .on(_._2.dictPermissionId === _.id)
-          .result,
-      )
-      .map(r => r.map(f => (f._1._1._2, f._1._2, f._2)))
-
-    userPermissionFilter
-      .provideLayer(dbLayer)
-      .flatMap {
-        value =>
-          ZIO.succeed(UserPermissionInfo.applyUserPermissionInfo(
-            value.toList,
-            session,
-            user,
-            tenantId,
-            society,
-          ))
-      }
-  }
-
-  override def checkPermissionWithCodes(
-    session: SMSSession,
-    routeString: String,
-    permissionCodes: Seq[String],
-  ): Task[Seq[String]] = {
-    val checkRoutePermissionExists = for {
-      existedPermissions <- ZIO
-                              .fromDBIO(
-                                session,
-                                Tables.RouteHasPermission
-                                  .join(Tables.DictPermission)
-                                  .on(_.dictPermissionId === _.id)
-                                  .filter(r =>
-                                    r._1.route.toUpperCase === routeString && r._2.code.toUpperCase
-                                      .inSet(permissionCodes.map(_.toUpperCase)),
-                                  )
-                                  .map(r => (r._1.route, r._2.code, r._2.id))
-                                  .result,
-                              )
-                              .provideLayer(dbLayer)
-      existedCodes        = existedPermissions.map(_._2)
-      nonExistedCodes     = permissionCodes.filter(v => !existedCodes.contains(v))
-      _                  <- ZIO.foreachDiscard(nonExistedCodes)(code => insertRoute(session, code, routeString))
-    } yield ()
-    for {
-      _                <- checkRoutePermissionExists
-      routePermissions <- routeHasPermissions(session, routeString)
-      userPermissions  <- getUserPermissionsForSession(session)
-      authorized       <- ZIO.succeed(routePermissions.exists(p => userPermissions.contains(p)))
-      v                <-
-        ZIO.ifZIO(ZIO.succeed(authorized))(
-          onTrue = ZIO.succeed(true),
-          onFalse = ZIO.fail(UserDoesntHavePermission()),
-        )
-    } yield userPermissions
-  }
-
-  override def checkPermissionWithCodes(
-    session: SMSSession,
-    route: EndpointInput[Unit],
-    permissionCodes: Seq[String],
-  ): Task[Seq[String]] = {
-    val routeString = route.show.replace(" ", "").toUpperCase()
-    checkPermissionWithCodes(session, routeString, permissionCodes)
-  }
-
-  def getAllSocietiesByUserId(id: UUID, tenantId: UUID): Task[List[Society]] =
-    ZIO.fromDBIO(
-      tenantId,
-      Tables.VSociety.join(Tables.SocietyHasUsers.filter(_.userRoleId === id))
-        .on {
-          case (vs, shu) => vs.id === shu.societyId
-        }
-        .map(_._1)
-        .sortBy(_.title)
-        .result,
+      _       <- ZIO.fail(CSError.Validation("Enter a 10-digit Indian mobile number with +91", Some("phone")))
+                   .unless(phonePattern.matches(phone))
+      account <- db.run(farmerAccountByPhone(phone))
+      recent  <- db.run(
+                   Tables.UserOtp.filter(o => o.phone === phone && o.createdAt > Instant.now().minusSeconds(30).ts).exists.result,
+                 )
+      _       <- ZIO.fail(CSError.Conflict("Please wait 30 seconds before requesting another OTP")).when(recent)
+      code     = Crypto.newOtp()
+      // Do not reveal whether the phone is registered: only send if it is, but answer identically.
+      _       <- ZIO.when(account.isDefined) {
+                   db.run(
+                     Tables.UserOtp += Tables.UserOtpRow(
+                       UUID.randomUUID(),
+                       phone,
+                       Crypto.sha256(code),
+                       Instant.now().plus(config.otp.ttlMinutes.toLong, ChronoUnit.MINUTES).ts,
+                       0,
+                       false,
+                       now(),
+                     ),
+                   ) *> otpSender.send(phone, code) *> audit(account.map(_.id), phone, "OTP_SENT")
+                 }
+    } yield OtpRequested(
+      phone,
+      config.otp.ttlMinutes * 60,
+      Option.when(config.otp.devMode)("DEV mode: OTP is printed in the backend log"),
     )
-      .provideLayer(dbLayer)
-      .mapError(err => DatabaseSMSError(err.getMessage))
-      .flatMap(rows => ZIO.succeed(rows.map(Society.applyWithRow).toList))
-
-  private def getSocietyDetails(userId: UUID): Task[Society] = {
-    ZIO.fromMaster(Tables.VSociety.join(Tables.SocietyHasUsers.filter(_.userRoleId === userId))
-      .on {
-        case (vs, shu) => vs.id === shu.societyId
-      }
-      .map(_._1)
-      .sortBy(_.title)
-      .result)
-      .provideLayer(dbLayer)
-      .mapError(err => DatabaseSMSError(err.getMessage))
-      .flatMap {
-        case rows if rows.nonEmpty =>
-          ZIO.succeed(rows.map(Society.applyWithRow).head)
-        case _                     => ZIO.fail(SocietyNotRegisteredWithUser())
-      }
   }
 
-  override def login(
-    loginRequest: LoginRequest,
-    headers: List[Header],
-  ): Task[SimpleResponse[UserPermissionInfo]] = {
+  override def verifyOtp(req: OtpVerifyRequest): Task[UserPermissionInfo] = {
+    val phone = req.phone.replaceAll("\\s", "")
     for {
-      user       <- getUserRoleByUsername(loginRequest.username)
-      _          <- validatePassword(user, loginRequest.password)
-      society    <- getSocietyDetails(user.id)
-      societyId  <- ZIO.fromOption(society.id).orElseFail(SocietyNotExistError())
-      session    <- createSession(user, societyId)
-      permission <- userPermission(user, session, user, societyId, society)
-      _          <- SMSSession.fromUserRoleSessionRow(session, Seq.empty, society)
-    } yield SimpleResponse(permission)
+      otp     <- db.run(
+                   Tables.UserOtp.filter(o => o.phone === phone && !o.consumed && o.expiresAt > now())
+                     .sortBy(_.createdAt.desc).result.headOption,
+                 ).someOrFail(CSError.InvalidOtp("OTP expired. Request a new one."))
+      _       <- ZIO.fail(CSError.InvalidOtp("Too many attempts. Request a new OTP."))
+                   .when(otp.attempts >= config.otp.maxAttempts)
+      matches  = Crypto.sha256(req.code.trim) == otp.codeHash
+      _       <- db.run(Tables.UserOtp.filter(_.id === otp.id).map(o => (o.attempts, o.consumed)).update((otp.attempts + 1, matches)))
+      _       <- ZIO.fail(CSError.InvalidOtp("Incorrect OTP")).unless(matches)
+      account <- db.run(farmerAccountByPhone(phone)).someOrFail(CSError.InvalidOtp("Account not found"))
+      info    <- createSession(account.id, "otp")
+      _       <- audit(Some(account.id), phone, "LOGIN_OTP")
+    } yield info
   }
 
-  def refreshTokenExpired(userRoleSessionRow: Tables.UserRoleSessionRow)
-    : Task[Tables.UserRoleSessionRow] =
-    jwt.verifyRefreshToken(JwtToken(userRoleSessionRow.refreshToken))
-      .flatMap {
-        case Some(token) => ZIO.succeed(userRoleSessionRow)
-        case None        => ZIO.fail(ExpiredSessionToken())
-      }
-
-  private def getSessionByRefreshToken(
-    refreshToken: String,
-    tenantId: UUID,
-  ): Task[Tables.UserRoleSessionRow] =
-    ZIO
-      .fromDBIO(tenantId, Tables.UserRoleSession.filter(_.refreshToken === refreshToken).result)
-      .map(_.headOption)
-      .provideLayer(dbLayer)
-      .mapError(err => DatabaseSMSError(err.getMessage))
-      .flatMap(maybeSession => ZIO.getOrFailWith(SessionNotFound())(maybeSession))
-
-  private def validateRefreshToken(req: RefreshValidationRequest): Task[SMSSession] =
-    (for {
-      session          <- getSessionByRefreshToken(req.token, req.tenantID)
-      _                <- refreshTokenExpired(session)
-      society          <- getSocietyDetails(session.userRoleId)
-      societyId        <- ZIO.fromOption(society.id).orElseFail(SocietyNotExistError())
-      permissions      <- getUserPermissionsForUserRoleId(session.tenantId, session.userRoleId)
-      validatedSession <- SMSSession.fromUserRoleSessionRow(session, permissions, society)
-    } yield validatedSession)
-      .orElseFail(InvalidRefreshToken())
-
-  private def getUserByRefreshToken(refreshToken: String, tenantId: UUID): Task[UserRole] = {
-
-    (for {
-      userSession <- ZIO.fromDBIO(
-                       tenantId,
-                       Tables.UserRoleSession.filter(_.refreshToken === refreshToken).result,
-                     ).provideLayer(dbLayer)
-      user        <- ZIO.fromMaster(
-                       Tables.Users.filter(_.id.inSet(userSession.map(_.userRoleId))).result,
-                     ).provideLayer(dbLayer)
-      userRole    <- ZIO.fromDBIO(
-                       tenantId,
-                       Tables.UserRole.filter(_.id.inSet(userSession.map(_.userRoleId))).result,
-                     ).provideLayer(dbLayer)
-    } yield (userRole.headOption, user.headOption))
-      .flatMap {
-        case (userRole, user) =>
-          for {
-            userR <- ZIO.getOrFailWith(SessionNotFound())(userRole)
-            us    <- ZIO.getOrFailWith(SessionNotFound())(user)
-          } yield (userR, us)
-      }
-      .orElseFail(SessionNotFound())
-      .flatMap(u => ZIO.succeed(UserRole.fromUserRoleRow(u._2, u._1)))
-  }
-
-  private def getUserBySessionToken(sessionToke: String, tenantId: UUID): Task[UserRole] = {
-
-    (for {
-      userSession <- ZIO.fromDBIO(
-                       tenantId,
-                       Tables.UserRoleSession.filter(_.sessionToken === sessionToke).result,
-                     ).provideLayer(dbLayer)
-      user        <- ZIO.fromMaster(
-                       Tables.Users.filter(_.id.inSet(userSession.map(_.userRoleId))).result,
-                     ).provideLayer(dbLayer)
-      userRole    <- ZIO.fromDBIO(
-                       tenantId,
-                       Tables.UserRole.filter(_.id.inSet(userSession.map(_.userRoleId))).result,
-                     ).provideLayer(dbLayer)
-    } yield (userRole.headOption, user.headOption))
-      .flatMap {
-        case (userRole, user) =>
-          for {
-            userR <- ZIO.getOrFailWith(SessionNotFound())(userRole)
-            us    <- ZIO.getOrFailWith(SessionNotFound())(user)
-          } yield (userR, us)
-      }
-      .orElseFail(SessionNotFound())
-      .flatMap(u => ZIO.succeed(UserRole.fromUserRoleRow(u._2, u._1)))
-  }
-
-  private def createSessionFromRefreshToken(
-    user: UserRole,
-    tenantId: UUID,
-  ): Task[Tables.UserRoleSessionRow] =
+  override def refresh(req: RefreshRequest): Task[UserPermissionInfo] =
     for {
-      sessionId <- insertSession(user, tenantId)
-      session   <- getSession(sessionId, tenantId)
-    } yield session
+      s    <- db.run(
+                Tables.UserRoleSession.filter(s => s.refreshToken === Crypto.sha256(req.refreshToken) && s.valid && s.refreshExpires > now())
+                  .result.headOption,
+              ).someOrFail(CSError.SessionExpired())
+      _    <- db.run(Tables.UserRoleSession.filter(_.id === s.id).map(_.valid).update(false))
+      info <- createSession(s.userRoleId, s.client.getOrElse("refresh"))
+    } yield info
 
-  override def refreshSession(
-    req: SimpleRequest[RefreshTokenRequest],
-  ): ZIO[HashService with SMSApplicationConfigService, Throwable, UserPermissionInfo] =
+  override def logout(session: CSSession): Task[Unit] =
+    db.run(Tables.UserRoleSession.filter(_.id === session.sessionId).map(_.valid).update(false)) *>
+      audit(Some(session.userRoleId), session.username, "LOGOUT")
+
+  override def validate(token: String): Task[CSSession] =
     for {
-      session    <-
-        validateRefreshToken(RefreshValidationRequest(req.payload.token, req.payload.tenantId))
-      user       <- getUserByRefreshToken(req.payload.token, req.payload.tenantId)
-      society    <- getSocietyDetails(session.userRoleId)
-      sessionRow <- createSessionFromRefreshToken(user, session.tenantId)
-      permission <- userPermission(user, sessionRow, user, req.payload.tenantId, society)
-    } yield permission
+      s     <- db.run(
+                 Tables.UserRoleSession.filter(s => s.sessionToken === Crypto.sha256(token) && s.valid).result.headOption,
+               ).someOrFail(CSError.SessionExpired())
+      _     <- ZIO.fail(CSError.SessionExpired()).when(s.sessionExpires.before(now()))
+      user  <- userInfo(s.userRoleId)
+      _     <- ZIO.fail(CSError.SessionExpired()).unless(user.active.contains(true))
+      perms <- db.run(permissionsOf(s.userRoleId))
+    } yield CSSession(
+      sessionId = s.id,
+      userRoleId = s.userRoleId,
+      personId = user.personId.get,
+      username = user.username.getOrElse(""),
+      fullName = user.fullName.getOrElse(""),
+      groupCode = user.permissionGroupCode.getOrElse(""),
+      farmerId = user.farmerId,
+      language = user.preferredLanguage.getOrElse("te"),
+      permissions = perms.toSet,
+    )
 
-  override def requestPasswordResetToken(req: SimpleRequest[PasswordTokenRequest])
-    : ZIO[Any, Throwable, SimpleResponse[Boolean]] = {
-    ZIO.fromMaster { implicit ec: ExecutionContext =>
-      for {
-        user <- Tables.VUser.filter(_.username === req.payload.username).result.headOption
-        token = UUID.randomUUID().toString
-        add  <- Tables.PasswordResetTokens += Tables.PasswordResetTokensRow(
-                  id = UUID.randomUUID(),
-                  username = req.payload.username,
-                  token = token,
-                  createdAt = MiscHelper.sqlTimestampNow(),
-                  expiresAt = MiscHelper.localDateTimeToTimeStamp(LocalDateTime.now().plusHours(
-                    config.applicationConfig.userLoginTokenSession.sessionExpireHours,
-                  )),
-                  used = false,
-                )
-      } yield (user, add, token)
-    }
-      .provideLayer(dbLayer)
-      .mapError(err => DatabaseSMSError(err.getMessage))
-      .flatMap {
-        case (user, v, token) if v >= 1 && user.exists(_.email.isDefined) =>
-          emailService.sendmail(
-            user.get.email.get,
-            "Password reset token from SMS",
-            token,
-            "text/html",
-          )
-            .flatMap {
-              case true  => ZIO.succeed(SimpleResponse(true, "Rows Inserted Successfully"))
-              case false => ZIO.fail(DatabaseSMSError())
-            }
-        case _                                                            => ZIO.fail(DatabaseSMSError())
-      }
-  }
+  override def me(session: CSSession): Task[UserPermissionInfo] =
+    for {
+      user <- userInfo(session.userRoleId)
+      s    <- db.run(Tables.UserRoleSession.filter(_.id === session.sessionId).result.head)
+    } yield toInfo(user, session.permissions.toSeq, s, "", "")
 }

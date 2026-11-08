@@ -1,96 +1,41 @@
 package com.cropsakshi.http
 
-import cats.implicits._
-import com.cropsakshi.config.service.SMSApplicationConfigService.SMSApplicationConfigService
-import com.cropsakshi.http.Environment.AppEnv
-import com.cropsakshi.http.routes.{ BalanceRoutes, BillsRoutes, BlocksRoutes, ChatRoutes, ContactRoutes, DashboardRoutes, DictionaryRoutes, ExpensesRoutes, FloorRoutes, GeoFenceRoutes, HouseMaintenanceSettingsRoutes, HouseRoutes, MaintenancePDFRoutes, NotificationsRoutes, PermissionRoutes, SessionRoutes, SocietyBankRoutes, SocietyRoutes, SubscriptionsRoutes, TaskAssignmentRoutes, TransactionRoute, UserLoginRoutes, UserRoute, UserTaskRoutes, WaterReadingsRoutes, WaterReadingsSettingsRoutes, WebSocketRoutes, MeetingRoutes, DocumentRoutes }
+import com.cropsakshi.config.AppConfig
+import com.cropsakshi.http.routes.*
 import org.http4s.HttpRoutes
 import org.http4s.blaze.server.BlazeServerBuilder
-import org.http4s.implicits._
+import org.http4s.server.Router
 import org.http4s.server.middleware.{ CORS, Logger }
-import org.http4s.server.websocket.WebSocketBuilder2
-import org.http4s.server.{ DefaultServiceErrorHandler, Router }
-import org.typelevel.ci.CIString
-import sttp.capabilities.zio.ZioStreams
-import sttp.tapir.server.http4s.Http4sServerInterpreter
 import sttp.tapir.server.http4s.ztapir.ZHttp4sServerInterpreter
 import sttp.tapir.swagger.bundle.SwaggerInterpreter
-import sttp.tapir.ztapir.ZServerEndpoint
-import zio._
-import zio.interop.catz._
+import sttp.tapir.ztapir.*
+import zio.*
+import zio.interop.catz.*
+
+type AppTask[A] = RIO[AppEnv, A]
 
 object Server {
 
-  // All the routes
-  lazy val routes: Seq[ZServerEndpoint[AppEnv, Any with ZioStreams]] =
-    SessionRoutes.routes ++
-      SocietyRoutes.routes ++
-      DictionaryRoutes.routes ++
-      UserRoute.routes ++
-      ContactRoutes.routes ++
-      BlocksRoutes.routes ++
-      HouseRoutes.routes ++
-      ExpensesRoutes.routes ++
-      FloorRoutes.routes ++
-      SubscriptionsRoutes.routes ++
-      BalanceRoutes.routes ++
-      DashboardRoutes.routes ++
-      WaterReadingsRoutes.routes ++
-      WaterReadingsSettingsRoutes.routes ++
-      BillsRoutes.routes ++
-      TransactionRoute.routes ++
-      PermissionRoutes.routes ++
-      MaintenancePDFRoutes.routes ++
-      UserTaskRoutes.routes ++
-      TaskAssignmentRoutes.routes ++
-      UserLoginRoutes.routes ++
-      ChatRoutes.routes ++
-      SocietyBankRoutes.routes ++
-      GeoFenceRoutes.routes ++
-      HouseMaintenanceSettingsRoutes.routes ++
-      NotificationsRoutes.routes ++
-      MeetingRoutes.routes ++
-      DocumentRoutes.routes
+  val endpoints: List[ZServerEndpoint[AppEnv, Any]] =
+    SessionRoutes.routes ++ PermissionRoutes.routes
 
-  // Main HTTP routes
-  def mainRoutes = ZHttp4sServerInterpreter().from(routes.toList).toRoutes
+  private val swagger: List[ZServerEndpoint[AppEnv, Any]] =
+    SwaggerInterpreter().fromServerEndpoints[AppTask](endpoints, "CropSakshi API", "0.1.0")
 
-  // Swagger routes for API documentation
-  def swaggerRoutes =
-    ZHttp4sServerInterpreter().from(SwaggerInterpreter().fromEndpoints[RIO[AppEnv, *]](
-      routes.map(_.endpoint).toList,
-      "Water Measure",
-      "1.0",
-    )).toRoutes
-
-  // Main application routes
-  private val appRoutes =
-    Router(
-      "/" -> (mainRoutes <+> swaggerRoutes),
-    ).orNotFound
-
-  // Logger middleware
-  private val withLogger = Logger.httpApp(
-    logHeaders = false,
-    logBody = true,
-    redactHeadersWhen = (h: CIString) => h.toString.contains("X-AUTH-TOKEN"),
-  )(appRoutes)
-
-  // Run server
-  val runServer: ZIO[AppEnv, Throwable, Unit] =
-    for {
-      config                        <- ZIO.service[SMSApplicationConfigService]
-      svConfig                       = config.applicationConfig.httpServer
-      implicit0(r: Runtime[AppEnv]) <- ZIO.runtime[AppEnv]
-
-      // Start the HTTP server
-      server <- BlazeServerBuilder[RIO[AppEnv, *]]
-                  .bindHttp(svConfig.port.value, svConfig.host.value)
-                  // .withHttpWebSocketApp(wsb => Router("/" -> WebSocketRoutes.wsRoutes(wsb)).orNotFound)
-                  .withServiceErrorHandler(DefaultServiceErrorHandler)
-                  .withHttpApp(CORS.policy.withAllowOriginAll(withLogger))
-                  .serve
-                  .compile
-                  .drain
-    } yield server
+  val run: RIO[AppEnv, Unit] =
+    ZIO.executor.flatMap { executor =>
+      ZIO.serviceWithZIO[AppConfig] { cfg =>
+        val routes: HttpRoutes[AppTask] = ZHttp4sServerInterpreter[AppEnv]().from(endpoints ++ swagger).toRoutes
+        val app    = Logger.httpApp[AppTask](logHeaders = false, logBody = false)(
+          Router[AppTask]("/api" -> routes, "/" -> routes).orNotFound,
+        )
+        BlazeServerBuilder[AppTask]
+          .withExecutionContext(executor.asExecutionContext)
+          .bindHttp(cfg.http.port, cfg.http.host)
+          .withHttpApp(CORS.policy.withAllowOriginAll(app))
+          .serve
+          .compile
+          .drain
+      }
+    }
 }

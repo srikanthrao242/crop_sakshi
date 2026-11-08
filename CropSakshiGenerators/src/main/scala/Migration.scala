@@ -1,31 +1,19 @@
 import org.flywaydb.core.Flyway
-import org.flywaydb.core.api.Location
-import org.flywaydb.core.api.configuration.ClassicConfiguration
-import zio._
+import schema.GenConfig
+import zio.*
 
+/** Local-only Flyway run straight from the source tree (no service compile needed).
+  * sbt "CropSakshiGenerators/runMain Migration"
+  */
 object Migration extends ZIOAppDefault {
-  // I pulled this out of the API so we can run it without compiling the API Project.
-  // This is only for local development
 
-  private val fsLocation = new Location("filesystem:SMSService/src/main/resources/db/migration")
-
-  private val demoLocation =
-    new Location("filesystem:SMSService/src/main/resources/db/demo-data-migrations")
-  private val envLocation  = new Location("filesystem:SMSService/src/main/resources/db/env/local")
-
-  private val postMigrations =
-    new Location("filesystem:SMSService/src/main/resources/db/post-migrations")
-
-  private val migrate: Task[Unit] =
+  override def run: ZIO[ZIOAppArgs & Scope, Any, Any] =
     ZIO.attempt {
-      val config    = new ClassicConfiguration()
-      config.setDataSource("jdbc:postgresql://localhost:5433/sms_dev", "postgres", "postgres")
-      config.setLocations(fsLocation, demoLocation, envLocation, postMigrations)
-      config.setBaselineOnMigrate(true)
-      val newFlyway = new Flyway(config)
-      newFlyway.migrate()
-    }.catchAll(f => ZIO.logError(f.getMessage))
-      .unit
-
-  override def run: ZIO[Any with ZIOAppArgs with Scope, Any, Any] = migrate.exitCode
+      Flyway
+        .configure()
+        .dataSource(GenConfig.url, GenConfig.user, GenConfig.password)
+        .locations(s"filesystem:${GenConfig.migrations}", s"filesystem:${GenConfig.demoData}")
+        .load()
+        .migrate()
+    }.flatMap(r => ZIO.logInfo(s"Applied ${r.migrationsExecuted} migrations"))
 }
