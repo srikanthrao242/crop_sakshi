@@ -1,279 +1,78 @@
-# Society Management System
+# CropSakshi · పంటసాక్షి
 
-Society Management System
+Crop intelligence and verification for Telangana — TISC Challenge 07 *“Mapping Every Crop, Every Season”*.
+Survey-number-level crop records built from three **separate** evidence streams — farmer report, satellite/ML
+prediction, field-officer verification — with a supervisor resolving disagreements. Nothing overwrites anything;
+every change is audited.
 
-## Documentation
+Built on the water_measure foundation (dictionaries, permission groups, route-registered permissions, Slick codegen,
+tile layouts), ported to Scala 3 and a single geography-scoped database.
 
-- Raspberry Pi deploy and update guide: `docs/RASPBERRY_PI_DEPLOYMENT.md`
+| Module | Stack | Port |
+|---|---|---|
+| `CropSakshiService` | Scala 3.3 · ZIO 2 · Tapir/http4s · Slick 3.6 + slick-pg · Flyway · PostGIS | 9100 (Swagger at `/docs`) |
+| `CropSakshiGenerators` | Local Flyway runner, Slick `Tables.scala` codegen, TypeScript schema codegen | – |
+| `CropSakshiWeb` | React 18 · TypeScript · MUI · react-grid-layout tiles · MapLibre GL | 3100 |
+| `CropSakshiMobile` | React Native 0.74 (no Expo) · AsyncStorage offline queue · GPS | – |
+| `docker/` | PostGIS 16 | 5434 |
 
-# Local Development
-
-1. Install Docker https://www.docker.com
-2. Install HomeBrew for
-   OSX `/bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)"`
-3. `brew install git sbt yarn`
-4. Install SDKMan `curl -s "https://get.sdkman.io" | bash`
-5. Install Java `sdk install java 17.0.7-zulu`
-6. Install Scala `sdk install scala 2.13 `
-7. Start environment `docker compose -f ./docker/docker-compose.yml up -d` in the root project
-8. Confirm all services have started by running `docker ps`
-
-## Memory
-
-Modify based on your system ram
-
-```
-export SBT_OPTS="-Xms2048m -Xmx4096m -Xss4m -XX:+UseG1GC"
-```
-
-## Raspberry Pi Deployment
-
-`water_measure` now supports the same two Raspberry Pi deployment styles used in `s_health`:
-
-- native Pi deploy/update with Java, nginx, and systemd on the Pi
-- Docker image publish from Mac to Pi for faster day-to-day updates
-
-Recommended guide: [`docs/RASPBERRY_PI_DEPLOYMENT.md`](./docs/RASPBERRY_PI_DEPLOYMENT.md)
-
-Low-level Pi docker details: [`docker/pi/README.md`](./docker/pi/README.md)
-
-### Native Pi Setup And Update
-
-Run this on the Raspberry Pi after the repo is present there:
+## Run locally
 
 ```sh
-./scripts/bootstrap_pi.sh --host raspberrypi.local
+docker compose -f docker/docker-compose.yml up -d          # PostGIS on 5434
+sbt "CropSakshiService/run"                                 # migrates (+ demo data in DEV) and serves :9100
+cd CropSakshiWeb && yarn && yarn start                      # http://localhost:3100 (proxies /api -> :9100)
+./scripts/smoke-test.sh                                     # 28 end-to-end API checks (fresh demo DB; set CS_LOG=<backend log> for OTP)
 ```
 
-For later Pi-side updates:
+Mobile (Android emulator reaches the host at `10.0.2.2`; change the server URL on the login screen for a device):
 
 ```sh
-git pull
-./scripts/deploy_pi.sh --host raspberrypi.local
+cd CropSakshiMobile && npm install
+npx react-native start --port 8088 && adb reverse tcp:8081 tcp:8088   # if 8081 is taken
+cd android && ./gradlew installDebug
 ```
 
-This path starts PostGIS and Consul from `docker/docker-compose.yml`, builds `SMSService.jar` locally on the Pi, updates the backend systemd service, rebuilds the web app from `SMSWeb`, and publishes it through nginx.
-If `docker/pi/.env` exists, the native Pi deploy now imports safe backend runtime overrides from there automatically and passes all `REACT_APP_*` values through to the frontend build, while still keeping the native DB connection from `.backend.env`.
+After changing migrations: `sbt "CropSakshiGenerators/runMain Migration" "CropSakshiGenerators/runMain schema.SchemaGenerator"`
+regenerates `Tables.scala`; `schema.TypescriptSchemaGenerator` regenerates `CropSakshiWeb/src/api/Schema.ts`.
 
-### Quick Start
+## Demo accounts (DEV seed only — all synthetic)
 
-1. Full deploy from your local machine:
+| Login | Role | Scope |
+|---|---|---|
+| `admin` | System admin | State |
+| `state.admin` | State admin | State |
+| `dao.demo` / `mao.demo` | District / Mandal agriculture officer | District / Mandal |
+| `aeo.demo` | Field officer (mobile) | Demo village |
+| `revenue.demo`, `ml.operator` | Revenue officer, ML operator | Mandal, State |
+| Farmers `+919000000001..3` | Farmer (mobile, OTP) | Linked parcels only |
 
-```sh
-./scripts/deploy_local_to_pi.sh --pi-host <PI_IP_OR_HOSTNAME> --pi-user <PI_USER> --pi-app-dir '~/apps/water_measure' --local-env-file docker/pi/.env
-./scripts/deploy_local_to_pi.sh \
-    --pi-host 192.168.1.8 \
-    --pi-user srikanth \
-    --pi-app-dir 'water_measure' \
-    --env-file 'docker/pi/.env' \
-    --local-env-file docker/pi/.env
-    
-   ./scripts/deploy_local_to_pi.sh \
-    --pi-host 192.168.1.8 \
-    --pi-user srikanth \
-    --pi-app-dir 'water_measure' \
-    --local-env-file docker/pi/.env \
-    --skip-build \
-    --skip-upload 
-```
+Officer password: `CropSakshi@2026`. Farmer OTPs are printed in the backend log (`[DEV OTP]`) while `otp.dev-mode=true`.
 
-Run the deploy script as your normal user, not with local `sudo`, so SSH/rsync/scp keep using your user SSH keys.
-`--env-file` is the Pi-side path; use `--local-env-file` when you want to upload your local dotenv file first.
+The demo village is a synthetic 40-parcel grid on open land near 17.95 N, 79.30 E. Parcels carry source
+`DEMO_SYNTHETIC`, predictions are `is_illustrative` from model `cropsakshi-demo 0.0.1` (no accuracy claimed), and both
+the web and mobile UI show “DEMO” banners. Never present these as official records.
 
-2. Backend-only update:
+## Key design rules (enforced in code)
 
-```sh
-./scripts/publish_pi_backend.sh --pi-host <PI_IP_OR_HOSTNAME> --pi-user <PI_USER>
-```
+- **Evidence is append-only.** `crop_booking`, `crop_prediction`, `crop_verification` are separate tables; the register
+  (`v_parcel_season_status`) derives `register_crop_code` as supervisor > field officer > farmer-confirmed. A model
+  prediction alone never becomes the register crop.
+- **No forced prediction.** `INSUFFICIENT_DATA` carries no crop; `NEEDS_REVIEW` / confidence < 0.60 opens a review task.
+- **Disagreement opens a task.** A farmer correction creates a `DISPUTE` inspection; one open task per parcel/season/reason.
+- **Server-side scope.** Officers see only villages from `user_geo_scope` (`cs_user_village_ids`); farmers only parcels
+  linked through `farmer_land_link` (never inferred from phone number).
+- **Permissions like water_measure.** Each route declares its permission codes and self-registers them in
+  `route_has_permission`; roles are `dict_permission_group` rows.
+- **Idempotent mobile writes.** Booking/verification/inspection carry an `idempotencyKey`; the offline queue retries safely.
+- **Field inspections need GPS** within 100 m of the parcel (when accuracy ≤ 50 m); accuracy and capture time are stored
+  separately from upload time.
+- **Crop stress = anomaly flag for inspection**, never a disease diagnosis.
+- Passwords: salted PBKDF2; session tokens stored only as SHA-256 hashes; OTPs hashed, rate-limited, attempt-capped.
 
-3. Frontend-only update:
+## Not built yet
 
-```sh
-./scripts/publish_pi_frontend.sh --pi-host <PI_IP_OR_HOSTNAME> --pi-user <PI_USER>
-```
-
-4. If you are running manually on the Pi, copy the env template:
-
-```sh
-cp docker/pi/.env.example docker/pi/.env
-```
-
-5. Edit `docker/pi/.env`.
-
-### Same Raspberry Pi as `s_health`
-
-- `water_measure` defaults to `COMPOSE_PROJECT_NAME=water_measure`
-- `water_measure` defaults to `WEB_PORT=8081`
-- the backend is not exposed on the host
-- the PostGIS database is not exposed on the host
-- nginx proxies `/api` to the backend internally
-
-This lets `water_measure` run beside `s_health` without colliding on container names, Docker networks, or the public web port.
-
-### Required Environment Values
-
-Reuse the same Gmail and Razorpay values you already use for `s_health` where appropriate.
-
-Minimum values to set in `docker/pi/.env`:
-
-```dotenv
-SESSION_SECRET_KEY=...
-SMS_EMAIL=...
-SMS_EMAIL_PASSWORD=...
-RAZOR_PAY_API_KEY=...
-RAZOR_PAY_API_SECRET=...
-REACT_APP_RAZOR_PAY_API_KEY=...
-```
-
-Important notes:
-
-- `RAZOR_PAY_API_KEY` and `RAZOR_PAY_API_SECRET` are used by the backend.
-- `REACT_APP_RAZOR_PAY_API_KEY` is the public Razorpay key used by the frontend checkout.
-- In most cases `REACT_APP_RAZOR_PAY_API_KEY` should be the same Razorpay key id as `RAZOR_PAY_API_KEY`.
-- If `REACT_APP_RAZOR_PAY_API_KEY` is not set explicitly, `deploy.pi.sh` falls back to `RAZOR_PAY_API_KEY` for the web build/runtime path.
-
-### Environment Reference
-
-Core runtime values:
-
-| Variable | Purpose | Default |
-| --- | --- | --- |
-| `POSTGRES_USER` | PostGIS username | `postgres` |
-| `POSTGRES_PASSWORD` | PostGIS password | `postgres` |
-| `POSTGRES_DB` | bootstrap database | `postgres` |
-| `PORT` | backend HTTP port inside container | `9000` |
-| `SYSTEM_ENV` | backend environment | `DEV` |
-| `DB_URL` | JDBC base URL for backend | `jdbc:postgresql://postgis:5432` |
-| `DB_USER` | backend DB user | `postgres` |
-| `DB_PASSWORD` | backend DB password | `postgres` |
-| `SESSION_SECRET_KEY` | backend session secret | required |
-| `SMS_EMAIL` | Gmail sender address | empty |
-| `SMS_EMAIL_PASSWORD` | Gmail app password | empty |
-| `RAZOR_PAY_URL` | Razorpay API base URL | `https://api.razorpay.com` |
-| `RAZOR_PAY_API_KEY` | backend Razorpay key id | empty |
-| `RAZOR_PAY_API_SECRET` | backend Razorpay secret | empty |
-
-Resource and image values:
-
-| Variable | Purpose | Default |
-| --- | --- | --- |
-| `JAVA_OPTS` | backend JVM heap/options | `-Xms256m -Xmx768m` |
-| `POSTGRES_MEM_LIMIT` | PostGIS container memory limit | `512m` |
-| `BACKEND_MEM_LIMIT` | backend container memory limit | `1024m` |
-| `POSTGIS_IMAGE` | PostGIS Docker image tag | `water_measure-postgis:pi` |
-| `BACKEND_IMAGE` | backend Docker image tag | `water_measure-backend:pi` |
-| `WEB_IMAGE` | web Docker image tag | `water_measure-web:pi` |
-| `COMPOSE_PROJECT_NAME` | Docker Compose isolation name | `water_measure` |
-| `WEB_PORT` | public web port | `8081` |
-
-Frontend runtime values:
-
-| Variable | Purpose | Default |
-| --- | --- | --- |
-| `REACT_APP_LOCAL_URL` | frontend API base | `/api/` |
-| `REACT_APP_TENANT_ID` | default tenant id | `52bbd98e-e03b-40a6-ba1a-0d44ca0f0597` |
-| `REACT_APP_RAZOR_PAY_API_KEY` | frontend Razorpay public key | empty |
-
-### Build and Operations
-
-Preferred script-based flow from your local machine:
-
-```sh
-./scripts/deploy_local_to_pi.sh --pi-host <PI_IP_OR_HOSTNAME> --pi-user <PI_USER>
-```
-
-If the Raspberry Pi user needs `sudo` for Docker, the script now retries the Pi-side `run_pi_images.sh` with non-interactive `sudo`.
-
-Backend-only update:
-
-```sh
-./scripts/publish_pi_backend.sh --pi-host <PI_IP_OR_HOSTNAME> --pi-user <PI_USER>
-```
-
-Frontend-only update:
-
-```sh
-./scripts/publish_pi_frontend.sh --pi-host <PI_IP_OR_HOSTNAME> --pi-user <PI_USER>
-```
-
-Build the ARM64 image archive only:
-
-```sh
-./scripts/build_pi_images.sh --service all
-```
-
-Load a prebuilt archive directly on the Raspberry Pi:
-
-```sh
-./scripts/run_pi_images.sh --service all --archive ~/water_measure-pi-images.tar.gz
-```
-
-Low-level manual Pi helpers are still available under `docker/pi/`, but the `scripts/` flow above is the recommended path and matches the `s_health` style.
-
-Native Pi update helpers are also available:
-
-```sh
-./scripts/deploy_pi.sh --no-nginx
-./scripts/deploy_pi.sh --no-systemd
-```
-
-Low-level manual deploy on the Pi:
-
-```sh
-./docker/pi/deploy.pi.sh
-```
-
-Show running containers:
-
-```sh
-docker compose -p water_measure --env-file docker/pi/.env -f docker/pi/docker-compose.pi.yml ps
-```
-
-Show logs:
-
-```sh
-docker compose -p water_measure --env-file docker/pi/.env -f docker/pi/docker-compose.pi.yml logs -f
-```
-
-Stop the stack:
-
-```sh
-docker compose -p water_measure --env-file docker/pi/.env -f docker/pi/docker-compose.pi.yml down
-```
-
-### Verification
-
-After deployment:
-
-1. Open `http://<pi-ip>:8081`
-2. Open `http://<pi-ip>:8081/api/docs/index.html`
-3. Confirm the stack is up with `docker compose ... ps`
-
-### Notes
-
-- The database service uses a local `water_measure-postgis:pi` image built from `postgres:14` with PostGIS packages, because the upstream `postgis/postgis` image is not reliable on Raspberry Pi.
-- The backend points to `jdbc:postgresql://postgis:5432`.
-- Only the web container publishes a host port by default.
-- The CRA dev server also proxies `/api` to `http://127.0.0.1:9000`.
-- Runtime web env injection works through `REACT_APP_LOCAL_URL`, `REACT_APP_TENANT_ID`, and `REACT_APP_RAZOR_PAY_API_KEY`.
-
-to override environment variables in config use below options
-
-# vm option
--Dconfig.override_with_env_vars=true
-
-# env variable
-CONFIG_OVERRIDE_WITH_ENV_VARS=true
-
-# javaoptions for loading env variables in application config
-javaOptions in run += "-Dconfig.override_with_env_vars=true"
-
-# To convert web app to mobile app use below website
-https://www.webtonative.com/?utm_source=google_ad&utm_medium=cpc&utm_campaign=old-india&utm_term=convert%20website%20to%20app&gad_source=1&gclid=Cj0KCQiA4-y8BhC3ARIsAHmjC_GEYfwIXF0qDJHRgrVIN_VOMwQObiGJGm8CKPaMsSfSbz4AD0Dd-XkaAkpVEALw_wcB
-
-# To export docker containers from local to remote use below comands
-```
-chmod +x docker_transfer.sh
-./docker_transfer.sh mywebapp user1 192.168.1.100
-./docker_transfer.sh mywebapp user1 192.168.1.100
-```
+Python geo/ML service (Sentinel ingest, parcel features, inference → `prediction/write`), field photo upload with
+consent, parcel import pipeline for authorised cadastral data, self-hosted map glyphs (survey labels on the map),
+SMS gateway for OTP, deployment (Pi/Docker scripts from water_measure were removed), native project rename
+(`com.watermeasuremobile` → CropSakshi bundle id), reports/exports.

@@ -402,3 +402,4 @@ data/
 .bloop/
 target/
 node_modules/
+CropSakshiMobile/android/app/src/main/assets/

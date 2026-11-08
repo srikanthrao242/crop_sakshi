@@ -1,83 +1,98 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import React, { createContext, PropsWithChildren, useCallback, useContext, useEffect, useMemo, useState } from 'react';
-import type { ScreenKey } from '../screens/ScreenContent';
+import { api, UserInfo } from '../api/client';
+import { Data, DictEntry, Season, Session } from '../api/endpoints';
+import { Lang, StringKey, strings } from '../i18n';
+import { cache, cached } from '../offline/queue';
 
-const SESSION_KEY = '@water-measure/session-v1';
+/** Lightweight stack navigation (no navigation library, like water_measure mobile). */
+export type Route =
+  | { name: 'home' } | { name: 'sync' } | { name: 'profile' }
+  | { name: 'parcel'; parcelId: string }
+  | { name: 'booking'; parcelId: string; areaHa?: number }
+  | { name: 'inspect'; taskId?: string; parcelId: string; predicted?: string; farmer?: string };
 
-export type StoredSession = {
-  accessToken: string;
-  refreshToken?: string;
-  expiresAt?: string;
-  user: { id: string; name: string; role: string };
-  society?: { id: string; name: string };
-};
-
-type SessionState = {
+type Ctx = {
   isRestoring: boolean;
-  session: StoredSession | null;
-  activeScreen: ScreenKey;
-  startSession: (session: StoredSession) => Promise<void>;
+  user: UserInfo | null;
+  isFarmer: boolean;
+  lang: Lang;
+  t: (k: StringKey) => string;
+  toggleLang: () => void;
+  season: Season | null;
+  dict: Record<string, DictEntry[]>;
+  label: (type: string, code?: string | null) => string;
+  route: Route;
+  navigate: (r: Route) => void;
+  back: () => void;
+  startSession: (u: UserInfo) => Promise<void>;
   endSession: () => Promise<void>;
-  setActiveScreen: (screen: ScreenKey) => void;
 };
 
-type PersistedState = { session: StoredSession; activeScreen?: ScreenKey };
+const SessionContext = createContext<Ctx | undefined>(undefined);
+const LANG_KEY = '@cropsakshi/lang';
 
-const SessionContext = createContext<SessionState | undefined>(undefined);
-
-/**
- * Central session contract for the future authentication flow. The current UI
- * can restore its last workspace immediately; a login response can call
- * startSession() with its server-issued session without changing app screens.
- */
 export function SessionProvider({ children }: PropsWithChildren) {
-  const [isRestoring, setIsRestoring] = useState(true);
-  const [session, setSession] = useState<StoredSession | null>(null);
-  const [activeScreen, setActiveScreenState] = useState<ScreenKey>('home');
+  const [isRestoring, setRestoring] = useState(true);
+  const [user, setUser] = useState<UserInfo | null>(null);
+  const [lang, setLang] = useState<Lang>('te');
+  const [season, setSeason] = useState<Season | null>(null);
+  const [dict, setDict] = useState<Record<string, DictEntry[]>>({});
+  const [stack, setStack] = useState<Route[]>([{ name: 'home' }]);
 
   useEffect(() => {
-    AsyncStorage.getItem(SESSION_KEY)
-      .then((raw) => {
-        if (!raw) return;
-        const saved = JSON.parse(raw) as PersistedState;
-        setSession(saved.session);
-        if (saved.activeScreen) setActiveScreenState(saved.activeScreen);
-      })
-      .catch(() => AsyncStorage.removeItem(SESSION_KEY))
-      .finally(() => setIsRestoring(false));
+    api.onSessionLost(() => setUser(null));
+    Promise.all([api.restore(), AsyncStorage.getItem(LANG_KEY)])
+      .then(([u, l]) => { setUser(u); if (l === 'en' || l === 'te') setLang(l); else if (u?.language === 'en') setLang('en'); })
+      .finally(() => setRestoring(false));
   }, []);
 
-  const persist = useCallback(async (nextSession: StoredSession | null, nextScreen: ScreenKey) => {
-    if (!nextSession) {
-      await AsyncStorage.removeItem(SESSION_KEY);
-      return;
-    }
-    await AsyncStorage.setItem(SESSION_KEY, JSON.stringify({ session: nextSession, activeScreen: nextScreen }));
-  }, []);
+  useEffect(() => {
+    if (!user) return;
+    cached('seasons', () => Data.seasons().then(r => r.payload)).then(({ data }) => {
+      const today = new Date().toISOString().slice(0, 10);
+      const list = data ?? [];
+      setSeason(list.find(s => s.startDate <= today && today <= s.endDate) ?? list[0] ?? null);
+    }).catch(() => undefined);
+    cached('dict', () => Data.dictionaries().then(r => r.payload)).then(({ data }) => setDict(data ?? {})).catch(() => undefined);
+  }, [user]);
 
-  const startSession = useCallback(async (nextSession: StoredSession) => {
-    setSession(nextSession);
-    setActiveScreenState('home');
-    await persist(nextSession, 'home');
-  }, [persist]);
+  const startSession = useCallback(async (u: UserInfo) => {
+    await api.setSession(u);
+    setStack([{ name: 'home' }]);
+    setUser(u);
+  }, []);
 
   const endSession = useCallback(async () => {
-    setSession(null);
-    setActiveScreenState('home');
-    await persist(null, 'home');
-  }, [persist]);
+    Session.logout().catch(() => undefined);
+    await api.setSession(null);
+    await cache.clear();
+    setUser(null);
+    setStack([{ name: 'home' }]);
+  }, []);
 
-  const setActiveScreen = useCallback((screen: ScreenKey) => {
-    setActiveScreenState(screen);
-    void persist(session, screen);
-  }, [persist, session]);
+  const value = useMemo<Ctx>(() => ({
+    isRestoring, user, lang,
+    isFarmer: user?.groupCode === 'CS_FARMER',
+    t: k => strings[lang][k],
+    toggleLang: () => setLang(l => { const n: Lang = l === 'te' ? 'en' : 'te'; void AsyncStorage.setItem(LANG_KEY, n); return n; }),
+    season, dict,
+    label: (type, code) => {
+      if (!code) return '—';
+      const e = dict[type]?.find(x => x.code === code);
+      return e ? (lang === 'te' && e.displayNameTe ? e.displayNameTe : e.displayName) : code;
+    },
+    route: stack[stack.length - 1],
+    navigate: r => setStack(s => (['home', 'sync', 'profile'].includes(r.name) ? [r] : [...s, r])),
+    back: () => setStack(s => (s.length > 1 ? s.slice(0, -1) : s)),
+    startSession, endSession,
+  }), [isRestoring, user, lang, season, dict, stack, startSession, endSession]);
 
-  const value = useMemo(() => ({ isRestoring, session, activeScreen, startSession, endSession, setActiveScreen }), [activeScreen, endSession, isRestoring, session, setActiveScreen, startSession]);
   return <SessionContext.Provider value={value}>{children}</SessionContext.Provider>;
 }
 
 export function useSession() {
-  const context = useContext(SessionContext);
-  if (!context) throw new Error('useSession must be used inside SessionProvider.');
-  return context;
+  const c = useContext(SessionContext);
+  if (!c) throw new Error('useSession must be used inside SessionProvider');
+  return c;
 }
