@@ -5,8 +5,9 @@ import { Layout } from "react-grid-layout";
 import { useApp } from "../context/AppContext";
 import { useLayout } from "../context/LayoutContext";
 import { StringKey } from "../i18n/strings";
-import { AuditTile, DictionaryTile, RolesTile, UsersTile } from "./Tiles/AdminTiles";
+import { AuditTile, DictionaryTile, JobsTile, RolesTile, UsersTile } from "./Tiles/AdminTiles";
 import { CropAreaTile, KpiTile, RegisterStatusTile } from "./Tiles/DashboardTiles";
+import { AreaComparisonTile, InsuranceTile, ProcurementTile } from "./Tiles/InsightTiles";
 import { ParcelListTile, StressTile, TaskQueueTile } from "./Tiles/ListTiles";
 import ParcelDetailTile from "./Tiles/ParcelDetailTile";
 import ParcelMapTile from "./Tiles/ParcelMapTile";
@@ -26,6 +27,10 @@ export const ComponentLibrary: Record<string, { title?: StringKey; render: () =>
     RolesTile: { title: "roles", render: () => <RolesTile /> },
     DictionaryTile: { title: "dictionaries", render: () => <DictionaryTile /> },
     AuditTile: { title: "audit", render: () => <AuditTile /> },
+    JobsTile: { title: "jobs", render: () => <JobsTile /> },
+    AreaComparisonTile: { title: "areaVsOfficial", render: () => <AreaComparisonTile /> },
+    InsuranceTile: { title: "insurance", render: () => <InsuranceTile /> },
+    ProcurementTile: { title: "procurement", render: () => <ProcurementTile /> },
 };
 
 export function WrapComponent(props: React.PropsWithChildren<{ layout: Layout; title?: string }>) {

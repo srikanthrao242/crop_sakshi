@@ -77,3 +77,15 @@ export const PermissionActions = {
     remove: (groupId: string, permissionId: string): R<boolean> => post("permission/group/remove", Payload({ groupId, permissionId })),
     audit: (entity: string | undefined, limit: number, offset: number): P<T.AuditEntry> => post("audit/list", Paginated({ entity }, limit, offset)),
 };
+
+export const SatelliteActions = {
+    series: (seasonId: string, parcelIds: string[]): R<T.FeaturePoint[]> => post("ml/features/series", Payload({ seasonId, parcelIds })),
+    jobs: (typeCode?: string, limit = 50): R<T.JobDto[]> => post("ml/job/list", Payload({ typeCode, limit })),
+};
+
+export const InsightActions = {
+    areaComparison: (seasonId?: string): R<T.AreaComparison[]> => post("stats/area-comparison", Payload({ seasonId })),
+    insurance: (seasonId: string, f: { cropCheck?: string; areaCheck?: string; villageId?: string }): R<T.InsuranceCheckResult> =>
+        post("insurance/check", Payload({ seasonId, ...f })),
+    procurement: (seasonId: string, cropCode?: string): R<T.ProcurementRow[]> => post("procurement/forecast", Payload({ seasonId, cropCode })),
+};

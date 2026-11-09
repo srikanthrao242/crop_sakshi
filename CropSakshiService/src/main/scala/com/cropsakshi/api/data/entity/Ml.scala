@@ -1,0 +1,89 @@
+package com.cropsakshi.api.data.entity
+
+import io.circe.Json
+
+import java.time.Instant
+import java.util.UUID
+
+// Contract between the backend and the Python geo/ML service (CropSakshiML).
+// The ML service never touches the database directly; everything goes through these scoped, audited endpoints.
+
+final case class MlParcelReq(villageIds: Option[List[UUID]])
+final case class MlParcel(id: UUID, villageId: UUID, surveyNumber: String, areaHa: Option[BigDecimal], isDemo: Boolean, geojson: Json)
+
+final case class ObservationUpsert(
+  sourceCode: String,
+  sceneId: String,
+  acquiredAt: Instant,
+  cloudCoverPct: Option[BigDecimal],
+  footprint: Option[Json],
+  assetUri: Option[String],
+  metadata: Option[Json],
+)
+
+final case class FeatureWrite(
+  parcelId: UUID,
+  observationId: UUID,
+  validPixels: Int,
+  interiorPixels: Option[Int],
+  cloudFraction: Option[BigDecimal],
+  ndviMean: Option[BigDecimal],
+  ndviMedian: Option[BigDecimal],
+  ndviP10: Option[BigDecimal],
+  ndviP90: Option[BigDecimal],
+  ndviStd: Option[BigDecimal],
+  ndwiMean: Option[BigDecimal],
+  eviMean: Option[BigDecimal],
+  extra: Option[Json],
+  qualityOk: Boolean,
+)
+final case class FeatureWriteResult(written: Int)
+
+final case class FeatureSeriesReq(seasonId: UUID, parcelIds: List[UUID])
+final case class FeaturePoint(
+  parcelId: UUID,
+  observationId: UUID,
+  sceneId: String,
+  acquiredAt: Instant,
+  sourceCode: String,
+  validPixels: Int,
+  interiorPixels: Option[Int],
+  cloudFraction: Option[BigDecimal],
+  ndviMedian: Option[BigDecimal],
+  ndviMean: Option[BigDecimal],
+  ndwiMean: Option[BigDecimal],
+  eviMean: Option[BigDecimal],
+  extra: Option[Json],
+  qualityOk: Boolean,
+)
+
+/** Training labels come only from field evidence (officer / supervisor), optionally farmer-confirmed. Never from predictions. */
+final case class LabelReq(seasonIds: Option[List[UUID]], includeFarmerConfirmed: Option[Boolean])
+final case class TrainingLabel(parcelId: UUID, villageId: UUID, seasonId: UUID, cropCode: String, source: String)
+
+final case class ModelRegister(
+  name: String,
+  version: String,
+  algorithm: String,
+  cropClasses: List[String],
+  trainingData: Option[String],
+  metrics: Option[Json],
+  isExperimental: Boolean,
+  artifactUri: Option[String],
+)
+
+final case class JobStart(typeCode: String, params: Json, idempotencyKey: Option[String])
+final case class JobFinish(jobId: UUID, statusCode: String, result: Option[Json], error: Option[String])
+final case class JobListReq(typeCode: Option[String], limit: Option[Int])
+final case class JobDto(
+  id: UUID,
+  typeCode: String,
+  statusCode: String,
+  params: Option[Json],
+  result: Option[Json],
+  error: Option[String],
+  createdBy: Option[String],
+  createdAt: Instant,
+  startedAt: Option[Instant],
+  finishedAt: Option[Instant],
+)

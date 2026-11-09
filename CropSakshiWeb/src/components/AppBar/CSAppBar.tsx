@@ -1,4 +1,7 @@
 import AdminPanelSettingsIcon from "@mui/icons-material/AdminPanelSettings";
+import AgricultureIcon from "@mui/icons-material/Agriculture";
+import SatelliteAltIcon from "@mui/icons-material/SatelliteAlt";
+import VerifiedUserIcon from "@mui/icons-material/VerifiedUser";
 import AssignmentIcon from "@mui/icons-material/Assignment";
 import DashboardIcon from "@mui/icons-material/Dashboard";
 import EditIcon from "@mui/icons-material/Edit";
@@ -20,8 +23,8 @@ import { PAGES } from "../../pages/Layouts";
 
 const ICON: Record<string, React.JSX.Element> = {
     dashboard: <DashboardIcon />, gisMap: <MapIcon />, parcels: <ListAltIcon />, verification: <AssignmentIcon />,
-    stress: <WarningAmberIcon />, users: <AdminPanelSettingsIcon />, roles: <AdminPanelSettingsIcon />,
-    dictionaries: <AdminPanelSettingsIcon />, audit: <AdminPanelSettingsIcon />,
+    stress: <WarningAmberIcon />, areaVsOfficial: <SatelliteAltIcon />, insurance: <VerifiedUserIcon />, procurement: <AgricultureIcon />, users: <AdminPanelSettingsIcon />, roles: <AdminPanelSettingsIcon />,
+    dictionaries: <AdminPanelSettingsIcon />, audit: <AdminPanelSettingsIcon />, jobs: <AdminPanelSettingsIcon />,
 };
 const DRAWER = 230;
 
@@ -44,7 +47,9 @@ export default function CSAppBar(props: React.PropsWithChildren) {
             {mobile && (
                 <Box sx={{ p: 1.5 }}>
                     <TextField select fullWidth size="small" label={app.t("village")} value={app.villageId ?? ""}
+                        SelectProps={{ displayEmpty: true }} InputLabelProps={{ shrink: true }}
                         onChange={e => { app.setVillageId(e.target.value || null); app.selectParcel(null); setOpen(false); }}>
+                        <MenuItem value=""><em>{app.t("allVillages")}</em></MenuItem>
                         {app.villages.map(v => <MenuItem key={v.id} value={v.id}>{app.lang === "te" && v.nameTe ? v.nameTe : v.name}</MenuItem>)}
                     </TextField>
                 </Box>
@@ -82,8 +87,10 @@ export default function CSAppBar(props: React.PropsWithChildren) {
                     </TextField>
                     {!mobile && (
                         <TextField select size="small" variant="filled" label={app.t("village")} value={app.villageId ?? ""}
+                        SelectProps={{ displayEmpty: true }} InputLabelProps={{ shrink: true }}
                             onChange={e => { app.setVillageId(e.target.value || null); app.selectParcel(null); }} sx={{ minWidth: 200, bgcolor: "rgba(255,255,255,0.9)", borderRadius: 1 }}>
-                            {app.villages.map(v => <MenuItem key={v.id} value={v.id}>{app.lang === "te" && v.nameTe ? v.nameTe : v.name}</MenuItem>)}
+                            <MenuItem value=""><em>{app.t("allVillages")}</em></MenuItem>
+                        {app.villages.map(v => <MenuItem key={v.id} value={v.id}>{app.lang === "te" && v.nameTe ? v.nameTe : v.name}</MenuItem>)}
                         </TextField>
                     )}
                     <Box sx={{ flex: 1 }} />

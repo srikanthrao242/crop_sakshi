@@ -13,7 +13,75 @@ trait Tables {
   import slick.collection.heterogeneous.syntax._
 
   /** DDL for all tables. Call .create to execute. */
-  lazy val schema: profile.SchemaDescription = Array(AuditLog.schema, Consent.schema, CropBooking.schema, CropBookingItem.schema, CropPrediction.schema, CropSeason.schema, CropStressAlert.schema, CropVerification.schema, DictAlertStatus.schema, DictConsentPurpose.schema, DictCrop.schema, DictEvidenceSource.schema, DictGender.schema, DictGeoLevel.schema, DictGeometryStatus.schema, Dictionary.schema, DictionaryType.schema, DictIrrigation.schema, DictJobStatus.schema, DictJobType.schema, DictLanguage.schema, DictLinkSource.schema, DictParcelSource.schema, DictPermission.schema, DictPermissionGroup.schema, DictPredictionStatus.schema, DictSatelliteSource.schema, DictSeasonType.schema, DictTaskReason.schema, DictTaskStatus.schema, DictVerificationDecision.schema, District.schema, Farmer.schema, FarmerLandLink.schema, FieldPhoto.schema, InspectionTask.schema, LandParcel.schema, Mandal.schema, ModelVersion.schema, ParcelFeature.schema, PermissionGroupHasPermission.schema, Person.schema, ProcessingJob.schema, RouteHasPermission.schema, SatelliteObservation.schema, SessionAudit.schema, UserGeoScope.schema, UserOtp.schema, UserRole.schema, UserRoleSession.schema, Village.schema, VLandParcel.schema, VLatestBooking.schema, VLatestPrediction.schema, VLatestVerification.schema, VParcelSeasonStatus.schema, VUser.schema).reduceLeft(_ ++ _)
+  lazy val schema: profile.SchemaDescription = Array(AreaEstimate.schema, AuditLog.schema, Consent.schema, CropBooking.schema, CropBookingItem.schema, CropPrediction.schema, CropSeason.schema, CropStressAlert.schema, CropVerification.schema, CropYieldNorm.schema, DictAlertStatus.schema, DictConsentPurpose.schema, DictCrop.schema, DictEvidenceSource.schema, DictGender.schema, DictGeoLevel.schema, DictGeometryStatus.schema, Dictionary.schema, DictionaryType.schema, DictIrrigation.schema, DictJobStatus.schema, DictJobType.schema, DictLanguage.schema, DictLinkSource.schema, DictParcelSource.schema, DictPermission.schema, DictPermissionGroup.schema, DictPredictionStatus.schema, DictSatelliteSource.schema, DictSeasonType.schema, DictTaskReason.schema, DictTaskStatus.schema, DictVerificationDecision.schema, District.schema, Farmer.schema, FarmerLandLink.schema, FieldPhoto.schema, InspectionTask.schema, InsuranceDeclaration.schema, LandParcel.schema, Mandal.schema, ModelVersion.schema, OfficialCropArea.schema, ParcelFeature.schema, PermissionGroupHasPermission.schema, Person.schema, ProcessingJob.schema, RouteHasPermission.schema, SatelliteObservation.schema, SessionAudit.schema, UserGeoScope.schema, UserOtp.schema, UserRole.schema, UserRoleSession.schema, VAreaComparison.schema, Village.schema, VInsuranceCheck.schema, VLandParcel.schema, VLatestBooking.schema, VLatestPrediction.schema, VLatestVerification.schema, VParcelSeasonStatus.schema, VUser.schema).reduceLeft(_ ++ _)
+
+  /** Entity class storing rows of table AreaEstimate
+   *  @param id Database column id SqlType(uuid), PrimaryKey
+   *  @param seasonId Database column season_id SqlType(uuid)
+   *  @param mandalId Database column mandal_id SqlType(uuid)
+   *  @param dictCropId Database column dict_crop_id SqlType(uuid)
+   *  @param harvestWeek Database column harvest_week SqlType(date), Default(None)
+   *  @param estimatedHa Database column estimated_ha SqlType(numeric)
+   *  @param cellsTotal Database column cells_total SqlType(int4), Default(None)
+   *  @param cellsInsufficient Database column cells_insufficient SqlType(int4), Default(None)
+   *  @param cellSizeM Database column cell_size_m SqlType(int4), Default(None)
+   *  @param method Database column method SqlType(varchar)
+   *  @param modelVersionId Database column model_version_id SqlType(uuid), Default(None)
+   *  @param runId Database column run_id SqlType(uuid)
+   *  @param jobId Database column job_id SqlType(uuid), Default(None)
+   *  @param createdAt Database column created_at SqlType(timestamptz) */
+  case class AreaEstimateRow(id: java.util.UUID, seasonId: java.util.UUID, mandalId: java.util.UUID, dictCropId: java.util.UUID, harvestWeek: Option[java.sql.Date] = None, estimatedHa: scala.math.BigDecimal, cellsTotal: Option[Int] = None, cellsInsufficient: Option[Int] = None, cellSizeM: Option[Int] = None, method: String, modelVersionId: Option[java.util.UUID] = None, runId: java.util.UUID, jobId: Option[java.util.UUID] = None, createdAt: java.sql.Timestamp)
+  /** Table description of table area_estimate. Objects of this class serve as prototypes for rows in queries. */
+  class AreaEstimate(_tableTag: Tag) extends profile.api.Table[AreaEstimateRow](_tableTag, "area_estimate") {
+    def * = ((id, seasonId, mandalId, dictCropId, harvestWeek, estimatedHa, cellsTotal, cellsInsufficient, cellSizeM, method, modelVersionId, runId, jobId, createdAt)).mapTo[AreaEstimateRow]
+    /** Maps whole row to an option. Useful for outer joins. */
+    def ? = ((Rep.Some(id), Rep.Some(seasonId), Rep.Some(mandalId), Rep.Some(dictCropId), harvestWeek, Rep.Some(estimatedHa), cellsTotal, cellsInsufficient, cellSizeM, Rep.Some(method), modelVersionId, Rep.Some(runId), jobId, Rep.Some(createdAt))).shaped.<>({r=>import r._; _1.map(_=> (AreaEstimateRow.apply _).tupled((_1.get, _2.get, _3.get, _4.get, _5, _6.get, _7, _8, _9, _10.get, _11, _12.get, _13, _14.get)))}, (_:Any) => throw new Exception("Inserting into ? projection not supported."))
+
+    /** Database column id SqlType(uuid), PrimaryKey */
+    val id: Rep[java.util.UUID] = column[java.util.UUID]("id", O.PrimaryKey)
+    /** Database column season_id SqlType(uuid) */
+    val seasonId: Rep[java.util.UUID] = column[java.util.UUID]("season_id")
+    /** Database column mandal_id SqlType(uuid) */
+    val mandalId: Rep[java.util.UUID] = column[java.util.UUID]("mandal_id")
+    /** Database column dict_crop_id SqlType(uuid) */
+    val dictCropId: Rep[java.util.UUID] = column[java.util.UUID]("dict_crop_id")
+    /** Database column harvest_week SqlType(date), Default(None) */
+    val harvestWeek: Rep[Option[java.sql.Date]] = column[Option[java.sql.Date]]("harvest_week", O.Default(None))
+    /** Database column estimated_ha SqlType(numeric) */
+    val estimatedHa: Rep[scala.math.BigDecimal] = column[scala.math.BigDecimal]("estimated_ha")
+    /** Database column cells_total SqlType(int4), Default(None) */
+    val cellsTotal: Rep[Option[Int]] = column[Option[Int]]("cells_total", O.Default(None))
+    /** Database column cells_insufficient SqlType(int4), Default(None) */
+    val cellsInsufficient: Rep[Option[Int]] = column[Option[Int]]("cells_insufficient", O.Default(None))
+    /** Database column cell_size_m SqlType(int4), Default(None) */
+    val cellSizeM: Rep[Option[Int]] = column[Option[Int]]("cell_size_m", O.Default(None))
+    /** Database column method SqlType(varchar) */
+    val method: Rep[String] = column[String]("method")
+    /** Database column model_version_id SqlType(uuid), Default(None) */
+    val modelVersionId: Rep[Option[java.util.UUID]] = column[Option[java.util.UUID]]("model_version_id", O.Default(None))
+    /** Database column run_id SqlType(uuid) */
+    val runId: Rep[java.util.UUID] = column[java.util.UUID]("run_id")
+    /** Database column job_id SqlType(uuid), Default(None) */
+    val jobId: Rep[Option[java.util.UUID]] = column[Option[java.util.UUID]]("job_id", O.Default(None))
+    /** Database column created_at SqlType(timestamptz) */
+    val createdAt: Rep[java.sql.Timestamp] = column[java.sql.Timestamp]("created_at")
+
+    /** Foreign key referencing CropSeason (database name area_estimate_season_id_fkey) */
+    lazy val cropSeasonFk = foreignKey("area_estimate_season_id_fkey", seasonId, CropSeason)(r => r.id, onUpdate=ForeignKeyAction.NoAction, onDelete=ForeignKeyAction.NoAction)
+    /** Foreign key referencing DictCrop (database name area_estimate_dict_crop_id_fkey) */
+    lazy val dictCropFk = foreignKey("area_estimate_dict_crop_id_fkey", dictCropId, DictCrop)(r => r.id, onUpdate=ForeignKeyAction.NoAction, onDelete=ForeignKeyAction.NoAction)
+    /** Foreign key referencing Mandal (database name area_estimate_mandal_id_fkey) */
+    lazy val mandalFk = foreignKey("area_estimate_mandal_id_fkey", mandalId, Mandal)(r => r.id, onUpdate=ForeignKeyAction.NoAction, onDelete=ForeignKeyAction.NoAction)
+    /** Foreign key referencing ModelVersion (database name area_estimate_model_version_id_fkey) */
+    lazy val modelVersionFk = foreignKey("area_estimate_model_version_id_fkey", modelVersionId, ModelVersion)(r => Rep.Some(r.id), onUpdate=ForeignKeyAction.NoAction, onDelete=ForeignKeyAction.NoAction)
+    /** Foreign key referencing ProcessingJob (database name area_estimate_job_id_fkey) */
+    lazy val processingJobFk = foreignKey("area_estimate_job_id_fkey", jobId, ProcessingJob)(r => Rep.Some(r.id), onUpdate=ForeignKeyAction.NoAction, onDelete=ForeignKeyAction.NoAction)
+
+    /** Index over (seasonId,mandalId,createdAt) (database name idx_area_estimate_lookup) */
+    val index1 = index("idx_area_estimate_lookup", (seasonId, mandalId, createdAt))
+  }
+  /** Collection-like TableQuery object for table AreaEstimate */
+  lazy val AreaEstimate = new TableQuery(tag => new AreaEstimate(tag))
 
   /** Entity class storing rows of table AuditLog
    *  @param id Database column id SqlType(uuid), PrimaryKey
@@ -206,13 +274,14 @@ trait Tables {
    *  @param observationCount Database column observation_count SqlType(int4), Default(0)
    *  @param validPixelCount Database column valid_pixel_count SqlType(int4), Default(None)
    *  @param isIllustrative Database column is_illustrative SqlType(bool), Default(false)
-   *  @param createdAt Database column created_at SqlType(timestamptz) */
-  case class CropPredictionRow(id: java.util.UUID, parcelId: java.util.UUID, seasonId: java.util.UUID, modelVersionId: java.util.UUID, dictCropId: Option[java.util.UUID] = None, confidence: Option[scala.math.BigDecimal] = None, probabilities: Option[io.circe.Json] = None, dictPredictionStatusId: java.util.UUID, statusReason: Option[String] = None, evidenceCutoff: java.sql.Date, observationCount: Int = 0, validPixelCount: Option[Int] = None, isIllustrative: Boolean = false, createdAt: java.sql.Timestamp)
+   *  @param createdAt Database column created_at SqlType(timestamptz)
+   *  @param expectedHarvestDate Database column expected_harvest_date SqlType(date), Default(None) */
+  case class CropPredictionRow(id: java.util.UUID, parcelId: java.util.UUID, seasonId: java.util.UUID, modelVersionId: java.util.UUID, dictCropId: Option[java.util.UUID] = None, confidence: Option[scala.math.BigDecimal] = None, probabilities: Option[io.circe.Json] = None, dictPredictionStatusId: java.util.UUID, statusReason: Option[String] = None, evidenceCutoff: java.sql.Date, observationCount: Int = 0, validPixelCount: Option[Int] = None, isIllustrative: Boolean = false, createdAt: java.sql.Timestamp, expectedHarvestDate: Option[java.sql.Date] = None)
   /** Table description of table crop_prediction. Objects of this class serve as prototypes for rows in queries. */
   class CropPrediction(_tableTag: Tag) extends profile.api.Table[CropPredictionRow](_tableTag, "crop_prediction") {
-    def * = ((id, parcelId, seasonId, modelVersionId, dictCropId, confidence, probabilities, dictPredictionStatusId, statusReason, evidenceCutoff, observationCount, validPixelCount, isIllustrative, createdAt)).mapTo[CropPredictionRow]
+    def * = ((id, parcelId, seasonId, modelVersionId, dictCropId, confidence, probabilities, dictPredictionStatusId, statusReason, evidenceCutoff, observationCount, validPixelCount, isIllustrative, createdAt, expectedHarvestDate)).mapTo[CropPredictionRow]
     /** Maps whole row to an option. Useful for outer joins. */
-    def ? = ((Rep.Some(id), Rep.Some(parcelId), Rep.Some(seasonId), Rep.Some(modelVersionId), dictCropId, confidence, probabilities, Rep.Some(dictPredictionStatusId), statusReason, Rep.Some(evidenceCutoff), Rep.Some(observationCount), validPixelCount, Rep.Some(isIllustrative), Rep.Some(createdAt))).shaped.<>({r=>import r._; _1.map(_=> (CropPredictionRow.apply _).tupled((_1.get, _2.get, _3.get, _4.get, _5, _6, _7, _8.get, _9, _10.get, _11.get, _12, _13.get, _14.get)))}, (_:Any) => throw new Exception("Inserting into ? projection not supported."))
+    def ? = ((Rep.Some(id), Rep.Some(parcelId), Rep.Some(seasonId), Rep.Some(modelVersionId), dictCropId, confidence, probabilities, Rep.Some(dictPredictionStatusId), statusReason, Rep.Some(evidenceCutoff), Rep.Some(observationCount), validPixelCount, Rep.Some(isIllustrative), Rep.Some(createdAt), expectedHarvestDate)).shaped.<>({r=>import r._; _1.map(_=> (CropPredictionRow.apply _).tupled((_1.get, _2.get, _3.get, _4.get, _5, _6, _7, _8.get, _9, _10.get, _11.get, _12, _13.get, _14.get, _15)))}, (_:Any) => throw new Exception("Inserting into ? projection not supported."))
 
     /** Database column id SqlType(uuid), PrimaryKey */
     val id: Rep[java.util.UUID] = column[java.util.UUID]("id", O.PrimaryKey)
@@ -242,6 +311,8 @@ trait Tables {
     val isIllustrative: Rep[Boolean] = column[Boolean]("is_illustrative", O.Default(false))
     /** Database column created_at SqlType(timestamptz) */
     val createdAt: Rep[java.sql.Timestamp] = column[java.sql.Timestamp]("created_at")
+    /** Database column expected_harvest_date SqlType(date), Default(None) */
+    val expectedHarvestDate: Rep[Option[java.sql.Date]] = column[Option[java.sql.Date]]("expected_harvest_date", O.Default(None))
 
     /** Foreign key referencing CropSeason (database name crop_prediction_season_id_fkey) */
     lazy val cropSeasonFk = foreignKey("crop_prediction_season_id_fkey", seasonId, CropSeason)(r => r.id, onUpdate=ForeignKeyAction.NoAction, onDelete=ForeignKeyAction.NoAction)
@@ -451,6 +522,52 @@ trait Tables {
   }
   /** Collection-like TableQuery object for table CropVerification */
   lazy val CropVerification = new TableQuery(tag => new CropVerification(tag))
+
+  /** Entity class storing rows of table CropYieldNorm
+   *  @param id Database column id SqlType(uuid), PrimaryKey
+   *  @param districtId Database column district_id SqlType(uuid), Default(None)
+   *  @param dictCropId Database column dict_crop_id SqlType(uuid)
+   *  @param dictSeasonTypeId Database column dict_season_type_id SqlType(uuid)
+   *  @param yieldTPerHa Database column yield_t_per_ha SqlType(numeric)
+   *  @param produce Database column produce SqlType(varchar)
+   *  @param source Database column source SqlType(varchar)
+   *  @param isAssumption Database column is_assumption SqlType(bool), Default(true)
+   *  @param createdAt Database column created_at SqlType(timestamptz) */
+  case class CropYieldNormRow(id: java.util.UUID, districtId: Option[java.util.UUID] = None, dictCropId: java.util.UUID, dictSeasonTypeId: java.util.UUID, yieldTPerHa: scala.math.BigDecimal, produce: String, source: String, isAssumption: Boolean = true, createdAt: java.sql.Timestamp)
+  /** Table description of table crop_yield_norm. Objects of this class serve as prototypes for rows in queries. */
+  class CropYieldNorm(_tableTag: Tag) extends profile.api.Table[CropYieldNormRow](_tableTag, "crop_yield_norm") {
+    def * = ((id, districtId, dictCropId, dictSeasonTypeId, yieldTPerHa, produce, source, isAssumption, createdAt)).mapTo[CropYieldNormRow]
+    /** Maps whole row to an option. Useful for outer joins. */
+    def ? = ((Rep.Some(id), districtId, Rep.Some(dictCropId), Rep.Some(dictSeasonTypeId), Rep.Some(yieldTPerHa), Rep.Some(produce), Rep.Some(source), Rep.Some(isAssumption), Rep.Some(createdAt))).shaped.<>({r=>import r._; _1.map(_=> (CropYieldNormRow.apply _).tupled((_1.get, _2, _3.get, _4.get, _5.get, _6.get, _7.get, _8.get, _9.get)))}, (_:Any) => throw new Exception("Inserting into ? projection not supported."))
+
+    /** Database column id SqlType(uuid), PrimaryKey */
+    val id: Rep[java.util.UUID] = column[java.util.UUID]("id", O.PrimaryKey)
+    /** Database column district_id SqlType(uuid), Default(None) */
+    val districtId: Rep[Option[java.util.UUID]] = column[Option[java.util.UUID]]("district_id", O.Default(None))
+    /** Database column dict_crop_id SqlType(uuid) */
+    val dictCropId: Rep[java.util.UUID] = column[java.util.UUID]("dict_crop_id")
+    /** Database column dict_season_type_id SqlType(uuid) */
+    val dictSeasonTypeId: Rep[java.util.UUID] = column[java.util.UUID]("dict_season_type_id")
+    /** Database column yield_t_per_ha SqlType(numeric) */
+    val yieldTPerHa: Rep[scala.math.BigDecimal] = column[scala.math.BigDecimal]("yield_t_per_ha")
+    /** Database column produce SqlType(varchar) */
+    val produce: Rep[String] = column[String]("produce")
+    /** Database column source SqlType(varchar) */
+    val source: Rep[String] = column[String]("source")
+    /** Database column is_assumption SqlType(bool), Default(true) */
+    val isAssumption: Rep[Boolean] = column[Boolean]("is_assumption", O.Default(true))
+    /** Database column created_at SqlType(timestamptz) */
+    val createdAt: Rep[java.sql.Timestamp] = column[java.sql.Timestamp]("created_at")
+
+    /** Foreign key referencing DictCrop (database name crop_yield_norm_dict_crop_id_fkey) */
+    lazy val dictCropFk = foreignKey("crop_yield_norm_dict_crop_id_fkey", dictCropId, DictCrop)(r => r.id, onUpdate=ForeignKeyAction.NoAction, onDelete=ForeignKeyAction.NoAction)
+    /** Foreign key referencing DictSeasonType (database name crop_yield_norm_dict_season_type_id_fkey) */
+    lazy val dictSeasonTypeFk = foreignKey("crop_yield_norm_dict_season_type_id_fkey", dictSeasonTypeId, DictSeasonType)(r => r.id, onUpdate=ForeignKeyAction.NoAction, onDelete=ForeignKeyAction.NoAction)
+    /** Foreign key referencing District (database name crop_yield_norm_district_id_fkey) */
+    lazy val districtFk = foreignKey("crop_yield_norm_district_id_fkey", districtId, District)(r => Rep.Some(r.id), onUpdate=ForeignKeyAction.NoAction, onDelete=ForeignKeyAction.NoAction)
+  }
+  /** Collection-like TableQuery object for table CropYieldNorm */
+  lazy val CropYieldNorm = new TableQuery(tag => new CropYieldNorm(tag))
 
   /** Entity class storing rows of table DictAlertStatus
    *  @param id Database column id SqlType(uuid), PrimaryKey
@@ -1706,6 +1823,69 @@ trait Tables {
   /** Collection-like TableQuery object for table InspectionTask */
   lazy val InspectionTask = new TableQuery(tag => new InspectionTask(tag))
 
+  /** Entity class storing rows of table InsuranceDeclaration
+   *  @param id Database column id SqlType(uuid), PrimaryKey
+   *  @param seasonId Database column season_id SqlType(uuid)
+   *  @param parcelId Database column parcel_id SqlType(uuid)
+   *  @param scheme Database column scheme SqlType(varchar)
+   *  @param externalRef Database column external_ref SqlType(varchar)
+   *  @param insuredName Database column insured_name SqlType(varchar), Default(None)
+   *  @param dictCropId Database column dict_crop_id SqlType(uuid)
+   *  @param insuredAreaHa Database column insured_area_ha SqlType(numeric)
+   *  @param sumInsured Database column sum_insured SqlType(numeric), Default(None)
+   *  @param declaredOn Database column declared_on SqlType(date)
+   *  @param source Database column source SqlType(varchar)
+   *  @param isSimulated Database column is_simulated SqlType(bool), Default(false)
+   *  @param importedAt Database column imported_at SqlType(timestamptz) */
+  case class InsuranceDeclarationRow(id: java.util.UUID, seasonId: java.util.UUID, parcelId: java.util.UUID, scheme: String, externalRef: String, insuredName: Option[String] = None, dictCropId: java.util.UUID, insuredAreaHa: scala.math.BigDecimal, sumInsured: Option[scala.math.BigDecimal] = None, declaredOn: java.sql.Date, source: String, isSimulated: Boolean = false, importedAt: java.sql.Timestamp)
+  /** Table description of table insurance_declaration. Objects of this class serve as prototypes for rows in queries. */
+  class InsuranceDeclaration(_tableTag: Tag) extends profile.api.Table[InsuranceDeclarationRow](_tableTag, "insurance_declaration") {
+    def * = ((id, seasonId, parcelId, scheme, externalRef, insuredName, dictCropId, insuredAreaHa, sumInsured, declaredOn, source, isSimulated, importedAt)).mapTo[InsuranceDeclarationRow]
+    /** Maps whole row to an option. Useful for outer joins. */
+    def ? = ((Rep.Some(id), Rep.Some(seasonId), Rep.Some(parcelId), Rep.Some(scheme), Rep.Some(externalRef), insuredName, Rep.Some(dictCropId), Rep.Some(insuredAreaHa), sumInsured, Rep.Some(declaredOn), Rep.Some(source), Rep.Some(isSimulated), Rep.Some(importedAt))).shaped.<>({r=>import r._; _1.map(_=> (InsuranceDeclarationRow.apply _).tupled((_1.get, _2.get, _3.get, _4.get, _5.get, _6, _7.get, _8.get, _9, _10.get, _11.get, _12.get, _13.get)))}, (_:Any) => throw new Exception("Inserting into ? projection not supported."))
+
+    /** Database column id SqlType(uuid), PrimaryKey */
+    val id: Rep[java.util.UUID] = column[java.util.UUID]("id", O.PrimaryKey)
+    /** Database column season_id SqlType(uuid) */
+    val seasonId: Rep[java.util.UUID] = column[java.util.UUID]("season_id")
+    /** Database column parcel_id SqlType(uuid) */
+    val parcelId: Rep[java.util.UUID] = column[java.util.UUID]("parcel_id")
+    /** Database column scheme SqlType(varchar) */
+    val scheme: Rep[String] = column[String]("scheme")
+    /** Database column external_ref SqlType(varchar) */
+    val externalRef: Rep[String] = column[String]("external_ref")
+    /** Database column insured_name SqlType(varchar), Default(None) */
+    val insuredName: Rep[Option[String]] = column[Option[String]]("insured_name", O.Default(None))
+    /** Database column dict_crop_id SqlType(uuid) */
+    val dictCropId: Rep[java.util.UUID] = column[java.util.UUID]("dict_crop_id")
+    /** Database column insured_area_ha SqlType(numeric) */
+    val insuredAreaHa: Rep[scala.math.BigDecimal] = column[scala.math.BigDecimal]("insured_area_ha")
+    /** Database column sum_insured SqlType(numeric), Default(None) */
+    val sumInsured: Rep[Option[scala.math.BigDecimal]] = column[Option[scala.math.BigDecimal]]("sum_insured", O.Default(None))
+    /** Database column declared_on SqlType(date) */
+    val declaredOn: Rep[java.sql.Date] = column[java.sql.Date]("declared_on")
+    /** Database column source SqlType(varchar) */
+    val source: Rep[String] = column[String]("source")
+    /** Database column is_simulated SqlType(bool), Default(false) */
+    val isSimulated: Rep[Boolean] = column[Boolean]("is_simulated", O.Default(false))
+    /** Database column imported_at SqlType(timestamptz) */
+    val importedAt: Rep[java.sql.Timestamp] = column[java.sql.Timestamp]("imported_at")
+
+    /** Foreign key referencing CropSeason (database name insurance_declaration_season_id_fkey) */
+    lazy val cropSeasonFk = foreignKey("insurance_declaration_season_id_fkey", seasonId, CropSeason)(r => r.id, onUpdate=ForeignKeyAction.NoAction, onDelete=ForeignKeyAction.NoAction)
+    /** Foreign key referencing DictCrop (database name insurance_declaration_dict_crop_id_fkey) */
+    lazy val dictCropFk = foreignKey("insurance_declaration_dict_crop_id_fkey", dictCropId, DictCrop)(r => r.id, onUpdate=ForeignKeyAction.NoAction, onDelete=ForeignKeyAction.NoAction)
+    /** Foreign key referencing LandParcel (database name insurance_declaration_parcel_id_fkey) */
+    lazy val landParcelFk = foreignKey("insurance_declaration_parcel_id_fkey", parcelId, LandParcel)(r => r.id, onUpdate=ForeignKeyAction.NoAction, onDelete=ForeignKeyAction.NoAction)
+
+    /** Index over (parcelId,seasonId) (database name idx_insurance_declaration_parcel) */
+    val index1 = index("idx_insurance_declaration_parcel", (parcelId, seasonId))
+    /** Uniqueness Index over (externalRef) (database name insurance_declaration_external_ref_key) */
+    val index2 = index("insurance_declaration_external_ref_key", externalRef, unique=true)
+  }
+  /** Collection-like TableQuery object for table InsuranceDeclaration */
+  lazy val InsuranceDeclaration = new TableQuery(tag => new InsuranceDeclaration(tag))
+
   /** Entity class storing rows of table LandParcel
    *  @param id Database column id SqlType(uuid), PrimaryKey
    *  @param villageId Database column village_id SqlType(uuid)
@@ -1871,6 +2051,72 @@ trait Tables {
   }
   /** Collection-like TableQuery object for table ModelVersion */
   lazy val ModelVersion = new TableQuery(tag => new ModelVersion(tag))
+
+  /** Entity class storing rows of table OfficialCropArea
+   *  @param id Database column id SqlType(uuid), PrimaryKey
+   *  @param dictSeasonTypeId Database column dict_season_type_id SqlType(uuid)
+   *  @param agriYear Database column agri_year SqlType(varchar)
+   *  @param districtId Database column district_id SqlType(uuid), Default(None)
+   *  @param mandalId Database column mandal_id SqlType(uuid), Default(None)
+   *  @param districtName Database column district_name SqlType(varchar)
+   *  @param mandalName Database column mandal_name SqlType(varchar)
+   *  @param cropName Database column crop_name SqlType(varchar)
+   *  @param dictCropId Database column dict_crop_id SqlType(uuid), Default(None)
+   *  @param normalAreaHa Database column normal_area_ha SqlType(numeric), Default(None)
+   *  @param actualAreaHa Database column actual_area_ha SqlType(numeric), Default(None)
+   *  @param source Database column source SqlType(varchar)
+   *  @param sourceUrl Database column source_url SqlType(varchar), Default(None)
+   *  @param importedAt Database column imported_at SqlType(timestamptz) */
+  case class OfficialCropAreaRow(id: java.util.UUID, dictSeasonTypeId: java.util.UUID, agriYear: String, districtId: Option[java.util.UUID] = None, mandalId: Option[java.util.UUID] = None, districtName: String, mandalName: String, cropName: String, dictCropId: Option[java.util.UUID] = None, normalAreaHa: Option[scala.math.BigDecimal] = None, actualAreaHa: Option[scala.math.BigDecimal] = None, source: String, sourceUrl: Option[String] = None, importedAt: java.sql.Timestamp)
+  /** Table description of table official_crop_area. Objects of this class serve as prototypes for rows in queries. */
+  class OfficialCropArea(_tableTag: Tag) extends profile.api.Table[OfficialCropAreaRow](_tableTag, "official_crop_area") {
+    def * = ((id, dictSeasonTypeId, agriYear, districtId, mandalId, districtName, mandalName, cropName, dictCropId, normalAreaHa, actualAreaHa, source, sourceUrl, importedAt)).mapTo[OfficialCropAreaRow]
+    /** Maps whole row to an option. Useful for outer joins. */
+    def ? = ((Rep.Some(id), Rep.Some(dictSeasonTypeId), Rep.Some(agriYear), districtId, mandalId, Rep.Some(districtName), Rep.Some(mandalName), Rep.Some(cropName), dictCropId, normalAreaHa, actualAreaHa, Rep.Some(source), sourceUrl, Rep.Some(importedAt))).shaped.<>({r=>import r._; _1.map(_=> (OfficialCropAreaRow.apply _).tupled((_1.get, _2.get, _3.get, _4, _5, _6.get, _7.get, _8.get, _9, _10, _11, _12.get, _13, _14.get)))}, (_:Any) => throw new Exception("Inserting into ? projection not supported."))
+
+    /** Database column id SqlType(uuid), PrimaryKey */
+    val id: Rep[java.util.UUID] = column[java.util.UUID]("id", O.PrimaryKey)
+    /** Database column dict_season_type_id SqlType(uuid) */
+    val dictSeasonTypeId: Rep[java.util.UUID] = column[java.util.UUID]("dict_season_type_id")
+    /** Database column agri_year SqlType(varchar) */
+    val agriYear: Rep[String] = column[String]("agri_year")
+    /** Database column district_id SqlType(uuid), Default(None) */
+    val districtId: Rep[Option[java.util.UUID]] = column[Option[java.util.UUID]]("district_id", O.Default(None))
+    /** Database column mandal_id SqlType(uuid), Default(None) */
+    val mandalId: Rep[Option[java.util.UUID]] = column[Option[java.util.UUID]]("mandal_id", O.Default(None))
+    /** Database column district_name SqlType(varchar) */
+    val districtName: Rep[String] = column[String]("district_name")
+    /** Database column mandal_name SqlType(varchar) */
+    val mandalName: Rep[String] = column[String]("mandal_name")
+    /** Database column crop_name SqlType(varchar) */
+    val cropName: Rep[String] = column[String]("crop_name")
+    /** Database column dict_crop_id SqlType(uuid), Default(None) */
+    val dictCropId: Rep[Option[java.util.UUID]] = column[Option[java.util.UUID]]("dict_crop_id", O.Default(None))
+    /** Database column normal_area_ha SqlType(numeric), Default(None) */
+    val normalAreaHa: Rep[Option[scala.math.BigDecimal]] = column[Option[scala.math.BigDecimal]]("normal_area_ha", O.Default(None))
+    /** Database column actual_area_ha SqlType(numeric), Default(None) */
+    val actualAreaHa: Rep[Option[scala.math.BigDecimal]] = column[Option[scala.math.BigDecimal]]("actual_area_ha", O.Default(None))
+    /** Database column source SqlType(varchar) */
+    val source: Rep[String] = column[String]("source")
+    /** Database column source_url SqlType(varchar), Default(None) */
+    val sourceUrl: Rep[Option[String]] = column[Option[String]]("source_url", O.Default(None))
+    /** Database column imported_at SqlType(timestamptz) */
+    val importedAt: Rep[java.sql.Timestamp] = column[java.sql.Timestamp]("imported_at")
+
+    /** Foreign key referencing DictCrop (database name official_crop_area_dict_crop_id_fkey) */
+    lazy val dictCropFk = foreignKey("official_crop_area_dict_crop_id_fkey", dictCropId, DictCrop)(r => Rep.Some(r.id), onUpdate=ForeignKeyAction.NoAction, onDelete=ForeignKeyAction.NoAction)
+    /** Foreign key referencing DictSeasonType (database name official_crop_area_dict_season_type_id_fkey) */
+    lazy val dictSeasonTypeFk = foreignKey("official_crop_area_dict_season_type_id_fkey", dictSeasonTypeId, DictSeasonType)(r => r.id, onUpdate=ForeignKeyAction.NoAction, onDelete=ForeignKeyAction.NoAction)
+    /** Foreign key referencing District (database name official_crop_area_district_id_fkey) */
+    lazy val districtFk = foreignKey("official_crop_area_district_id_fkey", districtId, District)(r => Rep.Some(r.id), onUpdate=ForeignKeyAction.NoAction, onDelete=ForeignKeyAction.NoAction)
+    /** Foreign key referencing Mandal (database name official_crop_area_mandal_id_fkey) */
+    lazy val mandalFk = foreignKey("official_crop_area_mandal_id_fkey", mandalId, Mandal)(r => Rep.Some(r.id), onUpdate=ForeignKeyAction.NoAction, onDelete=ForeignKeyAction.NoAction)
+
+    /** Uniqueness Index over (dictSeasonTypeId,agriYear,districtName,mandalName,cropName) (database name unq_official_crop_area) */
+    val index1 = index("unq_official_crop_area", (dictSeasonTypeId, agriYear, districtName, mandalName, cropName), unique=true)
+  }
+  /** Collection-like TableQuery object for table OfficialCropArea */
+  lazy val OfficialCropArea = new TableQuery(tag => new OfficialCropArea(tag))
 
   /** Entity class storing rows of table ParcelFeature
    *  @param id Database column id SqlType(uuid), PrimaryKey
@@ -2355,6 +2601,98 @@ trait Tables {
   /** Collection-like TableQuery object for table UserRoleSession */
   lazy val UserRoleSession = new TableQuery(tag => new UserRoleSession(tag))
 
+  /** Entity class storing rows of table VAreaComparison
+   *  @param seasonId Database column season_id SqlType(uuid), Default(None)
+   *  @param mandalId Database column mandal_id SqlType(uuid), Default(None)
+   *  @param mandalName Database column mandal_name SqlType(varchar), Default(None)
+   *  @param districtId Database column district_id SqlType(uuid), Default(None)
+   *  @param districtName Database column district_name SqlType(varchar), Default(None)
+   *  @param cropCode Database column crop_code SqlType(varchar), Default(None)
+   *  @param estimatedHa Database column estimated_ha SqlType(numeric), Default(None)
+   *  @param officialHa Database column official_ha SqlType(numeric), Default(None)
+   *  @param officialNormalHa Database column official_normal_ha SqlType(numeric), Default(None)
+   *  @param diffPct Database column diff_pct SqlType(numeric), Default(None)
+   *  @param officialSource Database column official_source SqlType(text), Default(None)
+   *  @param cellsTotal Database column cells_total SqlType(int4), Default(None)
+   *  @param cellsInsufficient Database column cells_insufficient SqlType(int4), Default(None)
+   *  @param cellSizeM Database column cell_size_m SqlType(int4), Default(None)
+   *  @param method Database column method SqlType(varchar), Default(None)
+   *  @param model Database column model SqlType(text), Default(None)
+   *  @param modelIsExperimental Database column model_is_experimental SqlType(bool), Default(None)
+   *  @param runId Database column run_id SqlType(uuid), Default(None)
+   *  @param createdAt Database column created_at SqlType(timestamptz), Default(None) */
+  case class VAreaComparisonRow(seasonId: Option[java.util.UUID] = None, mandalId: Option[java.util.UUID] = None, mandalName: Option[String] = None, districtId: Option[java.util.UUID] = None, districtName: Option[String] = None, cropCode: Option[String] = None, estimatedHa: Option[scala.math.BigDecimal] = None, officialHa: Option[scala.math.BigDecimal] = None, officialNormalHa: Option[scala.math.BigDecimal] = None, diffPct: Option[scala.math.BigDecimal] = None, officialSource: Option[String] = None, cellsTotal: Option[Int] = None, cellsInsufficient: Option[Int] = None, cellSizeM: Option[Int] = None, method: Option[String] = None, model: Option[String] = None, modelIsExperimental: Option[Boolean] = None, runId: Option[java.util.UUID] = None, createdAt: Option[java.sql.Timestamp] = None)
+  /** Table description of table v_area_comparison. Objects of this class serve as prototypes for rows in queries. */
+  class VAreaComparison(_tableTag: Tag) extends profile.api.Table[VAreaComparisonRow](_tableTag, "v_area_comparison") with QueryExtender.HasSortColumns {
+    def * = ((seasonId, mandalId, mandalName, districtId, districtName, cropCode, estimatedHa, officialHa, officialNormalHa, diffPct, officialSource, cellsTotal, cellsInsufficient, cellSizeM, method, model, modelIsExperimental, runId, createdAt)).mapTo[VAreaComparisonRow]
+
+    /** Database column season_id SqlType(uuid), Default(None) */
+    val seasonId: Rep[Option[java.util.UUID]] = column[Option[java.util.UUID]]("season_id", O.Default(None))
+    /** Database column mandal_id SqlType(uuid), Default(None) */
+    val mandalId: Rep[Option[java.util.UUID]] = column[Option[java.util.UUID]]("mandal_id", O.Default(None))
+    /** Database column mandal_name SqlType(varchar), Default(None) */
+    val mandalName: Rep[Option[String]] = column[Option[String]]("mandal_name", O.Default(None))
+    /** Database column district_id SqlType(uuid), Default(None) */
+    val districtId: Rep[Option[java.util.UUID]] = column[Option[java.util.UUID]]("district_id", O.Default(None))
+    /** Database column district_name SqlType(varchar), Default(None) */
+    val districtName: Rep[Option[String]] = column[Option[String]]("district_name", O.Default(None))
+    /** Database column crop_code SqlType(varchar), Default(None) */
+    val cropCode: Rep[Option[String]] = column[Option[String]]("crop_code", O.Default(None))
+    /** Database column estimated_ha SqlType(numeric), Default(None) */
+    val estimatedHa: Rep[Option[scala.math.BigDecimal]] = column[Option[scala.math.BigDecimal]]("estimated_ha", O.Default(None))
+    /** Database column official_ha SqlType(numeric), Default(None) */
+    val officialHa: Rep[Option[scala.math.BigDecimal]] = column[Option[scala.math.BigDecimal]]("official_ha", O.Default(None))
+    /** Database column official_normal_ha SqlType(numeric), Default(None) */
+    val officialNormalHa: Rep[Option[scala.math.BigDecimal]] = column[Option[scala.math.BigDecimal]]("official_normal_ha", O.Default(None))
+    /** Database column diff_pct SqlType(numeric), Default(None) */
+    val diffPct: Rep[Option[scala.math.BigDecimal]] = column[Option[scala.math.BigDecimal]]("diff_pct", O.Default(None))
+    /** Database column official_source SqlType(text), Default(None) */
+    val officialSource: Rep[Option[String]] = column[Option[String]]("official_source", O.Default(None))
+    /** Database column cells_total SqlType(int4), Default(None) */
+    val cellsTotal: Rep[Option[Int]] = column[Option[Int]]("cells_total", O.Default(None))
+    /** Database column cells_insufficient SqlType(int4), Default(None) */
+    val cellsInsufficient: Rep[Option[Int]] = column[Option[Int]]("cells_insufficient", O.Default(None))
+    /** Database column cell_size_m SqlType(int4), Default(None) */
+    val cellSizeM: Rep[Option[Int]] = column[Option[Int]]("cell_size_m", O.Default(None))
+    /** Database column method SqlType(varchar), Default(None) */
+    val method: Rep[Option[String]] = column[Option[String]]("method", O.Default(None))
+    /** Database column model SqlType(text), Default(None) */
+    val model: Rep[Option[String]] = column[Option[String]]("model", O.Default(None))
+    /** Database column model_is_experimental SqlType(bool), Default(None) */
+    val modelIsExperimental: Rep[Option[Boolean]] = column[Option[Boolean]]("model_is_experimental", O.Default(None))
+    /** Database column run_id SqlType(uuid), Default(None) */
+    val runId: Rep[Option[java.util.UUID]] = column[Option[java.util.UUID]]("run_id", O.Default(None))
+    /** Database column created_at SqlType(timestamptz), Default(None) */
+    val createdAt: Rep[Option[java.sql.Timestamp]] = column[Option[java.sql.Timestamp]]("created_at", O.Default(None))
+
+
+    override val sortColumns: Map[String, Rep[?]] = Map(
+
+
+    "seasonId" -> this.seasonId,
+    "mandalId" -> this.mandalId,
+    "mandalName" -> this.mandalName,
+    "districtId" -> this.districtId,
+    "districtName" -> this.districtName,
+    "cropCode" -> this.cropCode,
+    "estimatedHa" -> this.estimatedHa,
+    "officialHa" -> this.officialHa,
+    "officialNormalHa" -> this.officialNormalHa,
+    "diffPct" -> this.diffPct,
+    "officialSource" -> this.officialSource,
+    "cellsTotal" -> this.cellsTotal,
+    "cellsInsufficient" -> this.cellsInsufficient,
+    "cellSizeM" -> this.cellSizeM,
+    "method" -> this.method,
+    "model" -> this.model,
+    "modelIsExperimental" -> this.modelIsExperimental,
+    "runId" -> this.runId,
+    "createdAt" -> this.createdAt,
+    )
+  }
+  /** Collection-like TableQuery object for table VAreaComparison */
+  lazy val VAreaComparison = new TableQuery(tag => new VAreaComparison(tag))
+
   /** Entity class storing rows of table Village
    *  @param id Database column id SqlType(uuid), PrimaryKey
    *  @param mandalId Database column mandal_id SqlType(uuid)
@@ -2398,6 +2736,130 @@ trait Tables {
   }
   /** Collection-like TableQuery object for table Village */
   lazy val Village = new TableQuery(tag => new Village(tag))
+
+  /** Entity class storing rows of table VInsuranceCheck
+   *  @param id Database column id SqlType(uuid), Default(None)
+   *  @param seasonId Database column season_id SqlType(uuid), Default(None)
+   *  @param parcelId Database column parcel_id SqlType(uuid), Default(None)
+   *  @param scheme Database column scheme SqlType(varchar), Default(None)
+   *  @param externalRef Database column external_ref SqlType(varchar), Default(None)
+   *  @param insuredName Database column insured_name SqlType(varchar), Default(None)
+   *  @param declaredCropCode Database column declared_crop_code SqlType(varchar), Default(None)
+   *  @param insuredAreaHa Database column insured_area_ha SqlType(numeric), Default(None)
+   *  @param sumInsured Database column sum_insured SqlType(numeric), Default(None)
+   *  @param declaredOn Database column declared_on SqlType(date), Default(None)
+   *  @param source Database column source SqlType(varchar), Default(None)
+   *  @param isSimulated Database column is_simulated SqlType(bool), Default(None)
+   *  @param villageId Database column village_id SqlType(uuid), Default(None)
+   *  @param villageName Database column village_name SqlType(varchar), Default(None)
+   *  @param mandalId Database column mandal_id SqlType(uuid), Default(None)
+   *  @param mandalName Database column mandal_name SqlType(varchar), Default(None)
+   *  @param districtId Database column district_id SqlType(uuid), Default(None)
+   *  @param surveyNumber Database column survey_number SqlType(varchar), Default(None)
+   *  @param parcelAreaHa Database column parcel_area_ha SqlType(numeric), Default(None)
+   *  @param registerCropCode Database column register_crop_code SqlType(varchar), Default(None)
+   *  @param registerStatus Database column register_status SqlType(text), Default(None)
+   *  @param predictedCropCode Database column predicted_crop_code SqlType(varchar), Default(None)
+   *  @param predictionStatusCode Database column prediction_status_code SqlType(varchar), Default(None)
+   *  @param predictedConfidence Database column predicted_confidence SqlType(numeric), Default(None)
+   *  @param openTaskCount Database column open_task_count SqlType(int8), Default(None)
+   *  @param cropCheck Database column crop_check SqlType(text), Default(None)
+   *  @param areaCheck Database column area_check SqlType(text), Default(None) */
+  case class VInsuranceCheckRow(id: Option[java.util.UUID] = None, seasonId: Option[java.util.UUID] = None, parcelId: Option[java.util.UUID] = None, scheme: Option[String] = None, externalRef: Option[String] = None, insuredName: Option[String] = None, declaredCropCode: Option[String] = None, insuredAreaHa: Option[scala.math.BigDecimal] = None, sumInsured: Option[scala.math.BigDecimal] = None, declaredOn: Option[java.sql.Date] = None, source: Option[String] = None, isSimulated: Option[Boolean] = None, villageId: Option[java.util.UUID] = None, villageName: Option[String] = None, mandalId: Option[java.util.UUID] = None, mandalName: Option[String] = None, districtId: Option[java.util.UUID] = None, surveyNumber: Option[String] = None, parcelAreaHa: Option[scala.math.BigDecimal] = None, registerCropCode: Option[String] = None, registerStatus: Option[String] = None, predictedCropCode: Option[String] = None, predictionStatusCode: Option[String] = None, predictedConfidence: Option[scala.math.BigDecimal] = None, openTaskCount: Option[Long] = None, cropCheck: Option[String] = None, areaCheck: Option[String] = None)
+  /** Table description of table v_insurance_check. Objects of this class serve as prototypes for rows in queries. */
+  class VInsuranceCheck(_tableTag: Tag) extends profile.api.Table[VInsuranceCheckRow](_tableTag, "v_insurance_check") with QueryExtender.HasSortColumns {
+    def * = (id :: seasonId :: parcelId :: scheme :: externalRef :: insuredName :: declaredCropCode :: insuredAreaHa :: sumInsured :: declaredOn :: source :: isSimulated :: villageId :: villageName :: mandalId :: mandalName :: districtId :: surveyNumber :: parcelAreaHa :: registerCropCode :: registerStatus :: predictedCropCode :: predictionStatusCode :: predictedConfidence :: openTaskCount :: cropCheck :: areaCheck :: HNil).mapTo[VInsuranceCheckRow]
+
+    /** Database column id SqlType(uuid), Default(None) */
+    val id: Rep[Option[java.util.UUID]] = column[Option[java.util.UUID]]("id", O.Default(None))
+    /** Database column season_id SqlType(uuid), Default(None) */
+    val seasonId: Rep[Option[java.util.UUID]] = column[Option[java.util.UUID]]("season_id", O.Default(None))
+    /** Database column parcel_id SqlType(uuid), Default(None) */
+    val parcelId: Rep[Option[java.util.UUID]] = column[Option[java.util.UUID]]("parcel_id", O.Default(None))
+    /** Database column scheme SqlType(varchar), Default(None) */
+    val scheme: Rep[Option[String]] = column[Option[String]]("scheme", O.Default(None))
+    /** Database column external_ref SqlType(varchar), Default(None) */
+    val externalRef: Rep[Option[String]] = column[Option[String]]("external_ref", O.Default(None))
+    /** Database column insured_name SqlType(varchar), Default(None) */
+    val insuredName: Rep[Option[String]] = column[Option[String]]("insured_name", O.Default(None))
+    /** Database column declared_crop_code SqlType(varchar), Default(None) */
+    val declaredCropCode: Rep[Option[String]] = column[Option[String]]("declared_crop_code", O.Default(None))
+    /** Database column insured_area_ha SqlType(numeric), Default(None) */
+    val insuredAreaHa: Rep[Option[scala.math.BigDecimal]] = column[Option[scala.math.BigDecimal]]("insured_area_ha", O.Default(None))
+    /** Database column sum_insured SqlType(numeric), Default(None) */
+    val sumInsured: Rep[Option[scala.math.BigDecimal]] = column[Option[scala.math.BigDecimal]]("sum_insured", O.Default(None))
+    /** Database column declared_on SqlType(date), Default(None) */
+    val declaredOn: Rep[Option[java.sql.Date]] = column[Option[java.sql.Date]]("declared_on", O.Default(None))
+    /** Database column source SqlType(varchar), Default(None) */
+    val source: Rep[Option[String]] = column[Option[String]]("source", O.Default(None))
+    /** Database column is_simulated SqlType(bool), Default(None) */
+    val isSimulated: Rep[Option[Boolean]] = column[Option[Boolean]]("is_simulated", O.Default(None))
+    /** Database column village_id SqlType(uuid), Default(None) */
+    val villageId: Rep[Option[java.util.UUID]] = column[Option[java.util.UUID]]("village_id", O.Default(None))
+    /** Database column village_name SqlType(varchar), Default(None) */
+    val villageName: Rep[Option[String]] = column[Option[String]]("village_name", O.Default(None))
+    /** Database column mandal_id SqlType(uuid), Default(None) */
+    val mandalId: Rep[Option[java.util.UUID]] = column[Option[java.util.UUID]]("mandal_id", O.Default(None))
+    /** Database column mandal_name SqlType(varchar), Default(None) */
+    val mandalName: Rep[Option[String]] = column[Option[String]]("mandal_name", O.Default(None))
+    /** Database column district_id SqlType(uuid), Default(None) */
+    val districtId: Rep[Option[java.util.UUID]] = column[Option[java.util.UUID]]("district_id", O.Default(None))
+    /** Database column survey_number SqlType(varchar), Default(None) */
+    val surveyNumber: Rep[Option[String]] = column[Option[String]]("survey_number", O.Default(None))
+    /** Database column parcel_area_ha SqlType(numeric), Default(None) */
+    val parcelAreaHa: Rep[Option[scala.math.BigDecimal]] = column[Option[scala.math.BigDecimal]]("parcel_area_ha", O.Default(None))
+    /** Database column register_crop_code SqlType(varchar), Default(None) */
+    val registerCropCode: Rep[Option[String]] = column[Option[String]]("register_crop_code", O.Default(None))
+    /** Database column register_status SqlType(text), Default(None) */
+    val registerStatus: Rep[Option[String]] = column[Option[String]]("register_status", O.Default(None))
+    /** Database column predicted_crop_code SqlType(varchar), Default(None) */
+    val predictedCropCode: Rep[Option[String]] = column[Option[String]]("predicted_crop_code", O.Default(None))
+    /** Database column prediction_status_code SqlType(varchar), Default(None) */
+    val predictionStatusCode: Rep[Option[String]] = column[Option[String]]("prediction_status_code", O.Default(None))
+    /** Database column predicted_confidence SqlType(numeric), Default(None) */
+    val predictedConfidence: Rep[Option[scala.math.BigDecimal]] = column[Option[scala.math.BigDecimal]]("predicted_confidence", O.Default(None))
+    /** Database column open_task_count SqlType(int8), Default(None) */
+    val openTaskCount: Rep[Option[Long]] = column[Option[Long]]("open_task_count", O.Default(None))
+    /** Database column crop_check SqlType(text), Default(None) */
+    val cropCheck: Rep[Option[String]] = column[Option[String]]("crop_check", O.Default(None))
+    /** Database column area_check SqlType(text), Default(None) */
+    val areaCheck: Rep[Option[String]] = column[Option[String]]("area_check", O.Default(None))
+
+
+    override val sortColumns: Map[String, Rep[?]] = Map(
+
+
+    "id" -> this.id,
+    "seasonId" -> this.seasonId,
+    "parcelId" -> this.parcelId,
+    "scheme" -> this.scheme,
+    "externalRef" -> this.externalRef,
+    "insuredName" -> this.insuredName,
+    "declaredCropCode" -> this.declaredCropCode,
+    "insuredAreaHa" -> this.insuredAreaHa,
+    "sumInsured" -> this.sumInsured,
+    "declaredOn" -> this.declaredOn,
+    "source" -> this.source,
+    "isSimulated" -> this.isSimulated,
+    "villageId" -> this.villageId,
+    "villageName" -> this.villageName,
+    "mandalId" -> this.mandalId,
+    "mandalName" -> this.mandalName,
+    "districtId" -> this.districtId,
+    "surveyNumber" -> this.surveyNumber,
+    "parcelAreaHa" -> this.parcelAreaHa,
+    "registerCropCode" -> this.registerCropCode,
+    "registerStatus" -> this.registerStatus,
+    "predictedCropCode" -> this.predictedCropCode,
+    "predictionStatusCode" -> this.predictionStatusCode,
+    "predictedConfidence" -> this.predictedConfidence,
+    "openTaskCount" -> this.openTaskCount,
+    "cropCheck" -> this.cropCheck,
+    "areaCheck" -> this.areaCheck,
+    )
+  }
+  /** Collection-like TableQuery object for table VInsuranceCheck */
+  lazy val VInsuranceCheck = new TableQuery(tag => new VInsuranceCheck(tag))
 
   /** Entity class storing rows of table VLandParcel
    *  @param id Database column id SqlType(uuid), Default(None)
@@ -2559,11 +3021,12 @@ trait Tables {
    *  @param modelName Database column model_name SqlType(varchar), Default(None)
    *  @param modelVersion Database column model_version SqlType(varchar), Default(None)
    *  @param isExperimental Database column is_experimental SqlType(bool), Default(None)
-   *  @param createdAt Database column created_at SqlType(timestamptz), Default(None) */
-  case class VLatestPredictionRow(id: Option[java.util.UUID] = None, parcelId: Option[java.util.UUID] = None, seasonId: Option[java.util.UUID] = None, cropCode: Option[String] = None, cropName: Option[String] = None, cropNameTe: Option[String] = None, confidence: Option[scala.math.BigDecimal] = None, statusCode: Option[String] = None, statusReason: Option[String] = None, evidenceCutoff: Option[java.sql.Date] = None, observationCount: Option[Int] = None, isIllustrative: Option[Boolean] = None, modelName: Option[String] = None, modelVersion: Option[String] = None, isExperimental: Option[Boolean] = None, createdAt: Option[java.sql.Timestamp] = None)
+   *  @param createdAt Database column created_at SqlType(timestamptz), Default(None)
+   *  @param expectedHarvestDate Database column expected_harvest_date SqlType(date), Default(None) */
+  case class VLatestPredictionRow(id: Option[java.util.UUID] = None, parcelId: Option[java.util.UUID] = None, seasonId: Option[java.util.UUID] = None, cropCode: Option[String] = None, cropName: Option[String] = None, cropNameTe: Option[String] = None, confidence: Option[scala.math.BigDecimal] = None, statusCode: Option[String] = None, statusReason: Option[String] = None, evidenceCutoff: Option[java.sql.Date] = None, observationCount: Option[Int] = None, isIllustrative: Option[Boolean] = None, modelName: Option[String] = None, modelVersion: Option[String] = None, isExperimental: Option[Boolean] = None, createdAt: Option[java.sql.Timestamp] = None, expectedHarvestDate: Option[java.sql.Date] = None)
   /** Table description of table v_latest_prediction. Objects of this class serve as prototypes for rows in queries. */
   class VLatestPrediction(_tableTag: Tag) extends profile.api.Table[VLatestPredictionRow](_tableTag, "v_latest_prediction") with QueryExtender.HasSortColumns {
-    def * = ((id, parcelId, seasonId, cropCode, cropName, cropNameTe, confidence, statusCode, statusReason, evidenceCutoff, observationCount, isIllustrative, modelName, modelVersion, isExperimental, createdAt)).mapTo[VLatestPredictionRow]
+    def * = ((id, parcelId, seasonId, cropCode, cropName, cropNameTe, confidence, statusCode, statusReason, evidenceCutoff, observationCount, isIllustrative, modelName, modelVersion, isExperimental, createdAt, expectedHarvestDate)).mapTo[VLatestPredictionRow]
 
     /** Database column id SqlType(uuid), Default(None) */
     val id: Rep[Option[java.util.UUID]] = column[Option[java.util.UUID]]("id", O.Default(None))
@@ -2597,6 +3060,8 @@ trait Tables {
     val isExperimental: Rep[Option[Boolean]] = column[Option[Boolean]]("is_experimental", O.Default(None))
     /** Database column created_at SqlType(timestamptz), Default(None) */
     val createdAt: Rep[Option[java.sql.Timestamp]] = column[Option[java.sql.Timestamp]]("created_at", O.Default(None))
+    /** Database column expected_harvest_date SqlType(date), Default(None) */
+    val expectedHarvestDate: Rep[Option[java.sql.Date]] = column[Option[java.sql.Date]]("expected_harvest_date", O.Default(None))
 
 
     override val sortColumns: Map[String, Rep[?]] = Map(
@@ -2618,6 +3083,7 @@ trait Tables {
     "modelVersion" -> this.modelVersion,
     "isExperimental" -> this.isExperimental,
     "createdAt" -> this.createdAt,
+    "expectedHarvestDate" -> this.expectedHarvestDate,
     )
   }
   /** Collection-like TableQuery object for table VLatestPrediction */

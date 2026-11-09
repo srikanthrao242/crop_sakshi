@@ -4,12 +4,13 @@ import GavelIcon from "@mui/icons-material/Gavel";
 import SatelliteAltIcon from "@mui/icons-material/SatelliteAlt";
 import { Box, Button, Chip, Divider, LinearProgress, List, ListItem, ListItemIcon, ListItemText, Stack, Typography } from "@mui/material";
 import { useState } from "react";
-import { ParcelActions } from "../../api/actions/Actions";
+import { ParcelActions, SatelliteActions } from "../../api/actions/Actions";
 import { ParcelDetail } from "../../api/Types";
 import { useApp } from "../../context/AppContext";
 import { useAuth } from "../../context/AuthContext";
 import { CropChip, dt, ha, IllustrativeChip, pct, RegisterStatusChip } from "../Common/Chips";
 import { useLoad } from "../Common/useLoad";
+import { NdviChart } from "../Common/NdviChart";
 import { INK, SERIES } from "../Common/viz";
 import { AssignDialog, RequestInspectionDialog, ResolveDialog } from "./TaskDialogs";
 
@@ -21,6 +22,22 @@ function EvidenceColumn({ title, color, icon, children }: { title: string; color
             </Stack>
             {children}
         </Box>
+    );
+}
+
+function SatelliteEvidence({ parcelId }: { parcelId: string }) {
+    const { t, season, refreshKey } = useApp();
+    const { data, loading } = useLoad(() => SatelliteActions.series(season!.id, [parcelId]).then(r => r.payload), [parcelId, season?.id, refreshKey], !!season);
+    if (!season) return null;
+    const start = new Date(season.startDate);
+    const from = new Date(start.getTime() - 30 * 86400000);
+    const to = new Date(Math.min(new Date(season.endDate).getTime(), Date.now()));
+    return (
+        <>
+            <Divider sx={{ my: 1.5 }} />
+            <Typography variant="overline" sx={{ color: INK.secondary }}>{t("satellite")}</Typography>
+            {loading && !data ? <LinearProgress /> : <NdviChart points={data ?? []} from={from} to={to} seasonStart={start} t={t} />}
+        </>
     );
 }
 
@@ -99,6 +116,8 @@ export default function ParcelDetailTile() {
                     {has("CS_RESOLVE_DISPUTE") && <Button size="small" variant="contained" onClick={() => setDialog({ kind: "resolve", taskId: task.id, crop: officerV?.cropCode ?? farmerV?.cropCode })}>{t("resolve")}</Button>}
                 </Stack>
             ))}
+
+            {has("CS_VIEW_SATELLITE", "CS_MANAGE_JOBS") && <SatelliteEvidence parcelId={s.id} />}
 
             <Divider sx={{ my: 1.5 }} />
             <Typography variant="overline" sx={{ color: INK.secondary }}>{t("history")}</Typography>
