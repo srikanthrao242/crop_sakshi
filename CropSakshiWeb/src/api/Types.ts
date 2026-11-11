@@ -178,9 +178,25 @@ export interface SeasonDetail {
 }
 
 /** ml/training/readiness: verified labels vs what train.py needs (same counting rule as ml/labels). */
-export interface CropReadiness { cropCode: string; officerVerified: number; farmerConfirmed: number; villages: number; villagesWithFarmer: number }
+export interface CropReadiness {
+    cropCode: string; officerVerified: number; fromRecords: number; farmerConfirmed: number; villages: number; villagesWithRecords: number; villagesWithFarmer: number;
+}
+/** Three tiers, each including the one before: officer/supervisor -> + past records -> + farmer-confirmed. */
 export interface TrainingReadiness {
     minPerCrop: number; minVillages: number; releaseMacroF1: number; releaseMinRecall: number;
-    officerVerified: number; farmerConfirmed: number; villages: number; villagesWithFarmer: number;
-    cropsReady: number; cropsReadyWithFarmer: number; ready: boolean; readyWithFarmer: boolean; crops: CropReadiness[];
+    officerVerified: number; fromRecords: number; farmerConfirmed: number; villages: number; villagesWithRecords: number; villagesWithFarmer: number;
+    cropsReady: number; cropsReadyWithRecords: number; cropsReadyWithFarmer: number;
+    ready: boolean; readyWithRecords: boolean; readyWithFarmer: boolean; crops: CropReadiness[];
 }
+export interface CropRecordRow {
+    rowNo: number; seasonCode: string; agriYear: string; villageCode: string; surveyNumber: string; subdivision: string | null;
+    crop: string; areaHa: number | null; sowingDate: string | null; recordedByRole: string | null;
+}
+export interface CropRecordImportResult { batchId: string; recordsAdded: number; recordsUpdated: number; skipped: FarmerProblem[]; warnings: FarmerProblem[] }
+export interface CropRecordBatch {
+    batchId: string; sourceReference: string; seasons: string[]; records: number; surveyNumbers: number; villages: number;
+    importedBy: string | null; importedAt: string;
+}
+
+export interface MlServiceStatus { configured: boolean; reachable: boolean; busy: boolean; message: string }
+export interface MlRun { id: string; kind: string; state: "RUNNING" | "SUCCEEDED" | "FAILED" | string; startedAt?: string; finishedAt?: string; error?: string; result?: any }

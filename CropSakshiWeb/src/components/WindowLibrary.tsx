@@ -10,6 +10,7 @@ import { UsersTile } from "./Tiles/UserTiles";
 import { GeographyTile } from "./Tiles/GeographyTiles";
 import { FarmersTile } from "./Tiles/FarmerTiles";
 import { SeasonsTile } from "./Tiles/SeasonTiles";
+import { CropRecordsTile } from "./Tiles/CropRecordTiles";
 import { CropAreaTile, KpiTile, RegisterStatusTile } from "./Tiles/DashboardTiles";
 import { AreaComparisonTile, InsuranceTile, ProcurementTile } from "./Tiles/InsightTiles";
 import { ParcelListTile, StressTile, TaskQueueTile } from "./Tiles/ListTiles";
@@ -35,6 +36,7 @@ export const ComponentLibrary: Record<string, { title?: StringKey; render: () =>
     DictionaryTile: { title: "dictionaries", render: () => <DictionaryTile /> },
     AuditTile: { title: "audit", render: () => <AuditTile /> },
     JobsTile: { title: "jobs", render: () => <JobsTile /> },
+    CropRecordsTile: { title: "cropRecords", render: () => <CropRecordsTile /> },
     AreaComparisonTile: { title: "areaVsOfficial", render: () => <AreaComparisonTile /> },
     InsuranceTile: { title: "insurance", render: () => <InsuranceTile /> },
     ProcurementTile: { title: "procurement", render: () => <ProcurementTile /> },

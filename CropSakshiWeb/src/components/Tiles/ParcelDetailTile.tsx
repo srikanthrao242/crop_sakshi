@@ -100,6 +100,17 @@ export default function ParcelDetailTile() {
                 {has("CS_ASSIGN_TASK") && <Button size="small" variant="outlined" onClick={() => setDialog({ kind: "request" })}>{t("createTask")}</Button>}
             </Stack>
 
+            {/* Who holds this survey number (Revenue record / officer link). Not the same as who reported the crop. */}
+            <Stack direction="row" spacing={0.75} sx={{ mt: 0.75 }} flexWrap="wrap" useFlexGap alignItems="center">
+                <Typography variant="body2" sx={{ color: INK.secondary }}>Held by:</Typography>
+                {data.farmers.length === 0
+                    ? <Typography variant="body2" sx={{ color: INK.muted }}>no farmer linked{has("CS_EDIT_FARMER_LINK", "CS_EDIT_FARMER") ? " (link the holder under Administration → Farmers)" : ""}</Typography>
+                    : data.farmers.map(f => (
+                        <Chip key={f.farmerId} size="small" variant="outlined"
+                            label={`${f.name} · ${label("CS_TENURE", f.tenureCode ?? "") || "holder"}${f.shareFraction != null && f.shareFraction < 1 ? ` ${Math.round(f.shareFraction * 100)}%` : ""}${f.phoneMasked ? ` · ${f.phoneMasked}` : ""}`} />
+                    ))}
+            </Stack>
+
             <Stack direction="row" spacing={1} sx={{ mt: 1.5 }} flexWrap="wrap" useFlexGap>
                 <EvidenceColumn title={t("farmer")} color={SERIES.farmer} icon={<AgricultureIcon fontSize="small" />}>
                     {booking ? booking.items.map(i => <div key={i.cropCode}><CropChip code={i.cropCode} /> <Typography variant="caption">{i.areaHa} ha{i.isIntercrop && " (intercrop)"}</Typography></div>)
@@ -107,7 +118,6 @@ export default function ParcelDetailTile() {
                     {booking?.farmerName && <Typography variant="caption" component="div" sx={{ color: INK.secondary }}>For {booking.farmerName}</Typography>}
                     {booking?.sowingDate && <Typography variant="caption" component="div" sx={{ color: INK.secondary }}>Sown {dt(booking.sowingDate)}</Typography>}
                     {farmerV && <Typography variant="caption" component="div" sx={{ color: INK.secondary }}>{label("CS_VERIFICATION_DECISION", farmerV.decisionCode)}: {label("CS_CROP", farmerV.cropCode)}</Typography>}
-                    {data.farmers.map(f => <Typography key={f.farmerId} variant="caption" component="div" sx={{ color: INK.muted }}>{f.name} {f.phoneMasked}</Typography>)}
                 </EvidenceColumn>
                 <EvidenceColumn title={t("model")} color={SERIES.model} icon={<SatelliteAltIcon fontSize="small" />}>
                     {latest ? (<>

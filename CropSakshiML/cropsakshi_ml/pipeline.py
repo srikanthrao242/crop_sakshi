@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import logging
 import traceback
-from collections import defaultdict
+from collections import Counter, defaultdict
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import date, timedelta
 from typing import Callable
@@ -201,11 +201,17 @@ def predict(settings: Settings, client: CropSakshiClient, season_id: str, villag
     return _job(client, "PREDICTION", params, body)
 
 
+def _describe(ts) -> str:
+    counts = Counter(ts.sources.tolist()) if ts.sources is not None else Counter({"FIELD_OFFICER": len(ts.y)})
+    names = {"SUPERVISOR": "supervisor", "FIELD_OFFICER": "officer", "RECORD": "past record", "FARMER": "farmer-confirmed"}
+    return f"{len(ts.y)} parcels: " + ", ".join(f"{n} {names.get(k, k)}" for k, n in counts.most_common())
+
+
 def train_model(settings: Settings, client: CropSakshiClient, season_ids: list[str] | None = None,
-                include_farmer_confirmed: bool = False) -> dict:
+                include_farmer_confirmed: bool = False, include_records: bool = False) -> dict:
     seasons = {s["id"]: (date.fromisoformat(s["startDate"]), date.fromisoformat(s["endDate"]))
                for s in client.seasons(active_only=False)}
-    labels = client.labels(season_ids, include_farmer_confirmed)
+    labels = client.labels(season_ids, include_farmer_confirmed, include_records)
     series_by_season: dict[str, dict[str, list[dict]]] = defaultdict(lambda: defaultdict(list))
     by_season: dict[str, set[str]] = defaultdict(set)
     for lab in labels:
@@ -219,6 +225,6 @@ def train_model(settings: Settings, client: CropSakshiClient, season_ids: list[s
     model = client.register_model({
         "name": meta.name, "version": meta.version, "algorithm": meta.algorithm, "cropClasses": list(meta.classes),
         "isExperimental": meta.experimental, "artifactUri": path.name, "metrics": metrics,
-        "trainingData": f"{len(ts.y)} field-verified parcels" + (" incl. farmer-confirmed" if include_farmer_confirmed else ""),
+        "trainingData": _describe(ts),
     })
     return {"model": model, "path": str(path), "metrics": metrics}

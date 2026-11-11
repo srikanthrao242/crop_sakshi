@@ -15,7 +15,7 @@ the user fills it step by step through the UI, as each real role would.
 | 3. Officer accounts + jurisdictions | State Admin | ✅ done — verified by the user 2026-11-11 (views + transfer) |
 | 4. Farmers linked to survey numbers | State Admin / Revenue | ✅ done — verified by the user 2026-11-11: import 9 farmers / 12 holdings (error file 6 skipped), add + end holding in the dialog, officer views |
 | 5. Season create + open crop booking | State Admin | ✅ done — user created Kharif, Rabi, Summer 2026-27 and opened Kharif booking (2026-11-11) |
-| 6. Farmer booking → satellite run → verification → reports | all | **next** — redo on this data |
+| 6. Farmer booking → satellite run → verification → reports | all | ✅ done 2026-11-11 (see "Step 6 result") |
 
 Step 3 verification (2026-11-11): DAO sees only Nalgonda; MAO and AEO open at Chinthapally (22 / 4 villages).
 Transfer test: state.admin removed Kurmedu from `aeo.kokkirala` → 3 villages, audit `USER_SCOPE_SET` written.
@@ -38,6 +38,34 @@ Training readiness (2026-11-11): `ml/training/readiness` (MlRepository.readiness
 + card on Processing jobs. 0 verified fields today. Crops are a dictionary: user adds BANANA, SWEET_ORANGE, MANGO,
 SUGARCANE, VEGETABLES from Administration → Dictionaries (no code change). Rules model unchanged by decision.
 Later: `DAYS_PEAK_TO_HARVEST` for new crops; plantation grouping in train.py.
+
+Step 6 result (2026-11-11, Kokkirala Gouraram, Kharif 2026-27): farmers answered on the phone (R1 cotton confirmed,
+R2 corrected to paddy, R5 cotton confirmed by tenant, R6 corrected to maize; satellite said fallow) → DISPUTE tasks R2, R6
++ RANDOM_AUDIT R9 → AEO inspected on the emulator (GPS set with `adb emu geo fix <lon> <lat>`): R6 maize, R2 cotton,
+R9 cotton → MAO resolved all three. Register: 3 RESOLVED, 2 FARMER_CONFIRMED, 5 AWAITING_FARMER. 0 bookings (the
+area/insurance/procurement reports use bookings, so they are nearly empty). 3 officer-verified labels (cotton 2, maize 1).
+Fixes found: mobile card showed farmer's answer over the officer decision (now "Final crop (after field check)");
+dashboard "Farmer reported" counted bookings only (now booking OR phone answer, also in crop area by source).
+Mobile dev: emulator `Medium_Phone_API_36.1`, Metro :8088, `adb reverse tcp:8081 tcp:8088`, `./gradlew installDebug`.
+
+Runs from the web (2026-11-11): Processing jobs has "Run satellite update" (CS_RUN_SATELLITE: SYS/State
+Admin/DAO) and "Train model" (CS_TRAIN_MODEL: SYS/State Admin) — migration `V202611110006__ml_runs_from_ui.sql`.
+Backend `MlServiceRepository.scala` + `MlServiceRoutes` (`ml/service/status|run-season|train|run`) forwards to the ML
+service (`AppConfig.ml`: `CS_ML_SERVICE_URL` default :9200, `CS_ML_SERVICE_TOKEN`); audit `ML_RUN_STARTED`. Web
+`Tiles/MlRunPanel.tsx` (polls every 5 s). Dev: `.env` (gitignored, token + ml.operator password), backend started with
+`set -a; . ./.env`, ML service via `scripts/dev-ml-service.sh` (both currently running in this session). Tested: busy
+409, train → NotEnoughLabels, season run on Kokkirala (10 PROVISIONAL: 9 cotton, 1 fallow). Guide FLOWS §10.1.
+
+Past crop records import (2026-11-11): migration `V202611110005__crop_record_import.sql` (table
+`crop_record`, unique parcel+season+crop, batch_id; permission CS_IMPORT_CROP_RECORD → SYS/State Admin). Backend
+`CropRecordRepository.scala` + `CropRecordRoutes` (`ml/records/import|batches|withdraw`), entity `CropRecord.scala`.
+`ml/labels` gains `includeRecords` (priority supervisor > AEO > RECORD > farmer; mixed fields < 75% main crop excluded);
+readiness has three tiers (fields `fromRecords`, `*WithRecords`). ML: `train --include-records`, `TrainRequest.includeRecords`,
+release graded on officer-verified CV rows only (`MIN_RELEASE_SUPPORT`=5, `metrics.release`, `metrics.bySource`);
+28 ML tests pass. Web `Tiles/CropRecordTiles.tsx` (Administration → Past crop records). API-tested (season-not-ended,
+unmapped Sy., unknown crop, sowing outside season, duplicate row, over-area + mixed warnings, Telugu crop name, re-import
+updates, withdraw); test rows withdrawn. **Kharif 2025-26 season created** (1 Jun – 30 Nov 2025) for past records.
+Guide: FLOWS §9.1.
 
 Evidence panel for the demo (2026-11-11): parcel panel now shows NDVI chart + **radar VV chart** (same date axis,
 grey "standing water < -18 dB" band; `Common/RadarChart.tsx`) + **"Why the model chose this crop"** (probability bars,

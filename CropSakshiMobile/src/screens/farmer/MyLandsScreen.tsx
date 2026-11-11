@@ -39,12 +39,23 @@ export default function MyLandsScreen() {
           <Panel title={`${t('survey')} ${p.surveyNumber}${p.subdivision ? '/' + p.subdivision : ''}`} action={'›'} onAction={() => navigate({ name: 'parcel', parcelId: p.id })}>
             <Text style={{ fontSize: 15, color: theme.inkSoft }}>{p.villageName} · {p.areaHa != null ? `${Number(p.areaHa).toFixed(2)} ha` : ''}</Text>
             <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginTop: 12 }}>
-              <View>
-                <Text style={styles.muted}>{p.farmerCropCode ? t('yourReport') : t('satelliteSays')}</Text>
-                <Text style={{ fontSize: 22, fontWeight: '800', color: theme.ink }}>
-                  {label('CS_CROP', p.farmerVerifiedCropCode ?? p.farmerCropCode ?? p.predictedCropCode)}
-                </Text>
-              </View>
+              {(() => {
+                // An officer's or supervisor's decision is the official crop: show it first, with the farmer's own
+                // answer underneath when it differs. Otherwise: the farmer's report, else the satellite estimate.
+                const official = (p.registerStatus === 'RESOLVED' || p.registerStatus === 'OFFICER_VERIFIED') && p.registerCropCode;
+                const own = p.farmerVerifiedCropCode ?? p.farmerCropCode;
+                return (
+                  <View style={{ flexShrink: 1 }}>
+                    <Text style={styles.muted}>{official ? t('finalCrop') : own ? t('yourReport') : t('satelliteSays')}</Text>
+                    <Text style={{ fontSize: 22, fontWeight: '800', color: theme.ink }}>
+                      {label('CS_CROP', official ? p.registerCropCode : own ?? p.predictedCropCode)}
+                    </Text>
+                    {official && own && own !== p.registerCropCode && (
+                      <Text style={styles.muted}>{t('youReported')}: {label('CS_CROP', own)}</Text>
+                    )}
+                  </View>
+                );
+              })()}
               <StatusPill status={p.registerStatus} />
             </View>
             {p.registerStatus === 'AWAITING_FARMER' && (

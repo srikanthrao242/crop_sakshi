@@ -103,8 +103,10 @@ class CropSakshiClient:
             out += self.post("ml/features/series", {"seasonId": season_id, "parcelIds": parcel_ids[i:i + batch]})
         return out
 
-    def labels(self, season_ids: list[str] | None = None, include_farmer_confirmed: bool = False) -> list[dict]:
-        return self.post("ml/labels", {"seasonIds": season_ids, "includeFarmerConfirmed": include_farmer_confirmed})
+    def labels(self, season_ids: list[str] | None = None, include_farmer_confirmed: bool = False,
+               include_records: bool = False) -> list[dict]:
+        return self.post("ml/labels", {"seasonIds": season_ids, "includeFarmerConfirmed": include_farmer_confirmed,
+                                       "includeRecords": include_records})
 
     def register_model(self, model: dict) -> dict:
         return self.post("ml/model/register", model)

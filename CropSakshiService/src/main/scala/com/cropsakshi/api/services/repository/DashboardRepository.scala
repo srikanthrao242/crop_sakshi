@@ -36,7 +36,8 @@ final case class DashboardRepositoryImpl(db: Db, scope: ScopeRepository) extends
         val s  = s"'${req.seasonId}'::uuid"
         db.run(for {
           totals   <- sql"""SELECT count(*), coalesce(sum(area_ha), 0), count(*) FILTER (WHERE is_demo),
-                                   count(*) FILTER (WHERE farmer_crop_code IS NOT NULL),
+                                   -- a farmer "reported" by booking a crop OR by answering the satellite estimate on the phone
+                                   count(*) FILTER (WHERE farmer_crop_code IS NOT NULL OR farmer_verified_crop_code IS NOT NULL),
                                    count(*) FILTER (WHERE prediction_status_code IS NOT NULL),
                                    count(*) FILTER (WHERE prediction_is_illustrative),
                                    coalesce(sum(open_task_count), 0)
@@ -55,7 +56,13 @@ final case class DashboardRepositoryImpl(db: Db, scope: ScopeRepository) extends
                               JOIN land_parcel p ON p.id = b.parcel_id
                               JOIN crop_booking_item i ON i.crop_booking_id = b.id
                               JOIN dict_crop c ON c.id = i.dict_crop_id
-                              WHERE b.season_id = #$s AND p.village_id = ANY(#$vs) GROUP BY 1),
+                              WHERE b.season_id = #$s AND p.village_id = ANY(#$vs) GROUP BY 1
+                              UNION ALL
+                              -- no booking, but the farmer answered on the phone: count the mapped area for that crop
+                              SELECT farmer_verified_crop_code, sum(area_ha) FROM v_parcel_season_status
+                              WHERE season_id = #$s AND village_id = ANY(#$vs) AND farmer_crop_code IS NULL
+                                AND farmer_verified_crop_code IS NOT NULL GROUP BY 1),
+                            farmer_sum AS (SELECT code, sum(ha) ha FROM farmer GROUP BY 1),
                             predicted AS (
                               SELECT predicted_crop_code code, sum(area_ha) ha FROM v_parcel_season_status
                               WHERE season_id = #$s AND village_id = ANY(#$vs) AND prediction_status_code = 'PREDICTED'
@@ -65,7 +72,7 @@ final case class DashboardRepositoryImpl(db: Db, scope: ScopeRepository) extends
                               WHERE season_id = #$s AND village_id = ANY(#$vs) AND register_crop_code IS NOT NULL GROUP BY 1)
                             SELECT c.code, coalesce(f.ha, 0), coalesce(p.ha, 0), coalesce(r.ha, 0)
                             FROM dict_crop c
-                            LEFT JOIN farmer f ON f.code = c.code
+                            LEFT JOIN farmer_sum f ON f.code = c.code
                             LEFT JOIN predicted p ON p.code = c.code
                             LEFT JOIN register r ON r.code = c.code
                             WHERE coalesce(f.ha, p.ha, r.ha) IS NOT NULL

@@ -51,6 +51,7 @@ export const PAGES: PageDef[] = [
     { path: "admin/users", nav: "users", permissions: ["CS_VIEW_USER"], layout: [{ i: "UsersTile", x: 0, y: 0, w: 12, h: 7 }] },
     { path: "admin/roles", nav: "roles", permissions: ["CS_VIEW_PERMISSIONS"], layout: [{ i: "RolesTile", x: 0, y: 0, w: 12, h: 7 }] },
     { path: "admin/dictionaries", nav: "dictionaries", permissions: ["CS_VIEW_DICTIONARY"], layout: [{ i: "DictionaryTile", x: 0, y: 0, w: 12, h: 7 }] },
-    { path: "admin/jobs", nav: "jobs", permissions: ["CS_MANAGE_JOBS"], layout: [{ i: "JobsTile", x: 0, y: 0, w: 12, h: 7 }] },
+    { path: "admin/crop-records", nav: "cropRecords", permissions: ["CS_IMPORT_CROP_RECORD"], layout: [{ i: "CropRecordsTile", x: 0, y: 0, w: 12, h: 11 }] },
+    { path: "admin/jobs", nav: "jobs", permissions: ["CS_MANAGE_JOBS", "CS_RUN_SATELLITE", "CS_TRAIN_MODEL"], layout: [{ i: "JobsTile", x: 0, y: 0, w: 12, h: 7 }] },
     { path: "admin/audit", nav: "audit", permissions: ["CS_VIEW_AUDIT"], layout: [{ i: "AuditTile", x: 0, y: 0, w: 12, h: 7 }] },
 ];

@@ -114,7 +114,25 @@ export const SatelliteActions = {
     series: (seasonId: string, parcelIds: string[]): R<T.FeaturePoint[]> => post("ml/features/series", Payload({ seasonId, parcelIds })),
     jobs: (typeCode?: string, limit = 50): R<T.JobDto[]> => post("ml/job/list", Payload({ typeCode, limit })),
     readiness: (seasonIds?: string[]): R<T.TrainingReadiness> =>
-        post("ml/training/readiness", Payload({ seasonIds: seasonIds ?? null, includeFarmerConfirmed: true })),
+        post("ml/training/readiness", Payload({ seasonIds: seasonIds ?? null, includeFarmerConfirmed: true, includeRecords: true })),
+};
+
+/** Start ML work from the web; the backend forwards to the geo/ML service. */
+export const MlServiceActions = {
+    status: (): R<T.MlServiceStatus> => post("ml/service/status", Payload({})),
+    runSeason: (seasonId: string, villageIds: string[] | null, reprocess = false): R<T.MlRun> =>
+        post("ml/service/run-season", Payload({ seasonId, villageIds, reprocess, predict: null })),
+    train: (includeRecords: boolean, includeFarmerConfirmed: boolean, seasonIds: string[] | null = null): R<T.MlRun> =>
+        post("ml/service/train", Payload({ seasonIds, includeRecords, includeFarmerConfirmed })),
+    run: (id: string): R<T.MlRun> => post("ml/service/run", Payload(id)),
+};
+
+/** Past-season crop records imported as extra training labels (never verifications or bookings). */
+export const CropRecordActions = {
+    importRows: (rows: T.CropRecordRow[], sourceReference: string, batchId?: string | null): R<T.CropRecordImportResult> =>
+        post("ml/records/import", Payload({ rows, sourceReference, batchId: batchId ?? null })),
+    batches: (): R<T.CropRecordBatch[]> => post("ml/records/batches", Payload({})),
+    withdraw: (batchId: string): R<number> => post("ml/records/withdraw", Payload(batchId)),
 };
 
 export const InsightActions = {

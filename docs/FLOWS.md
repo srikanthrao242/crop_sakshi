@@ -302,6 +302,71 @@ insurance tasks, plus MAO random audits so confident fields get checked too). Th
 Processing jobs (`ml/training/readiness`, same counting as `ml/labels`) shows verified fields per crop and village
 against the thresholds. A realistic first model: 200–300 verified fields across 5+ villages.
 
+### 9.1 Past crop records as extra labels
+
+Fieldwork grows labels slowly. The department already knows what grew on many survey numbers in **earlier** seasons
+(its crop booking / pahani crop entries). Administration → **Past crop records** (`admin/crop-records`,
+permission `CS_IMPORT_CROP_RECORD`: SYS / State Admin) imports them into their own table, `crop_record`.
+
+**File format** (CSV, one row per survey number × season × crop; template on the page):
+
+| column | required | example | notes |
+|---|---|---|---|
+| `season` | yes | KHARIF | CS_SEASON_TYPE code |
+| `agri_year` | yes | 2025-26 | season must exist under Seasons **and have ended** |
+| `village_code` | yes | 577184 | LGD code, village loaded under Geography |
+| `survey_number` / `subdivision` | yes / no | R3 | must be a mapped parcel in the importer's area |
+| `crop` | yes | COTTON / Cotton / పత్తి | code, English or Telugu name from CS_CROP |
+| `area_ha` | no | 0.30 | needed when a field has 2+ crops |
+| `sowing_date` | no | 2025-06-18 | inside the season (−30 days allowed) |
+| `recorded_by` | no | AEO | who made the original entry |
+
+Plus a required "where these records come from" text (letter / file reference), kept on every row.
+
+**What happens on upload** (`ml/records/import`, `CropRecordRepository`):
+
+```mermaid
+flowchart LR
+    F[CSV] --> B[browser checks<br/>columns, formats]
+    B --> S[server checks<br/>season ended? parcel mapped & in area?<br/>crop known? sowing in season?]
+    S -- bad row --> K[skipped, with reason]
+    S --> U[upsert crop_record<br/>key: parcel + season + crop<br/>one batch_id per file]
+    U --> W[warnings: crops > mapped area,<br/>mixed field (no crop ≥ 75%)]
+```
+
+Why each rule:
+- **Season must have ended** — this season's crops come from booking and inspections. Importing them as labels
+  would let the model be trained and graded on the same thing.
+- **Re-import updates, never duplicates** (key parcel + season + crop) — the same file can be imported again safely.
+- **Mixed fields are stored but not used** — if no crop covers ≥ 75% of the recorded area the satellite signal is a
+  blend; it would teach the model nonsense.
+- **Withdraw** removes a whole upload (`ml/records/withdraw`, by `batch_id`) when a file turns out wrong. Models
+  already trained are not changed; the next training won't see those records.
+- Nothing here creates bookings, verifications or predictions; the register and accuracy numbers are untouched.
+
+**How records become labels** (`ml/labels` with `includeRecords`): one label per parcel and season, by trust —
+supervisor > AEO > **record** > farmer-confirmed. So an AEO inspection of the same field and season always wins.
+
+**"Do we just train and leave?" — no. The lifecycle:**
+
+1. **Import** the records and fix skipped rows.
+2. **Get imagery for that past season:** `python -m cropsakshi_ml ingest --season <past season id> --village <id>`
+   (or `run`). Training needs each labelled field's NDVI/radar curve; a record with no imagery is dropped
+   ("insufficient imagery").
+3. **Train:** `python -m cropsakshi_ml train --include-records` (add `--season` to pick seasons). The readiness card
+   shows three tiers: verified only → + records → + farmer confirmations.
+4. **Release is judged on verified fields only.** Cross-validation (grouped by village) predicts every labelled field,
+   but `train.py` grades the release thresholds only on the officer/supervisor-verified ones, and needs ≥ 5 of them per
+   crop. Records-only models stay *experimental* (PROVISIONAL results) however good they look — they could simply
+   have learned the record-keeping's mistakes. `metrics.bySource` shows accuracy per label source;
+   `metrics.release.blockedBecause` says why a model was not released.
+5. **Use:** weekly prediction runs pick the newest released model (§9 table).
+6. **Keep checking:** AEO inspections of doubtful fields + MAO random audits every season. These are the fresh,
+   independent test set.
+7. **Monitor** live accuracy = predictions vs. later inspections (not built yet).
+8. **Retrain at season end** with the new inspections (and that season's records once it has ended); each run is a
+   new versioned model, and a weaker retrain never replaces a released model.
+
 **Plantations later (plan, not built):** the season features separate *plantation vs seasonal crop* well
 (high `ndvi_early`/`ndvi_min`, `greenup_day` 0, small amplitude) but not banana vs mango vs sweet orange. If the trained
 model confuses them it fails the per-crop recall check and stays provisional; then train on one grouped
@@ -315,6 +380,40 @@ service. Nothing schedules it yet; the natural moment is season end, after inspe
 Every ingest/predict/train/pilot run is a row in `processing_job` (`ml/job/start` → `ml/job/finish` with a result
 or error). The web page **Administration → Processing jobs** shows them with the registered model versions. Failed runs
 stay visible; nothing is deleted (append-only), a later run simply supersedes an earlier one.
+
+### 10.1 Starting runs from the web
+
+Day-to-day, nobody needs the command line. **Administration → Processing jobs** has two buttons:
+
+| Button | Permission | Who has it | What it does |
+|---|---|---|---|
+| Run satellite update | `CS_RUN_SATELLITE` | SYS / State Admin, DAO | new optical + radar images for the season → field readings → predictions (+ inspection tasks). For an **ended** season it stops after the readings (training data only). |
+| Train model | `CS_TRAIN_MODEL` | SYS / State Admin | `train` with the ticked label sources (past records, farmer-confirmed) |
+
+```mermaid
+sequenceDiagram
+    participant W as Browser
+    participant B as Backend :9100
+    participant M as ML service :9200
+    W->>B: ml/service/run-season (session token)
+    B->>B: permission + area check, audit ML_RUN_STARTED
+    B->>M: POST /runs/season (X-ML-TOKEN)
+    M-->>B: run id, RUNNING
+    M->>B: works as ml.operator: scenes, features, predictions, processing_job
+    loop every 5 s
+      W->>B: ml/service/run (id)
+      B->>M: GET /runs/{id}
+    end
+    M-->>W: SUCCEEDED / FAILED + summary
+```
+
+- The **token never reaches the browser**: only the backend and the ML service share `CS_ML_SERVICE_TOKEN`.
+- **Where** = the village selected in the app bar, or every village in the officer's area that has mapped fields (max 200).
+- **One job at a time**: a second press while a job runs gets "Another … job is still running".
+- Leaving the page is fine; the job continues and appears in the list (that list is the durable record — the ML
+  service's own progress is in memory and lost if it restarts).
+- If the service is down or the token is missing, the page says so instead of failing silently.
+- The CLI still works and is what a scheduler (cron) would call; the weekly schedule is not built yet.
 
 ## 11. Importing real geography and parcels
 

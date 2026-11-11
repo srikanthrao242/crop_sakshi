@@ -22,6 +22,10 @@ tile layouts), ported to Scala 3 and a single geography-scoped database.
 ```sh
 docker compose -f docker/docker-compose.yml up -d          # PostGIS on 5434
 sbt "CropSakshiService/run"                                 # migrates (+ demo data in DEV) and serves :9100
+# To use "Run satellite update" / "Train model" on Processing jobs, give the backend and the ML service the same token:
+#   ./.env (gitignored): CS_ML_SERVICE_TOKEN=<random>  CS_ML_PASSWORD=<ml.operator password>
+#   set -a; . ./.env; set +a; sbt "CropSakshiService/run"      # backend
+#   scripts/dev-ml-service.sh                                   # ML service on :9200
 cd CropSakshiWeb && yarn && yarn start                      # http://localhost:3100 (proxies /api -> :9100)
 ./scripts/smoke-test.sh                                     # 28 end-to-end API checks (fresh demo DB; set CS_LOG=<backend log> for OTP)
 ```
@@ -41,7 +45,7 @@ cd CropSakshiML && python3 -m venv .venv && .venv/bin/pip install -e '.[dev]' &&
 export CS_ML_PASSWORD=CropSakshi@2026            # ml.operator (CS_SYS_OPERATOR); CS_API_URL defaults to :9100
 .venv/bin/python -m cropsakshi_ml run --season d0000000-0000-4000-8000-000000000010   # ingest + predict, ~2 min
 .venv/bin/python -m cropsakshi_ml train           # refuses until enough field-verified labels exist
-CS_ML_SERVICE_TOKEN=... .venv/bin/python -m cropsakshi_ml serve   # optional HTTP trigger (X-ML-TOKEN)
+CS_ML_SERVICE_TOKEN=... .venv/bin/python -m cropsakshi_ml serve   # HTTP trigger used by the web buttons (X-ML-TOKEN)
 ```
 
 The ML service only talks to the backend API (`ml/*`, `prediction/write`), never the database. Each run is a

@@ -222,6 +222,27 @@ def test_training_reports_grouped_metrics(tmp_path):
     assert classify.decide(model, ph, parcel_id="p", season_id="s", cutoff=END, is_illustrative=False)["cropCode"] == "MAIZE"
 
 
+def test_records_train_but_never_release_a_model_on_their_own():
+    labels, series = _labels_and_series()
+    for lab in labels:
+        lab["source"] = "RECORD"
+    est, meta, metrics = train.train(train.build_training_set(labels, series, {"s": (START, END)}))
+    assert metrics["macroF1"] > 0.8                       # learns fine from records...
+    assert meta.experimental                               # ...but is not released: nothing verified to grade it on
+    assert "officer-verified" in metrics["release"]["blockedBecause"][0]
+    assert metrics["bySource"]["RECORD"]["n"] == len(labels)
+
+
+def test_release_is_graded_on_verified_fields_only():
+    labels, series = _labels_and_series()
+    for i, lab in enumerate(labels):
+        lab["source"] = "FIELD_OFFICER" if i % 3 == 0 else "RECORD"   # 6 of 18 per crop verified
+    _, meta, metrics = train.train(train.build_training_set(labels, series, {"s": (START, END)}))
+    assert metrics["release"]["basis"].startswith(f"{sum(l['source'] == 'FIELD_OFFICER' for l in labels)} ")
+    assert not meta.experimental and metrics["release"]["blockedBecause"] == []
+    assert set(metrics["bySource"]) == {"FIELD_OFFICER", "RECORD"}
+
+
 def _saved(tmp_path, est, meta, metrics, version, experimental, mtime):
     import dataclasses, os
     m = dataclasses.replace(meta, version=version, experimental=experimental)

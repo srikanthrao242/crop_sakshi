@@ -8,7 +8,7 @@ import zio.*
 
 type AppEnv = AppConfig & Db & SessionRepository & PermissionRepository & AuditRepository & ScopeRepository &
   DictionaryRepository & UserRepository & GeographyRepository & ParcelRepository & CropRepository & TaskRepository &
-  DashboardRepository & MlRepository & InsightRepository & FarmerRepository & SeasonRepository
+  DashboardRepository & MlRepository & InsightRepository & FarmerRepository & SeasonRepository & CropRecordRepository & MlServiceRepository
 
 object AppEnv {
   val live: ZLayer[Any, Throwable, AppEnv] = ZLayer.make[AppEnv](
@@ -30,5 +30,7 @@ object AppEnv {
     InsightRepository.live,
     FarmerRepository.live,
     SeasonRepository.live,
+    CropRecordRepository.live,
+    MlServiceRepository.live,
   )
 }

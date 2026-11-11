@@ -61,25 +61,31 @@ final case class FeaturePoint(
   vhMeanDb: Option[BigDecimal],
 )
 
-/** Training labels come only from field evidence (officer / supervisor), optionally farmer-confirmed. Never from predictions. */
-final case class LabelReq(seasonIds: Option[List[UUID]], includeFarmerConfirmed: Option[Boolean])
+/** Training labels come from field evidence (officer / supervisor), optionally past-season department records
+  * (crop_record, source RECORD) and farmer-confirmed crops. Never from predictions. */
+final case class LabelReq(seasonIds: Option[List[UUID]], includeFarmerConfirmed: Option[Boolean], includeRecords: Option[Boolean] = None)
 final case class TrainingLabel(parcelId: UUID, villageId: UUID, seasonId: UUID, cropCode: String, source: String)
 
 /** How close the verified labels are to what `train.py` needs. Counts use the same "latest, most trusted decision per
   * parcel and season" rule as ml/labels. Thresholds mirror CropSakshiML/cropsakshi_ml/train.py - keep them in sync. */
-final case class CropReadiness(cropCode: String, officerVerified: Int, farmerConfirmed: Int, villages: Int, villagesWithFarmer: Int)
+final case class CropReadiness(cropCode: String, officerVerified: Int, fromRecords: Int, farmerConfirmed: Int, villages: Int,
+                               villagesWithRecords: Int, villagesWithFarmer: Int)
 final case class TrainingReadiness(
   minPerCrop: Int,
   minVillages: Int,
   releaseMacroF1: BigDecimal,
   releaseMinRecall: BigDecimal,
   officerVerified: Int,       // fields verified by an AEO or supervisor
+  fromRecords: Int,           // fields labelled only by an imported past-season record (usable with --include-records)
   farmerConfirmed: Int,       // fields only the farmer confirmed (usable with --include-farmer-confirmed)
   villages: Int,
-  villagesWithFarmer: Int,
+  villagesWithRecords: Int,   // officer + records
+  villagesWithFarmer: Int,    // officer + records + farmer
   cropsReady: Int,
+  cropsReadyWithRecords: Int,
   cropsReadyWithFarmer: Int,
   ready: Boolean,
+  readyWithRecords: Boolean,
   readyWithFarmer: Boolean,
   crops: List[CropReadiness],
 )
@@ -110,3 +116,11 @@ final case class JobDto(
   startedAt: Option[Instant],
   finishedAt: Option[Instant],
 )
+
+/** Starting ML work from the web: the backend forwards to the geo/ML service (CropSakshiML `serve`). */
+final case class MlServiceStatus(configured: Boolean, reachable: Boolean, busy: Boolean, message: String)
+final case class SeasonRunReq(seasonId: UUID, villageIds: Option[List[UUID]], reprocess: Option[Boolean], predict: Option[Boolean])
+final case class TrainRunReq(seasonIds: Option[List[UUID]], includeRecords: Option[Boolean], includeFarmerConfirmed: Option[Boolean])
+/** In-memory progress of one run in the ML service (lost if it restarts; the durable record is processing_job). */
+final case class MlRun(id: String, kind: String, state: String, startedAt: Option[String], finishedAt: Option[String],
+                       error: Option[String], result: Option[Json])

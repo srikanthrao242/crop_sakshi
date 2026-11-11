@@ -157,39 +157,62 @@ final case class MlRepositoryImpl(db: Db, scope: ScopeRepository, audit: AuditRe
 
   override def labels(session: CSSession, req: LabelReq): Task[List[TrainingLabel]] =
     scope.villageIds(session).flatMap { villages =>
-      val seasons = req.seasonIds.fold("TRUE")(ids => s"cv.season_id = ANY(${uuidArray(ids)})")
+      val seasons = req.seasonIds.fold("TRUE")(ids => s"ev.season_id = ANY(${uuidArray(ids)})")
       val sources = if (req.includeFarmerConfirmed.getOrElse(false)) "('SUPERVISOR','FIELD_OFFICER','FARMER')" else "('SUPERVISOR','FIELD_OFFICER')"
-      // Latest decision per parcel/season, preferring supervisor > officer > farmer; farmer evidence only when CONFIRMED.
+      // Past-season records: one main crop per field, and only when it covers >= 75% of the recorded area (else mixed).
+      val records =
+        if (!req.includeRecords.getOrElse(false)) ""
+        else s"""UNION ALL
+                 SELECT parcel_id, season_id, crop, 'RECORD', created_at, 2 FROM (
+                   SELECT r.parcel_id, r.season_id, c.code AS crop, r.created_at, r.sown_area_ha,
+                          row_number() OVER (PARTITION BY r.parcel_id, r.season_id ORDER BY r.sown_area_ha DESC NULLS LAST, c.code) AS rn,
+                          count(*) OVER w AS n, count(r.sown_area_ha) OVER w AS n_area, sum(r.sown_area_ha) OVER w AS total
+                   FROM crop_record r JOIN dict_crop c ON c.id = r.dict_crop_id
+                   WINDOW w AS (PARTITION BY r.parcel_id, r.season_id)
+                 ) x WHERE rn = 1 AND (n = 1 OR (n_area = n AND sown_area_ha >= ${CropRecordRepository.MixedShare} * total))"""
+      // Latest decision per parcel/season, preferring supervisor > officer > record > farmer; farmer evidence only when CONFIRMED.
       db.run(
-        sql"""SELECT DISTINCT ON (cv.parcel_id, cv.season_id) cv.parcel_id, p.village_id, cv.season_id, c.code, es.code
-              FROM crop_verification cv
-              JOIN dict_evidence_source es ON es.id = cv.dict_evidence_source_id
-              JOIN dict_verification_decision dd ON dd.id = cv.dict_verification_decision_id
-              JOIN dict_crop c ON c.id = cv.dict_crop_id
-              JOIN land_parcel p ON p.id = cv.parcel_id AND p.active
+        sql"""WITH ev AS (
+                SELECT cv.parcel_id, cv.season_id, c.code AS crop, es.code AS src, cv.created_at,
+                       CASE es.code WHEN 'SUPERVISOR' THEN 0 WHEN 'FIELD_OFFICER' THEN 1 ELSE 3 END AS rank
+                FROM crop_verification cv
+                JOIN dict_evidence_source es ON es.id = cv.dict_evidence_source_id
+                JOIN dict_verification_decision dd ON dd.id = cv.dict_verification_decision_id
+                JOIN dict_crop c ON c.id = cv.dict_crop_id
+                WHERE es.code IN #$sources AND (es.code <> 'FARMER' OR dd.code = 'CONFIRMED')
+                #$records
+              )
+              SELECT DISTINCT ON (ev.parcel_id, ev.season_id) ev.parcel_id, p.village_id, ev.season_id, ev.crop, ev.src
+              FROM ev JOIN land_parcel p ON p.id = ev.parcel_id AND p.active
               WHERE p.village_id = ANY(#${uuidArray(villages)}) AND #$seasons
-                AND es.code IN #$sources AND (es.code <> 'FARMER' OR dd.code = 'CONFIRMED')
-              ORDER BY cv.parcel_id, cv.season_id,
-                       CASE es.code WHEN 'SUPERVISOR' THEN 0 WHEN 'FIELD_OFFICER' THEN 1 ELSE 2 END, cv.created_at DESC"""
+              ORDER BY ev.parcel_id, ev.season_id, ev.rank, ev.created_at DESC"""
           .as[(UUID, UUID, UUID, String, String)],
       ).map(_.toList.map(TrainingLabel.apply))
     }
 
   override def readiness(session: CSSession, req: LabelReq): Task[TrainingReadiness] =
-    labels(session, req.copy(includeFarmerConfirmed = Some(true))).map { all =>
+    labels(session, req.copy(includeFarmerConfirmed = Some(true), includeRecords = Some(true))).map { all =>
       import MlRepository.*
-      val officer = all.filter(_.source != "FARMER")
+      // Three tiers, each including the one before: officer/supervisor -> + past records -> + farmer-confirmed.
+      def isOfficer(l: TrainingLabel) = l.source == "SUPERVISOR" || l.source == "FIELD_OFFICER"
+      val officer     = all.filter(isOfficer)
+      val withRecords = all.filter(l => isOfficer(l) || l.source == "RECORD")
       val crops = all.groupBy(_.cropCode).toList.map { case (crop, ls) =>
-        val off = ls.filter(_.source != "FARMER")
-        CropReadiness(crop, off.size, ls.size - off.size, off.map(_.villageId).distinct.size, ls.map(_.villageId).distinct.size)
-      }.sortBy(c => (-c.officerVerified, -c.farmerConfirmed, c.cropCode))
-      val ready      = crops.count(_.officerVerified >= MinPerCrop)
-      val readyFarm  = crops.count(c => c.officerVerified + c.farmerConfirmed >= MinPerCrop)
-      val villages   = officer.map(_.villageId).distinct.size
-      val villagesF  = all.map(_.villageId).distinct.size
+        val off = ls.filter(isOfficer)
+        val rec = ls.filter(l => isOfficer(l) || l.source == "RECORD")
+        CropReadiness(crop, off.size, rec.size - off.size, ls.size - rec.size, off.map(_.villageId).distinct.size,
+          rec.map(_.villageId).distinct.size, ls.map(_.villageId).distinct.size)
+      }.sortBy(c => (-c.officerVerified, -c.fromRecords, -c.farmerConfirmed, c.cropCode))
+      val ready     = crops.count(_.officerVerified >= MinPerCrop)
+      val readyRec  = crops.count(c => c.officerVerified + c.fromRecords >= MinPerCrop)
+      val readyFarm = crops.count(c => c.officerVerified + c.fromRecords + c.farmerConfirmed >= MinPerCrop)
+      val villages  = officer.map(_.villageId).distinct.size
+      val villagesR = withRecords.map(_.villageId).distinct.size
+      val villagesF = all.map(_.villageId).distinct.size
       TrainingReadiness(
-        MinPerCrop, MinVillages, ReleaseMacroF1, ReleaseMinRecall, officer.size, all.size - officer.size, villages, villagesF,
-        ready, readyFarm, ready >= 2 && villages >= MinVillages, readyFarm >= 2 && villagesF >= MinVillages, crops,
+        MinPerCrop, MinVillages, ReleaseMacroF1, ReleaseMinRecall, officer.size, withRecords.size - officer.size,
+        all.size - withRecords.size, villages, villagesR, villagesF, ready, readyRec, readyFarm,
+        ready >= 2 && villages >= MinVillages, readyRec >= 2 && villagesR >= MinVillages, readyFarm >= 2 && villagesF >= MinVillages, crops,
       )
     }
 

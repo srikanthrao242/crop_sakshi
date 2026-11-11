@@ -30,6 +30,7 @@ def main(argv: list[str] | None = None) -> int:
     t = sub.add_parser("train")
     t.add_argument("--season", action="append")
     t.add_argument("--include-farmer-confirmed", action="store_true")
+    t.add_argument("--include-records", action="store_true", help="also learn from imported past-season crop records")
     s = sub.add_parser("serve")
     s.add_argument("--host", default="127.0.0.1")
     s.add_argument("--port", type=int, default=9200)
@@ -48,7 +49,8 @@ def main(argv: list[str] | None = None) -> int:
     client = CropSakshiClient(settings.api_url, settings.username, settings.require_password())
     try:
         if args.cmd == "train":
-            out = pipeline.train_model(settings, client, args.season, args.include_farmer_confirmed)
+            out = pipeline.train_model(settings, client, args.season, args.include_farmer_confirmed,
+                                       args.include_records)
         else:
             out = {}
             if args.cmd in ("ingest", "run"):

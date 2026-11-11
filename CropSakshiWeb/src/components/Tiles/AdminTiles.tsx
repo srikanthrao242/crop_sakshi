@@ -1,6 +1,6 @@
 import { Box, Button, Checkbox, Divider, LinearProgress, Dialog, DialogActions, DialogContent, DialogTitle, FormControlLabel, List, ListItemButton, ListItemText, MenuItem, Stack, Switch, TextField, Typography } from "@mui/material";
 import { DataGrid, GridColDef, GridPaginationModel } from "@mui/x-data-grid";
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { DictionaryActions, PermissionActions, PredictionActions, SatelliteActions } from "../../api/actions/Actions";
 import { AuditEntry, DictionaryEntry, JobDto, TrainingReadiness } from "../../api/Types";
 import { Chip } from "@mui/material";
@@ -9,6 +9,7 @@ import { useApp } from "../../context/AppContext";
 import { useAuth } from "../../context/AuthContext";
 import { useNotify } from "../../context/NotifyContext";
 import { useLoad } from "../Common/useLoad";
+import { MlRunPanel } from "./MlRunPanel";
 
 export function RolesTile() {
     const { lang } = useApp();
@@ -123,8 +124,9 @@ const summarise = (j: JobDto) => {
 };
 
 /** Geo/ML processing runs recorded by CropSakshiML (processing_job) and the registered model versions. */
-/** Training readiness: are there enough field-verified crops to train a model? Labels only grow through fieldwork
- *  (AEO inspections, MAO resolutions, optionally farmer confirmations) - satellite runs never add any. */
+/** Training readiness: are there enough labelled crops to train a model? Labels grow through fieldwork (AEO inspections,
+ *  MAO resolutions), imported past-season records and farmer confirmations - satellite runs never add any.
+ *  Three tiers, each including the one before; release is always graded on the officer-verified fields only. */
 function TrainingReadinessCard({ r }: { r: TrainingReadiness }) {
     const { label } = useApp();
     const line = (text: string, ok: boolean) => (
@@ -133,35 +135,37 @@ function TrainingReadinessCard({ r }: { r: TrainingReadiness }) {
             <Typography variant="caption">{text}</Typography>
         </Stack>
     );
+    const headline = r.ready ? "Ready to train on verified fields"
+        : r.readyWithRecords ? "Ready if past crop records are included (--include-records)"
+        : r.readyWithFarmer ? "Ready only if records and farmer confirmations are included"
+        : "Not enough labelled fields yet";
     return (
         <Box sx={{ pb: 1.5 }}>
             <Typography variant="overline" sx={{ color: INK.secondary }}>Training readiness</Typography>
-            <Typography variant="body2" sx={{ fontWeight: 600 }}>
-                {r.ready ? "Ready to train" : r.readyWithFarmer ? "Ready only if farmer confirmations are included" : "Not enough verified fields yet"}
-            </Typography>
+            <Typography variant="body2" sx={{ fontWeight: 600 }}>{headline}</Typography>
             <Typography variant="caption" component="div" sx={{ color: INK.secondary, mb: 1 }}>
-                {r.officerVerified} field(s) verified by AEO/MAO in {r.villages} village(s) · {r.farmerConfirmed} more confirmed only by the farmer
+                {r.officerVerified} field(s) verified by AEO/MAO in {r.villages} village(s) · {r.fromRecords} more from past records · {r.farmerConfirmed} confirmed only by the farmer
             </Typography>
             <Stack spacing={0.25} sx={{ mb: 1 }}>
-                {line(`${r.cropsReady} of 2 crops with ≥ ${r.minPerCrop} verified fields`, r.cropsReady >= 2)}
-                {line(`${r.villages} of ${r.minVillages} villages (the model is tested on villages it hasn't seen)`, r.villages >= r.minVillages)}
+                {line(`${r.cropsReady} of 2 crops with ≥ ${r.minPerCrop} verified fields (${r.cropsReadyWithRecords} with records)`, r.cropsReady >= 2)}
+                {line(`${r.villages} of ${r.minVillages} villages verified (${r.villagesWithRecords} with records); the model is tested on villages it hasn't seen`, r.villages >= r.minVillages)}
             </Stack>
             {r.crops.length === 0
-                ? <Typography variant="caption" component="div" sx={{ color: INK.muted }}>No verified crops yet. Labels come from AEO inspections, MAO resolutions and farmer confirmations, never from satellite runs.</Typography>
+                ? <Typography variant="caption" component="div" sx={{ color: INK.muted }}>No labelled crops yet. Labels come from AEO inspections, MAO resolutions, past crop records and farmer confirmations, never from satellite runs.</Typography>
                 : r.crops.map(c => (
                     <Box key={c.cropCode} sx={{ mb: 0.75 }}>
                         <Stack direction="row" justifyContent="space-between">
                             <Typography variant="caption" sx={{ fontWeight: 600 }}>{label("CS_CROP", c.cropCode)}</Typography>
                             <Typography variant="caption" sx={{ fontVariantNumeric: "tabular-nums" }}>
-                                {c.officerVerified}/{r.minPerCrop}{c.farmerConfirmed ? ` (+${c.farmerConfirmed} farmer)` : ""} · {c.villages} vill.
+                                {c.officerVerified}/{r.minPerCrop}{c.fromRecords ? ` (+${c.fromRecords} records)` : ""}{c.farmerConfirmed ? ` (+${c.farmerConfirmed} farmer)` : ""} · {c.villagesWithFarmer} vill.
                             </Typography>
                         </Stack>
                         <LinearProgress variant="determinate" value={Math.min(100, (100 * c.officerVerified) / r.minPerCrop)} sx={{ height: 5, borderRadius: 3 }} />
                     </Box>
                 ))}
             <Typography variant="caption" component="div" sx={{ color: INK.muted, mt: 1 }}>
-                Minimum to run training. A realistic first model needs 200–300 verified fields across 5+ villages, and is released only if
-                macro-F1 ≥ {r.releaseMacroF1} and every crop's recall ≥ {r.releaseMinRecall} on unseen villages.
+                Minimum to run training. Records and farmer reports help the model learn, but it is released only if, on officer-verified fields in
+                villages it hasn't seen, macro-F1 ≥ {r.releaseMacroF1} and every crop's recall ≥ {r.releaseMinRecall} (with ≥ 5 verified fields per crop).
             </Typography>
             <Divider sx={{ mt: 1.5 }} />
         </Box>
@@ -170,9 +174,12 @@ function TrainingReadinessCard({ r }: { r: TrainingReadiness }) {
 
 export function JobsTile() {
     const { t, label, refreshKey } = useApp();
-    const jobs = useLoad(() => SatelliteActions.jobs(undefined, 100).then(r => r.payload), [refreshKey]);
-    const models = useLoad(() => PredictionActions.models().then(r => r.payload), [refreshKey]);
-    const readiness = useLoad(() => SatelliteActions.readiness().then(r => r.payload), [refreshKey]);
+    const { has } = useAuth();
+    const [ran, setRan] = useState(0);
+    const reload = useCallback(() => setRan(x => x + 1), []);
+    const jobs = useLoad(() => SatelliteActions.jobs(undefined, 100).then(r => r.payload), [refreshKey, ran]);
+    const models = useLoad(() => (has("CS_VIEW_PREDICTION") ? PredictionActions.models().then(r => r.payload) : Promise.resolve([])), [refreshKey, ran]);
+    const readiness = useLoad(() => (has("CS_MANAGE_JOBS", "CS_TRAIN_MODEL") ? SatelliteActions.readiness().then(r => r.payload) : Promise.resolve(null)), [refreshKey, ran]);
     const cols: GridColDef<JobDto>[] = [
         { field: "createdAt", headerName: t("started"), width: 170, valueFormatter: p => fmt(p.value as string) },
         { field: "typeCode", headerName: t("type"), width: 190, valueGetter: p => label("CS_JOB_TYPE", p.value) },
@@ -185,8 +192,9 @@ export function JobsTile() {
     ];
     return (
         <Box sx={{ width: "100%", display: "flex", flexDirection: { xs: "column", md: "row" } }}>
-            <Box sx={{ flex: 1, minWidth: 0, minHeight: 300 }}>
-                <DataGrid sx={{ border: 0 }} rows={jobs.data ?? []} columns={cols} loading={jobs.loading} density="compact" pageSizeOptions={[25, 50, 100]}
+            <Box sx={{ flex: 1, minWidth: 0, minHeight: 300, display: "flex", flexDirection: "column" }}>
+                {has("CS_RUN_SATELLITE", "CS_TRAIN_MODEL") && <MlRunPanel onFinished={reload} />}
+                <DataGrid sx={{ border: 0, flex: 1, minHeight: 300 }} rows={jobs.data ?? []} columns={cols} loading={jobs.loading} density="compact" pageSizeOptions={[25, 50, 100]}
                     initialState={{ pagination: { paginationModel: { pageSize: 25 } } }} />
             </Box>
             <Box sx={{ width: { md: 320 }, borderLeft: { md: `1px solid ${INK.grid}` }, p: 1.5, overflow: "auto" }}>

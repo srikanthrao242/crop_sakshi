@@ -195,7 +195,7 @@ object MlRoutes {
     Secure.post[SimpleRequest[LabelReq], SimpleResponse[List[TrainingLabel]]]("ml/labels", Tag, CS_MANAGE_JOBS)((s, r) =>
       repo.flatMap(_.labels(s, r.payload)).map(SimpleResponse(_)),
     ),
-    Secure.post[SimpleRequest[LabelReq], SimpleResponse[TrainingReadiness]]("ml/training/readiness", Tag, CS_MANAGE_JOBS)((s, r) =>
+    Secure.post[SimpleRequest[LabelReq], SimpleResponse[TrainingReadiness]]("ml/training/readiness", Tag, CS_MANAGE_JOBS, CS_TRAIN_MODEL)((s, r) =>
       repo.flatMap(_.readiness(s, r.payload)).map(SimpleResponse(_)),
     ),
     Secure.post[SimpleRequest[ModelRegister], SimpleResponse[ModelVersionDto]]("ml/model/register", Tag, CS_MANAGE_JOBS)((s, r) =>
@@ -207,7 +207,7 @@ object MlRoutes {
     Secure.post[SimpleRequest[JobFinish], SimpleResponse[JobDto]]("ml/job/finish", Tag, CS_MANAGE_JOBS)((s, r) =>
       repo.flatMap(_.finishJob(s, r.payload)).map(SimpleResponse(_)),
     ),
-    Secure.post[SimpleRequest[JobListReq], SimpleResponse[List[JobDto]]]("ml/job/list", Tag, CS_MANAGE_JOBS, CS_VIEW_SATELLITE)((_, r) =>
+    Secure.post[SimpleRequest[JobListReq], SimpleResponse[List[JobDto]]]("ml/job/list", Tag, CS_MANAGE_JOBS, CS_VIEW_SATELLITE, CS_RUN_SATELLITE)((_, r) =>
       repo.flatMap(_.jobs(r.payload)).map(SimpleResponse(_)),
     ),
   )
@@ -293,6 +293,45 @@ object FarmerRoutes {
     ),
     Secure.post[SimpleRequest[Empty], SimpleResponse[List[GeoFileImport]]]("farmer/import/history", Tag, CS_EDIT_FARMER)((s, _) =>
       repo.flatMap(_.importHistory(s)).map(SimpleResponse(_)),
+    ),
+  )
+}
+
+/** Start satellite updates / training from the web (forwarded to the geo/ML service; see MlServiceRepository). */
+object MlServiceRoutes {
+  private val Tag  = "ML service"
+  private def repo = ZIO.service[MlServiceRepository]
+
+  val routes = List(
+    Secure.post[SimpleRequest[Empty], SimpleResponse[MlServiceStatus]]("ml/service/status", Tag, CS_MANAGE_JOBS, CS_RUN_SATELLITE, CS_TRAIN_MODEL)((_, _) =>
+      repo.flatMap(_.status).map(SimpleResponse(_)),
+    ),
+    Secure.post[SimpleRequest[SeasonRunReq], SimpleResponse[MlRun]]("ml/service/run-season", Tag, CS_RUN_SATELLITE)((s, r) =>
+      repo.flatMap(_.runSeason(s, r.payload)).map(SimpleResponse(_, "Satellite update started")),
+    ),
+    Secure.post[SimpleRequest[TrainRunReq], SimpleResponse[MlRun]]("ml/service/train", Tag, CS_TRAIN_MODEL)((s, r) =>
+      repo.flatMap(_.train(s, r.payload)).map(SimpleResponse(_, "Training started")),
+    ),
+    Secure.post[SimpleRequest[String], SimpleResponse[MlRun]]("ml/service/run", Tag, CS_MANAGE_JOBS, CS_RUN_SATELLITE, CS_TRAIN_MODEL)((_, r) =>
+      repo.flatMap(_.run(r.payload)).map(SimpleResponse(_)),
+    ),
+  )
+}
+
+/** Past-season crop records imported as extra training labels (not verifications; see CropRecordRepository). */
+object CropRecordRoutes {
+  private val Tag  = "ML service"
+  private def repo = ZIO.service[CropRecordRepository]
+
+  val routes = List(
+    Secure.post[SimpleRequest[CropRecordImportReq], SimpleResponse[CropRecordImportResult]]("ml/records/import", Tag, CS_IMPORT_CROP_RECORD)((s, r) =>
+      repo.flatMap(_.importRows(s, r.payload)).map(SimpleResponse(_, "Crop records imported")),
+    ),
+    Secure.post[SimpleRequest[Empty], SimpleResponse[List[CropRecordBatch]]]("ml/records/batches", Tag, CS_IMPORT_CROP_RECORD, CS_MANAGE_JOBS)((s, _) =>
+      repo.flatMap(_.batches(s)).map(SimpleResponse(_)),
+    ),
+    Secure.post[SimpleRequest[UUID], SimpleResponse[Int]]("ml/records/withdraw", Tag, CS_IMPORT_CROP_RECORD)((s, r) =>
+      repo.flatMap(_.deleteBatch(s, r.payload)).map(n => SimpleResponse(n, s"$n crop record(s) withdrawn")),
     ),
   )
 }
