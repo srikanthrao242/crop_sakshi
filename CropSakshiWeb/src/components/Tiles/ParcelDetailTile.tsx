@@ -62,7 +62,7 @@ function SatelliteEvidence({ parcelId, prediction }: { parcelId: string; predict
 }
 
 export default function ParcelDetailTile() {
-    const { t, season, selectedParcelId, refreshKey, refresh, label } = useApp();
+    const { t, tx, season, selectedParcelId, refreshKey, refresh, label } = useApp();
     const { has } = useAuth();
     const { data, loading } = useLoad<ParcelDetail>(
         () => ParcelActions.detail(selectedParcelId!, season!.id).then(r => r.payload),
@@ -83,40 +83,40 @@ export default function ParcelDetailTile() {
     const booking = data.bookings.find(b => !b.superseded);
 
     const history = [
-        ...data.bookings.map(b => ({ at: b.createdAt, icon: <AgricultureIcon />, text: `Crop reported by ${b.reportedByName ?? "farmer"}${b.farmerName && b.farmerName !== b.reportedByName ? ` for ${b.farmerName}` : ""}: ${b.items.map(i => `${label("CS_CROP", i.cropCode)} ${i.areaHa} ha`).join(", ")}${b.superseded ? " (superseded)" : ""}` })),
-        ...data.predictions.map(p => ({ at: p.createdAt, icon: <SatelliteAltIcon />, text: `${p.modelName} ${p.modelVersion}: ${p.cropCode ? label("CS_CROP", p.cropCode) : "no crop"} · ${label("CS_PREDICTION_STATUS", p.statusCode)}${p.confidence != null ? ` · ${pct(p.confidence)}` : ""}${p.isIllustrative ? " · illustrative" : ""}` })),
+        ...data.bookings.map(b => ({ at: b.createdAt, icon: <AgricultureIcon />, text: `${tx("Crop reported by", "పంట నమోదు చేసినవారు")} ${b.reportedByName ?? tx("farmer", "రైతు")}${b.farmerName && b.farmerName !== b.reportedByName ? ` ${tx("for", "తరఫున")} ${b.farmerName}` : ""}: ${b.items.map(i => `${label("CS_CROP", i.cropCode)} ${i.areaHa} ha`).join(", ")}${b.superseded ? tx(" (superseded)", " (మార్చబడింది)") : ""}` })),
+        ...data.predictions.map(p => ({ at: p.createdAt, icon: <SatelliteAltIcon />, text: `${p.modelName} ${p.modelVersion}: ${p.cropCode ? label("CS_CROP", p.cropCode) : tx("no crop", "పంట లేదు")} · ${label("CS_PREDICTION_STATUS", p.statusCode)}${p.confidence != null ? ` · ${pct(p.confidence)}` : ""}${p.isIllustrative ? ` · ${t("illustrative")}` : ""}` })),
         ...data.verifications.map(v => ({ at: v.uploadedAt, icon: v.sourceCode === "SUPERVISOR" ? <GavelIcon /> : <BadgeIcon />, text: `${label("CS_EVIDENCE_SOURCE", v.sourceCode)} (${v.verifiedByName ?? ""}): ${label("CS_VERIFICATION_DECISION", v.decisionCode)} ${label("CS_CROP", v.cropCode)}${v.notes ? ` — “${v.notes}”` : ""}${v.gpsAccuracyM != null ? ` · GPS ±${v.gpsAccuracyM} m` : ""}` })),
     ].sort((a, b) => b.at.localeCompare(a.at));
 
     return (
         <Box sx={{ width: "100%", p: 1.5 }}>
             <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap" useFlexGap>
-                <Typography variant="h6">Sy. {s.surveyNumber}{s.subdivision && `/${s.subdivision}`}</Typography>
+                <Typography variant="h6">{tx("Sy.", "సర్వే")} {s.surveyNumber}{s.subdivision && `/${s.subdivision}`}</Typography>
                 <Typography variant="body2" sx={{ color: INK.secondary }}>{s.villageName} · {ha(s.areaHa)}</Typography>
                 <RegisterStatusChip status={s.registerStatus} />
                 {s.isDemo && <Chip size="small" color="warning" variant="outlined" label={label("CS_PARCEL_SOURCE", data.sourceCode)} />}
                 <Box sx={{ flex: 1 }} />
-                {has("CS_CREATE_BOOKING") && season?.bookingOpen && <Button size="small" variant="contained" onClick={() => setDialog({ kind: "book" })}>Book crop</Button>}
+                {has("CS_CREATE_BOOKING") && season?.bookingOpen && <Button size="small" variant="contained" startIcon={<AgricultureIcon />} onClick={() => setDialog({ kind: "book" })}>{tx("Book crop", "పంట నమోదు")}</Button>}
                 {has("CS_ASSIGN_TASK") && <Button size="small" variant="outlined" onClick={() => setDialog({ kind: "request" })}>{t("createTask")}</Button>}
             </Stack>
 
             {/* Who holds this survey number (Revenue record / officer link). Not the same as who reported the crop. */}
             <Stack direction="row" spacing={0.75} sx={{ mt: 0.75 }} flexWrap="wrap" useFlexGap alignItems="center">
-                <Typography variant="body2" sx={{ color: INK.secondary }}>Held by:</Typography>
+                <Typography variant="body2" sx={{ color: INK.secondary }}>{tx("Held by:", "భూమి కలిగినవారు:")}</Typography>
                 {data.farmers.length === 0
-                    ? <Typography variant="body2" sx={{ color: INK.muted }}>no farmer linked{has("CS_EDIT_FARMER_LINK", "CS_EDIT_FARMER") ? " (link the holder under Administration → Farmers)" : ""}</Typography>
+                    ? <Typography variant="body2" sx={{ color: INK.muted }}>{tx("no farmer linked", "రైతు అనుసంధానం లేదు")}{has("CS_EDIT_FARMER_LINK", "CS_EDIT_FARMER") ? tx(" (link the holder under Administration → Farmers)", " (నిర్వహణ → రైతులు లో అనుసంధానించండి)") : ""}</Typography>
                     : data.farmers.map(f => (
                         <Chip key={f.farmerId} size="small" variant="outlined"
-                            label={`${f.name} · ${label("CS_TENURE", f.tenureCode ?? "") || "holder"}${f.shareFraction != null && f.shareFraction < 1 ? ` ${Math.round(f.shareFraction * 100)}%` : ""}${f.phoneMasked ? ` · ${f.phoneMasked}` : ""}`} />
+                            label={`${f.name} · ${label("CS_TENURE", f.tenureCode ?? "") || tx("holder", "కలిగినవారు")}${f.shareFraction != null && f.shareFraction < 1 ? ` ${Math.round(f.shareFraction * 100)}%` : ""}${f.phoneMasked ? ` · ${f.phoneMasked}` : ""}`} />
                     ))}
             </Stack>
 
             <Stack direction="row" spacing={1} sx={{ mt: 1.5 }} flexWrap="wrap" useFlexGap>
                 <EvidenceColumn title={t("farmer")} color={SERIES.farmer} icon={<AgricultureIcon fontSize="small" />}>
-                    {booking ? booking.items.map(i => <div key={i.cropCode}><CropChip code={i.cropCode} /> <Typography variant="caption">{i.areaHa} ha{i.isIntercrop && " (intercrop)"}</Typography></div>)
+                    {booking ? booking.items.map(i => <div key={i.cropCode}><CropChip code={i.cropCode} /> <Typography variant="caption">{i.areaHa} ha{i.isIntercrop && tx(" (intercrop)", " (అంతర పంట)")}</Typography></div>)
                         : <Typography variant="body2" sx={{ color: INK.muted }}>{t("noData")}</Typography>}
-                    {booking?.farmerName && <Typography variant="caption" component="div" sx={{ color: INK.secondary }}>For {booking.farmerName}</Typography>}
-                    {booking?.sowingDate && <Typography variant="caption" component="div" sx={{ color: INK.secondary }}>Sown {dt(booking.sowingDate)}</Typography>}
+                    {booking?.farmerName && <Typography variant="caption" component="div" sx={{ color: INK.secondary }}>{tx("For", "తరఫున")} {booking.farmerName}</Typography>}
+                    {booking?.sowingDate && <Typography variant="caption" component="div" sx={{ color: INK.secondary }}>{tx("Sown", "విత్తిన తేదీ")} {dt(booking.sowingDate)}</Typography>}
                     {farmerV && <Typography variant="caption" component="div" sx={{ color: INK.secondary }}>{label("CS_VERIFICATION_DECISION", farmerV.decisionCode)}: {label("CS_CROP", farmerV.cropCode)}</Typography>}
                 </EvidenceColumn>
                 <EvidenceColumn title={t("model")} color={SERIES.model} icon={<SatelliteAltIcon fontSize="small" />}>

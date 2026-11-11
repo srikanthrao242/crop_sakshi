@@ -8,6 +8,7 @@ import { useAuth } from "../../context/AuthContext";
 import { useNotify } from "../../context/NotifyContext";
 import { useLoad } from "../Common/useLoad";
 import { INK } from "../Common/viz";
+import { tr } from "../../i18n/tr";
 
 /*
  * Step 3 of a deployment: the State Admin creates the officers and gives each an area.
@@ -56,18 +57,18 @@ export function AreaPicker({ groupCode, value, onChange }: { groupCode: string; 
 
     return (
         <Stack spacing={2}>
-            <TextField select label="Works at" value={levels.includes(value.level) ? value.level : ""} disabled={levels.length < 2}
+            <TextField select label={tr("Works at")} value={levels.includes(value.level) ? value.level : ""} disabled={levels.length < 2}
                 helperText={levels.length < 2 ? "Set by the role" : undefined}
                 onChange={e => onChange({ level: e.target.value as Level, villageIds: [] })}>
                 {levels.map(l => <MenuItem key={l} value={l}>{label("CS_GEO_LEVEL", l)}</MenuItem>)}
             </TextField>
             {value.level !== "STATE" && (
-                <TextField select label="District" value={value.districtId ?? ""} onChange={e => onChange({ ...value, districtId: e.target.value, mandalId: undefined, villageIds: [] })}>
+                <TextField select label={tr("District")} value={value.districtId ?? ""} onChange={e => onChange({ ...value, districtId: e.target.value, mandalId: undefined, villageIds: [] })}>
                     {(districts.data ?? []).map(d => <MenuItem key={d.id} value={d.id}>{withCount(d)}</MenuItem>)}
                 </TextField>
             )}
             {(value.level === "MANDAL" || value.level === "VILLAGE") && (
-                <TextField select label="Mandal" value={value.mandalId ?? ""} disabled={!value.districtId}
+                <TextField select label={tr("Mandal")} value={value.mandalId ?? ""} disabled={!value.districtId}
                     onChange={e => onChange({ ...value, mandalId: e.target.value, villageIds: [] })}>
                     {(mandals.data ?? []).map(m => <MenuItem key={m.id} value={m.id}>{withCount(m)}</MenuItem>)}
                 </TextField>
@@ -112,7 +113,7 @@ export function UsersTile() {
         { field: "groupCode", headerName: t("role"), width: 190, valueGetter: p => label("CS_PERMISSION_GROUP", p.value) },
         { field: "scopes", headerName: t("scope"), flex: 1.4, minWidth: 220, valueGetter: p => areaText(p.row) },
         { field: "phone", headerName: t("phone"), width: 140 },
-        { field: "lastLoginAt", headerName: "Last sign-in", width: 150, valueGetter: p => (p.value ? new Date(p.value).toLocaleString("en-IN", { dateStyle: "medium", timeStyle: "short" }) : "Never") },
+        { field: "lastLoginAt", headerName: tr("Last sign-in"), width: 150, valueGetter: p => (p.value ? new Date(p.value).toLocaleString("en-IN", { dateStyle: "medium", timeStyle: "short" }) : "Never") },
         { field: "active", headerName: t("active"), width: 80, type: "boolean" },
     ];
     return (
@@ -156,10 +157,10 @@ function CreateUserDialog({ onClose }: { onClose: (changed: boolean) => void }) 
                     <TextField label={`${t("fullName")} (తెలుగు)`} value={form.fullNameTe ?? ""} onChange={set("fullNameTe")} />
                     <TextField label={t("phone")} value={form.phone ?? ""} onChange={set("phone")} required={isFarmer} placeholder="+919876543210" />
                     {!isFarmer && <>
-                        <TextField label={t("username")} value={form.username ?? ""} onChange={set("username")} required helperText="For example aeo.kokkirala (letters, digits, . _ -)" />
-                        <TextField label={t("password")} type="password" value={form.password ?? ""} onChange={set("password")} required helperText="10+ characters with a letter and a digit" />
+                        <TextField label={t("username")} value={form.username ?? ""} onChange={set("username")} required helperText={tr("For example aeo.kokkirala (letters, digits, . _ -)")} />
+                        <TextField label={t("password")} type="password" value={form.password ?? ""} onChange={set("password")} required helperText={tr("10+ characters with a letter and a digit")} />
                     </>}
-                    <Divider textAlign="left"><Typography variant="caption" sx={{ color: INK.secondary }}>Area</Typography></Divider>
+                    <Divider textAlign="left"><Typography variant="caption" sx={{ color: INK.secondary }}>{tr("Area")}</Typography></Divider>
                     <AreaPicker groupCode={form.groupCode} value={area} onChange={setArea} />
                 </Stack>
             </DialogContent>
@@ -195,9 +196,9 @@ function EditUserDialog({ user: u, onClose }: { user: UserSummary; onClose: (cha
                 <Typography variant="body2" sx={{ color: INK.secondary }}>{u.username} · {label("CS_PERMISSION_GROUP", u.groupCode)}</Typography>
             </DialogTitle>
             <DialogContent>
-                {locked && <Alert severity="info" sx={{ mb: 2 }}>Only a system administrator can change this account.</Alert>}
+                {locked && <Alert severity="info" sx={{ mb: 2 }}>{tr("Only a system administrator can change this account.")}</Alert>}
                 <Stack spacing={2} sx={{ mt: 1 }}>
-                    <Typography variant="subtitle2">Details</Typography>
+                    <Typography variant="subtitle2">{tr("Details")}</Typography>
                     <TextField label={t("fullName")} value={details.fullName} disabled={locked} onChange={e => setDetails({ ...details, fullName: e.target.value })} />
                     <TextField label={`${t("fullName")} (తెలుగు)`} value={details.fullNameTe} disabled={locked} onChange={e => setDetails({ ...details, fullNameTe: e.target.value })} />
                     <TextField label={t("phone")} value={details.phone} disabled={locked} onChange={e => setDetails({ ...details, phone: e.target.value })} />
@@ -205,33 +206,33 @@ function EditUserDialog({ user: u, onClose }: { user: UserSummary; onClose: (cha
                         <Typography variant="body2">{t("active")}</Typography>
                         <Switch checked={details.active} disabled={locked} onChange={e => setDetails({ ...details, active: e.target.checked })} />
                         <Box sx={{ flex: 1 }} />
-                        <Button variant="outlined" disabled={locked} onClick={saveDetails}>Save details</Button>
+                        <Button variant="outlined" disabled={locked} onClick={saveDetails}>{tr("Save details")}</Button>
                     </Stack>
 
                     <Divider />
-                    <Typography variant="subtitle2">Area</Typography>
+                    <Typography variant="subtitle2">{tr("Area")}</Typography>
                     <Typography variant="body2" sx={{ color: INK.secondary, mt: "4px !important" }}>Now: {areaText(u)}</Typography>
                     {isFarmer
-                        ? <Typography variant="body2" sx={{ color: INK.secondary }}>A farmer's village comes from the farmer record.</Typography>
+                        ? <Typography variant="body2" sx={{ color: INK.secondary }}>{tr("A farmer's village comes from the farmer record.")}</Typography>
                         : <>
                             <AreaPicker groupCode={u.groupCode} value={area} onChange={setArea} />
                             <Box sx={{ textAlign: "right" }}>
-                                <Button variant="outlined" disabled={locked || !areaChanged} onClick={saveArea}>Save area (transfer)</Button>
+                                <Button variant="outlined" disabled={locked || !areaChanged} onClick={saveArea}>{tr("Save area (transfer)")}</Button>
                             </Box>
                         </>}
 
                     {!isFarmer && <>
                         <Divider />
-                        <Typography variant="subtitle2">Reset password</Typography>
+                        <Typography variant="subtitle2">{tr("Reset password")}</Typography>
                         <Stack direction="row" spacing={2} sx={{ alignItems: "flex-start" }}>
-                            <TextField sx={{ flex: 1 }} type="password" label="New password" value={password} disabled={locked}
-                                onChange={e => setPassword(e.target.value)} helperText="10+ characters with a letter and a digit. Signs the user out everywhere." />
-                            <Button variant="outlined" color="warning" disabled={locked || password.length < 10} onClick={reset} sx={{ mt: 1 }}>Reset</Button>
+                            <TextField sx={{ flex: 1 }} type="password" label={tr("New password")} value={password} disabled={locked}
+                                onChange={e => setPassword(e.target.value)} helperText={tr("10+ characters with a letter and a digit. Signs the user out everywhere.")} />
+                            <Button variant="outlined" color="warning" disabled={locked || password.length < 10} onClick={reset} sx={{ mt: 1 }}>{tr("Reset")}</Button>
                         </Stack>
                     </>}
                 </Stack>
             </DialogContent>
-            <DialogActions><Button onClick={() => onClose(changed)}>Close</Button></DialogActions>
+            <DialogActions><Button onClick={() => onClose(changed)}>{tr("Close")}</Button></DialogActions>
         </Dialog>
     );
 }

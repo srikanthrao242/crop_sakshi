@@ -10,6 +10,7 @@ import { useNotify } from "../../context/NotifyContext";
 import { INK, STATUS } from "../Common/viz";
 import { useLoad } from "../Common/useLoad";
 import { csvCell, download, fmtDate, parseCsv, Stat } from "./GeographyTiles";
+import { tr } from "../../i18n/tr";
 
 /* Past crop records — extra training labels for the crop classifier.
  * The department already knows what grew on many survey numbers in earlier seasons (its crop booking / pahani crop
@@ -131,7 +132,7 @@ export function CropRecordsTile() {
             const skippedN = checked.problems.length + fromServer.filter(p => p.kind === "skipped").length;
             const warnN = fromServer.filter(p => p.kind === "warning").length;
             setResult({ ok: true, text: `${added} record(s) added, ${updated} updated.` + (skippedN ? ` ${skippedN} row(s) skipped.` : "") + (warnN ? ` ${warnN} warning(s) to review.` : "") });
-            notify.success("Crop records imported");
+            notify.success(tr("Crop records imported"));
         } catch (e) {
             notify.error(e);
             setResult({ ok: false, text: "Stopped part-way. Calls before it are saved; importing the same file again is safe (records are matched by season, survey number and crop)." });
@@ -148,28 +149,28 @@ export function CropRecordsTile() {
     };
 
     const previewCols: GridColDef<Line & { id: number }>[] = [
-        { field: "line", headerName: "Line", width: 70 },
-        { field: "season", headerName: "Season", width: 150, valueGetter: p => `${p.row.v.season.toUpperCase()} ${p.row.v.agri_year}` },
-        { field: "village", headerName: "Village code", width: 110, valueGetter: p => p.row.v.village_code },
-        { field: "sy", headerName: "Sy.No", width: 90, valueGetter: p => p.row.v.subdivision ? `${p.row.v.survey_number}/${p.row.v.subdivision}` : p.row.v.survey_number },
-        { field: "crop", headerName: "Crop", flex: 1, minWidth: 130, valueGetter: p => label("CS_CROP", p.row.v.crop.toUpperCase()) || p.row.v.crop },
-        { field: "area", headerName: "Area (ha)", width: 90, valueGetter: p => p.row.v.area_ha },
-        { field: "sow", headerName: "Sown", width: 110, valueGetter: p => p.row.v.sowing_date },
-        { field: "by", headerName: "Recorded by", width: 110, valueGetter: p => p.row.v.recorded_by },
+        { field: "line", headerName: tr("Line"), width: 70 },
+        { field: "season", headerName: tr("Season"), width: 150, valueGetter: p => `${p.row.v.season.toUpperCase()} ${p.row.v.agri_year}` },
+        { field: "village", headerName: tr("Village code"), width: 110, valueGetter: p => p.row.v.village_code },
+        { field: "sy", headerName: tr("Sy.No"), width: 90, valueGetter: p => p.row.v.subdivision ? `${p.row.v.survey_number}/${p.row.v.subdivision}` : p.row.v.survey_number },
+        { field: "crop", headerName: tr("Crop"), flex: 1, minWidth: 130, valueGetter: p => label("CS_CROP", p.row.v.crop.toUpperCase()) || p.row.v.crop },
+        { field: "area", headerName: tr("Area (ha)"), width: 90, valueGetter: p => p.row.v.area_ha },
+        { field: "sow", headerName: tr("Sown"), width: 110, valueGetter: p => p.row.v.sowing_date },
+        { field: "by", headerName: tr("Recorded by"), width: 110, valueGetter: p => p.row.v.recorded_by },
     ];
     const problemCols: GridColDef<Problem & { id: number }>[] = [
-        { field: "line", headerName: "Line", width: 70 },
+        { field: "line", headerName: tr("Line"), width: 70 },
         { field: "kind", headerName: "", width: 100, renderCell: p => (
             <Chip size="small" variant="outlined" label={p.value === "warning" ? "Warning" : "Skipped"}
                 icon={<Box component="span" sx={{ width: 8, height: 8, borderRadius: "50%", bgcolor: p.value === "warning" ? STATUS.warning : STATUS.critical, ml: "8px !important" }} />} />) },
-        { field: "message", headerName: "Problem", flex: 1 },
+        { field: "message", headerName: tr("Problem"), flex: 1 },
     ];
 
     return (
         <Box sx={{ width: "100%", overflow: "auto" }}>
             <Stack spacing={2} sx={{ p: 2 }}>
                 <Box>
-                    <Typography variant="subtitle1" sx={{ fontWeight: 600 }}>Past-season crop records (CSV): one row per survey number, season and crop</Typography>
+                    <Typography variant="subtitle1" sx={{ fontWeight: 600 }}>{tr("Past-season crop records (CSV): one row per survey number, season and crop")}</Typography>
                     <Typography variant="body2" sx={{ color: INK.secondary, mb: 1 }}>
                         What the department recorded as grown in an <b>earlier, finished season</b> (e.g. crop booking for Kharif 2025-26). These become extra
                         examples for training the crop model; they are <b>not</b> verifications and do not change any booking or prediction.
@@ -192,21 +193,21 @@ export function CropRecordsTile() {
                 </Box>
 
                 <Stack direction={{ xs: "column", md: "row" }} spacing={2} sx={{ alignItems: { md: "center" } }}>
-                    <TextField size="small" label="Where these records come from" value={sourceRef} onChange={e => setSourceRef(e.target.value)} sx={{ minWidth: 380 }}
-                        placeholder="e.g. DAO Nalgonda crop booking, Kharif 2025-26, letter no. …" error={sourceRef.trim().length < 3}
+                    <TextField size="small" label={tr("Where these records come from")} value={sourceRef} onChange={e => setSourceRef(e.target.value)} sx={{ minWidth: 380 }}
+                        placeholder={tr("e.g. DAO Nalgonda crop booking, Kharif 2025-26, letter no. …")} error={sourceRef.trim().length < 3}
                         helperText={sourceRef.trim().length < 3 ? "Required: kept on every record" : " "} />
                     <input ref={input} type="file" accept=".csv,text/csv" hidden onChange={onFile} />
-                    <Button variant="outlined" startIcon={<CloudUploadIcon />} onClick={() => input.current?.click()} disabled={!!progress}>Choose records file</Button>
+                    <Button variant="outlined" startIcon={<CloudUploadIcon />} onClick={() => input.current?.click()} disabled={!!progress}>{tr("Choose records file")}</Button>
                     {file && <Typography variant="body2">{file.name} · {file.lines.length.toLocaleString("en-IN")} rows read</Typography>}
                 </Stack>
 
                 {file && (
                     <>
                         <Stack direction="row" spacing={3} sx={{ flexWrap: "wrap", rowGap: 1 }}>
-                            <Stat label="Rows ready" value={checked.ok.length} />
-                            <Stat label="Survey numbers × seasons" value={stats.survey} />
-                            <Stat label="Villages" value={stats.villages} />
-                            <Stat label="Rows with problems" value={problems.filter(p => p.kind === "skipped").length}
+                            <Stat label={tr("Rows ready")} value={checked.ok.length} />
+                            <Stat label={tr("Survey numbers × seasons")} value={stats.survey} />
+                            <Stat label={tr("Villages")} value={stats.villages} />
+                            <Stat label={tr("Rows with problems")} value={problems.filter(p => p.kind === "skipped").length}
                                 tone={problems.some(p => p.kind === "skipped") ? STATUS.critical : STATUS.good} />
                         </Stack>
                         {stats.seasons.length > 0 && (
@@ -234,13 +235,13 @@ export function CropRecordsTile() {
                 )}
 
                 <Box>
-                    <Typography variant="subtitle1" sx={{ fontWeight: 600 }}>Uploads</Typography>
+                    <Typography variant="subtitle1" sx={{ fontWeight: 600 }}>{tr("Uploads")}</Typography>
                     <Typography variant="body2" sx={{ color: INK.secondary, mb: 1 }}>
                         Next: run the satellite update for each past season (<code>run --season &lt;id&gt;</code>) so the model has imagery for these fields,
                         then train with <code>--include-records</code>. Withdraw an upload if the file turns out to be wrong; the records are removed and the next training won't use them.
                     </Typography>
                     {batches.loading && <LinearProgress />}
-                    {!batches.loading && !(batches.data ?? []).length && <Typography variant="body2" sx={{ color: INK.muted }}>No records imported yet.</Typography>}
+                    {!batches.loading && !(batches.data ?? []).length && <Typography variant="body2" sx={{ color: INK.muted }}>{tr("No records imported yet.")}</Typography>}
                     <Stack spacing={1}>
                         {(batches.data ?? []).map(b => (
                             <Stack key={b.batchId} direction={{ xs: "column", sm: "row" }} spacing={1} sx={{ border: `1px solid ${INK.grid}`, borderRadius: 1, p: 1.5, alignItems: { sm: "center" } }}>
@@ -251,7 +252,7 @@ export function CropRecordsTile() {
                                         · {b.importedBy ?? "?"} · {fmtDate(b.importedAt)}
                                     </Typography>
                                 </Box>
-                                <Button size="small" color="warning" onClick={() => setWithdraw(b)}>Withdraw</Button>
+                                <Button size="small" color="warning" onClick={() => setWithdraw(b)}>{tr("Withdraw")}</Button>
                             </Stack>
                         ))}
                     </Stack>
@@ -259,7 +260,7 @@ export function CropRecordsTile() {
             </Stack>
             {withdraw && (
                 <Dialog open onClose={() => setWithdraw(null)}>
-                    <DialogTitle>Withdraw this upload?</DialogTitle>
+                    <DialogTitle>{tr("Withdraw this upload?")}</DialogTitle>
                     <DialogContent>
                         <Typography variant="body2">
                             {withdraw.records} record(s) from “{withdraw.sourceReference}” will be deleted. Models already trained on them are not changed;
@@ -267,8 +268,8 @@ export function CropRecordsTile() {
                         </Typography>
                     </DialogContent>
                     <DialogActions>
-                        <Button onClick={() => setWithdraw(null)}>Cancel</Button>
-                        <Button color="warning" variant="contained" onClick={doWithdraw}>Withdraw</Button>
+                        <Button onClick={() => setWithdraw(null)}>{tr("Cancel")}</Button>
+                        <Button color="warning" variant="contained" onClick={doWithdraw}>{tr("Withdraw")}</Button>
                     </DialogActions>
                 </Dialog>
             )}

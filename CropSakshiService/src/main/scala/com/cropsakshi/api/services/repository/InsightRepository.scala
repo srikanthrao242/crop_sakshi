@@ -562,6 +562,7 @@ final case class InsightRepositoryImpl(db: Db, scope: ScopeRepository, audit: Au
       tonnes = r.nextBigDecimal(),
       yieldTPerHa = r.nextBigDecimal(),
       yieldIsAssumption = r.nextBoolean(),
+      calendarAreaHa = r.nextBigDecimalOption().getOrElse(BigDecimal(0)),
     )
   }
 
@@ -579,7 +580,7 @@ final case class InsightRepositoryImpl(db: Db, scope: ScopeRepository, audit: Au
                    sql"""WITH season AS (SELECT * FROM crop_season WHERE id = #$s),
                          latest AS (SELECT DISTINCT ON (mandal_id) mandal_id, run_id FROM area_estimate
                                     WHERE season_id = #$s ORDER BY mandal_id, created_at DESC),
-                         est AS (SELECT 'AREA_ESTIMATE'::text AS basis, a.mandal_id, c.code AS crop_code, a.harvest_week, a.estimated_ha AS area_ha
+                         est AS (SELECT 'AREA_ESTIMATE'::text AS basis, a.mandal_id, c.code AS crop_code, a.harvest_week AS harvest_date, a.estimated_ha AS area_ha
                                  FROM area_estimate a JOIN latest l ON l.run_id = a.run_id JOIN dict_crop c ON c.id = a.dict_crop_id
                                  WHERE a.harvest_week IS NOT NULL
                                    AND a.mandal_id IN (SELECT DISTINCT mandal_id FROM village WHERE id = ANY(#$villages))),
@@ -587,27 +588,37 @@ final case class InsightRepositoryImpl(db: Db, scope: ScopeRepository, audit: Au
                                             st.mandal_id,
                                             coalesce(st.register_crop_code,
                                                      CASE WHEN lp.status_code IN ('PREDICTED', 'PROVISIONAL') THEN lp.crop_code END) AS crop_code,
-                                            date_trunc('week', lp.expected_harvest_date)::date AS harvest_week,
+                                            lp.expected_harvest_date AS harvest_date,
                                             st.area_ha
                                      FROM v_parcel_season_status st
                                               LEFT JOIN v_latest_prediction lp ON lp.parcel_id = st.parcel_id AND lp.season_id = st.season_id
                                      WHERE st.season_id = #$s AND st.village_id = ANY(#$villages)
                                        AND st.mandal_id NOT IN (SELECT mandal_id FROM latest)),
-                         allrows AS (SELECT * FROM est UNION ALL SELECT * FROM parcels WHERE crop_code IS NOT NULL AND area_ha IS NOT NULL)
-                         SELECT a.basis, d.name, m.id, m.name, a.crop_code, y.produce, a.harvest_week,
-                                round(sum(a.area_ha), 2), round(sum(a.area_ha * y.yield_t_per_ha), 1), y.yield_t_per_ha, y.is_assumption
-                         FROM allrows a
-                                  JOIN mandal m ON m.id = a.mandal_id
-                                  JOIN district d ON d.id = m.district_id
-                                  JOIN season se ON true
-                                  JOIN dict_crop c ON c.code = a.crop_code
-                                  JOIN LATERAL (SELECT * FROM crop_yield_norm n
-                                                WHERE n.dict_crop_id = c.id AND n.dict_season_type_id = se.dict_season_type_id
-                                                  AND (n.district_id = d.id OR n.district_id IS NULL)
-                                                ORDER BY n.district_id NULLS LAST LIMIT 1) y ON true
-                         WHERE #$crop
+                         allrows AS (SELECT * FROM est UNION ALL SELECT * FROM parcels WHERE crop_code IS NOT NULL AND area_ha IS NOT NULL),
+                         -- A satellite harvest date outside the crop normal window, or none at all, is replaced by the
+                         -- crop calendar typical day (crop_yield_norm.harvest_*_day, days after the season start).
+                         dated AS (SELECT a.basis, d.name AS district_name, m.id AS mandal_id, m.name AS mandal_name, a.crop_code, y.produce,
+                                          a.area_ha, y.yield_t_per_ha, y.is_assumption,
+                                          (y.harvest_typical_day IS NOT NULL AND (a.harvest_date IS NULL OR a.harvest_date NOT BETWEEN
+                                              se.start_date + y.harvest_earliest_day AND se.start_date + y.harvest_latest_day)) AS from_calendar,
+                                          y.harvest_typical_day, se.start_date, a.harvest_date
+                                   FROM allrows a
+                                            JOIN mandal m ON m.id = a.mandal_id
+                                            JOIN district d ON d.id = m.district_id
+                                            JOIN season se ON true
+                                            JOIN dict_crop c ON c.code = a.crop_code
+                                            JOIN LATERAL (SELECT * FROM crop_yield_norm n
+                                                          WHERE n.dict_crop_id = c.id AND n.dict_season_type_id = se.dict_season_type_id
+                                                            AND (n.district_id = d.id OR n.district_id IS NULL)
+                                                          ORDER BY n.district_id NULLS LAST LIMIT 1) y ON true
+                                   WHERE #$crop)
+                         SELECT basis, district_name, mandal_id, mandal_name, crop_code, produce,
+                                date_trunc('week', CASE WHEN from_calendar THEN start_date + harvest_typical_day ELSE harvest_date END)::date AS week,
+                                round(sum(area_ha), 2), round(sum(area_ha * yield_t_per_ha), 1), yield_t_per_ha, is_assumption,
+                                round(sum(area_ha) FILTER (WHERE from_calendar), 2)
+                         FROM dated
                          GROUP BY 1, 2, 3, 4, 5, 6, 7, 10, 11
-                         ORDER BY d.name, m.name, a.crop_code, a.harvest_week NULLS LAST""".as[ProcurementRow],
+                         ORDER BY district_name, mandal_name, crop_code, week NULLS LAST""".as[ProcurementRow],
                  )
     } yield rows.toList
 }

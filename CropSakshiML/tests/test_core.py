@@ -1,4 +1,4 @@
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 
 import httpx
 import numpy as np
@@ -290,3 +290,87 @@ def test_client_raises_api_error():
         else httpx.Response(400, json={"message": "bad"})))
     with pytest.raises(ApiError, match="bad"):
         c.parcels()
+
+
+# ---------------------------------------------------------------- stress alerts
+def _stress_series(values: dict[str, float], obs: str) -> dict:
+    return {"acquiredAt": values["at"], "ndviMedian": values["ndvi"], "qualityOk": True, "sourceCode": "S2_L2A", "observationId": obs}
+
+
+def _stress_fields(n: int, drop_last: float | None):
+    from datetime import date, timedelta
+    from cropsakshi_ml import stress
+    start = date(2026, 6, 1)
+    fields, series = [], {}
+    dates = [start + timedelta(days=d) for d in (60, 75, 90, 105)]
+    for i in range(n):
+        pid = f"p{i}"
+        fields.append(stress.FieldContext(pid, "v1", "COTTON", start + timedelta(days=30), start + timedelta(days=200), False))
+        vals = [0.55, 0.65, 0.72, 0.74]
+        if i == 0 and drop_last is not None:
+            vals[-1] = vals[-2] - drop_last
+        series[pid] = [_stress_series({"at": d.isoformat(), "ndvi": v + 0.01 * i}, f"o{j}") for j, (d, v) in enumerate(zip(dates, vals))]
+    return fields, series, dates[-1]
+
+
+def test_stress_flags_a_field_that_drops_below_its_peers():
+    from cropsakshi_ml import stress
+    fields, series, cutoff = _stress_fields(5, drop_last=0.30)
+    alerts = stress.detect(fields, series, "s", cutoff)
+    assert [a["parcelId"] for a in alerts] == ["p0"]
+    assert alerts[0]["zScore"] <= stress.Z_ALERT and "same" not in alerts[0]["comparisonBasis"]
+    assert alerts[0]["observationId"] == "o3"
+
+
+def test_stress_quiet_for_normal_growth_ripening_and_village_wide_dips():
+    from cropsakshi_ml import stress
+    fields, series, cutoff = _stress_fields(5, drop_last=None)
+    assert stress.detect(fields, series, "s", cutoff) == []                       # normal growth
+    for f in fields:                                                               # everyone dips together (haze)
+        series[f.parcel_id][-1]["ndviMedian"] -= 0.3
+    assert stress.detect(fields, series, "s", cutoff) == []
+    fields, series, cutoff = _stress_fields(5, drop_last=0.30)
+    import dataclasses
+    from datetime import timedelta
+    fields = [dataclasses.replace(f, harvest=cutoff + timedelta(days=10)) for f in fields]
+    assert stress.detect(fields, series, "s", cutoff) == []                       # inside the ripening window
+
+
+# ---------------------------------------------------------------- harvest date vs crop calendar
+def _ph(points):
+    pts = [phenology.Point(day=d, ndvi=v, lswi=None, water=None, evi=None) for d, v in points]
+    return phenology.Phenology(start=date(2026, 6, 1), features={}, n_obs=len(pts), window_counts=(0, 0, 0),
+                               valid_pixels=100, sufficient=True, points=pts)
+
+
+def test_early_dip_is_not_a_cotton_harvest():
+    # weed flush peaks in late June, drops in July (before cotton can be picked), crop greens up again
+    ph = _ph([(10, 0.30), (25, 0.55), (55, 0.20), (90, 0.45), (130, 0.50), (150, 0.48)])
+    harvest, observed = phenology.harvest_date(ph, "COTTON")
+    assert harvest >= date(2026, 6, 1) + timedelta(days=phenology.EARLIEST_HARVEST_DAY["COTTON"])
+    assert not observed
+
+
+def test_real_paddy_harvest_is_still_observed():
+    ph = _ph([(20, 0.25), (60, 0.55), (100, 0.75), (140, 0.70), (160, 0.25)])
+    harvest, observed = phenology.harvest_date(ph, "PADDY")
+    assert observed and harvest == date(2026, 6, 1) + timedelta(days=150)
+
+
+def test_area_alert_when_the_whole_village_dips_together():
+    from cropsakshi_ml import stress
+    fields, series, cutoff = _stress_fields(5, drop_last=None)
+    assert stress.detect_area(fields, series, "s", cutoff) == []                  # normal growth
+    assert stress.detect(fields, series, "s", cutoff) == []
+    for f in fields:
+        series[f.parcel_id][-1]["ndviMedian"] -= 0.3
+    area = stress.detect_area(fields, series, "s", cutoff)
+    assert len(area) == 1 and area[0]["cropCode"] == "COTTON" and area[0]["fieldsDropped"] == 5
+    assert area[0]["observedOn"] == cutoff.isoformat() and area[0]["medianNow"] < area[0]["medianBefore"]
+    assert stress.detect(fields, series, "s", cutoff) == []                       # still no single-field alert
+
+
+def test_no_area_alert_when_only_one_field_drops():
+    from cropsakshi_ml import stress
+    fields, series, cutoff = _stress_fields(5, drop_last=0.30)
+    assert stress.detect_area(fields, series, "s", cutoff) == []

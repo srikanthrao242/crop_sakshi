@@ -131,12 +131,12 @@ export default function ParcelMapTile() {
                     </Stack>
                 ))}
             </Paper>
-            {isDemo && <Chip size="small" color="warning" label="DEMO geometry — not official cadastral" sx={{ position: "absolute", top: 8, left: 8, zIndex: 2 }} />}
+            {isDemo && <Chip size="small" color="warning" label={lang === "te" ? "డెమో సరిహద్దులు — అధికారిక భూ రికార్డు కాదు" : "DEMO geometry — not official cadastral"} sx={{ position: "absolute", top: 8, left: 8, zIndex: 2 }} />}
             {hover && (
                 <Paper elevation={3} sx={{ position: "absolute", left: hover.x + 12, top: hover.y + 12, p: 1, zIndex: 3, pointerEvents: "none", maxWidth: 240 }}>
-                    <Typography variant="subtitle2">Sy. {String(hover.p.label)} · {Number(hover.p.areaHa ?? 0).toFixed(2)} ha</Typography>
+                    <Typography variant="subtitle2">{lang === "te" ? "సర్వే" : "Sy."} {String(hover.p.label)} · {Number(hover.p.areaHa ?? 0).toFixed(2)} ha</Typography>
                     <Typography variant="caption" component="div" sx={{ color: INK.secondary }}>
-                        Farmer: {labelRef.current("CS_CROP", hover.p.farmerCropCode as string)} · Model: {labelRef.current("CS_CROP", hover.p.predictedCropCode as string)}
+                        {lang === "te" ? "రైతు" : "Farmer"}: {labelRef.current("CS_CROP", hover.p.farmerCropCode as string)} · {lang === "te" ? "మోడల్" : "Model"}: {labelRef.current("CS_CROP", hover.p.predictedCropCode as string)}
                         {hover.p.predictedConfidence != null && ` (${Math.round(Number(hover.p.predictedConfidence) * 100)}%)`}
                     </Typography>
                     <Typography variant="caption" component="div" sx={{ color: INK.secondary }}>

@@ -2,6 +2,7 @@ import React, { PropsWithChildren, useCallback, useContext, useEffect, useMemo, 
 import { DictionaryActions, GeographyActions } from "../api/actions/Actions";
 import { DictionaryEntry, GeoUnit, Season } from "../api/Types";
 import { Lang, StringKey, strings } from "../i18n/strings";
+import { setTrLang } from "../i18n/tr";
 import { useAuth } from "./AuthContext";
 import { useNotify } from "./NotifyContext";
 
@@ -12,6 +13,8 @@ interface IAppContext {
     lang: Lang;
     toggleLang: () => void;
     t: (key: StringKey) => string;
+    /** Inline pair for one-off sentences that do not deserve a key: tx("English", "తెలుగు"). */
+    tx: (en: string, te: string) => string;
     seasons: Season[];
     season: Season | null;
     setSeasonId: (id: string) => void;
@@ -32,6 +35,7 @@ const AppContext = React.createContext<IAppContext>(null as unknown as IAppConte
 export const useApp = () => useContext(AppContext);
 
 const LANG_KEY = "cropsakshi.lang";
+const VILLAGE_KEY = "cropsakshi.village";
 
 export function AppProvider(props: PropsWithChildren) {
     const { user } = useAuth();
@@ -39,10 +43,19 @@ export function AppProvider(props: PropsWithChildren) {
     const [lang, setLang] = useState<Lang>(() => {
         try { return (localStorage.getItem(LANG_KEY) as Lang) || "en"; } catch { return "en"; }
     });
+    setTrLang(lang);
     const [seasons, setSeasons] = useState<Season[]>([]);
     const [seasonId, setSeasonId] = useState<string | null>(null);
     const [villages, setVillages] = useState<GeoUnit[]>([]);
-    const [villageId, setVillageId] = useState<string | null>(null);
+    const [villageId, setVillageIdRaw] = useState<string | null>(() => {
+        try { return localStorage.getItem(VILLAGE_KEY); } catch { return null; }
+    });
+    // Remember the village across reloads and page links (per browser only).
+    const setVillageId = useCallback((id: string | null | ((p: string | null) => string | null)) => setVillageIdRaw(prev => {
+        const next = typeof id === "function" ? id(prev) : id;
+        try { next ? localStorage.setItem(VILLAGE_KEY, next) : localStorage.removeItem(VILLAGE_KEY); } catch { /* ignore */ }
+        return next;
+    }), []);
     const [selectedParcelId, selectParcel] = useState<string | null>(null);
     const [dict, setDict] = useState<Record<string, DictionaryEntry[]>>({});
     const [refreshKey, setRefreshKey] = useState(0);
@@ -65,7 +78,7 @@ export function AppProvider(props: PropsWithChildren) {
                 setDict(d.payload);
             })
             .catch(notify.error);
-    }, [user, notify.error]);
+    }, [user, notify.error, setVillageId]);
 
     useEffect(() => {
         if (!user || seasonsVersion === 0) return;
@@ -85,6 +98,7 @@ export function AppProvider(props: PropsWithChildren) {
         lang,
         toggleLang,
         t: (key) => strings[lang][key],
+        tx: (en, te) => (lang === "te" ? te : en),
         seasons,
         season: seasons.find(s => s.id === seasonId) ?? null,
         setSeasonId,

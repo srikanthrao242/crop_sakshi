@@ -12,11 +12,11 @@ from typing import Callable
 from shapely.geometry import shape
 from shapely.ops import unary_union
 
-from . import classify, s1, stac, train
+from . import classify, s1, stac, stress, train
 from .client import CropSakshiClient
 from .config import Settings
 from .extract import ParcelGeom, extract_scene
-from .phenology import compute
+from .phenology import compute, harvest_date
 
 log = logging.getLogger("cropsakshi_ml")
 PRE_SEASON_DAYS = 30
@@ -183,12 +183,26 @@ def predict(settings: Settings, client: CropSakshiClient, season_id: str, villag
         by_parcel: dict[str, list[dict]] = defaultdict(list)
         for f in client.series(season_id, [p["id"] for p in parcels]):
             by_parcel[f["parcelId"]].append(f)
-        records = [classify.decide(model, compute(by_parcel.get(p["id"], []), start, end, cutoff), parcel_id=p["id"],
-                                   season_id=season_id, cutoff=cutoff, is_illustrative=bool(p["isDemo"]))
+        phs = {p["id"]: compute(by_parcel.get(p["id"], []), start, end, cutoff) for p in parcels}
+        records = [classify.decide(model, phs[p["id"]], parcel_id=p["id"], season_id=season_id, cutoff=cutoff,
+                                   is_illustrative=bool(p["isDemo"]))
                    for p in parcels]
         if not records:
             return {"parcels": 0}
         res = client.write_predictions(records)
+        # Stress alerts on the same evidence: growing fields that dropped abnormally on a recent image.
+        contexts = []
+        for p, r in zip(parcels, records):
+            ph, crop = phs[p["id"]], r.get("cropCode")
+            g = ph.features.get("greenup_day")
+            greenup = start + timedelta(days=int(g)) if g == g and g is not None and g < (end - start).days else None
+            harvest, observed = harvest_date(ph, crop) if ph.sufficient else (None, False)
+            contexts.append(stress.FieldContext(p["id"], p["villageId"], crop, greenup, harvest, observed))
+        alerts = stress.detect(contexts, by_parcel, season_id, cutoff)
+        stress_written = client.write_stress(alerts) if alerts else 0
+        # Area-wide drops: most same-crop fields of a village falling together on one image.
+        area_alerts = stress.detect_area(contexts, by_parcel, season_id, cutoff)
+        area_written = client.write_area_stress(area_alerts) if area_alerts else 0
         by_status: dict[str, int] = defaultdict(int)
         by_crop: dict[str, int] = defaultdict(int)
         for r in records:
@@ -196,7 +210,8 @@ def predict(settings: Settings, client: CropSakshiClient, season_id: str, villag
             if r["cropCode"]:
                 by_crop[r["cropCode"]] += 1
         return {"parcels": len(parcels), "written": res["written"], "reviewTasksCreated": res["reviewTasksCreated"],
-                "byStatus": dict(by_status), "byCrop": dict(by_crop)}
+                "byStatus": dict(by_status), "byCrop": dict(by_crop), "stressAlerts": len(alerts),
+                "stressAlertsNew": stress_written, "areaAlerts": len(area_alerts), "areaAlertsNew": area_written}
 
     return _job(client, "PREDICTION", params, body)
 

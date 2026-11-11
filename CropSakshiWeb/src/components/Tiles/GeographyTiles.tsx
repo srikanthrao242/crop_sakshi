@@ -13,6 +13,7 @@ import { useAuth } from "../../context/AuthContext";
 import { useNotify } from "../../context/NotifyContext";
 import { useLoad } from "../Common/useLoad";
 import { INK, SERIES, STATUS } from "../Common/viz";
+import { tr } from "../../i18n/tr";
 
 /*
  * Step 1 of a real deployment: the State Admin loads districts, mandals and villages.
@@ -505,7 +506,7 @@ function ImportPanel({ onImported }: { onImported: () => void }) {
                 const text = `Imported ${villages.length.toLocaleString("en-IN")} villages in ${mandals.length} mandals and ${districts.length} district(s).${outlines}`;
                 setResult({ ok: true, text }); await logFile(true, villages.length, text);
             }
-            notify.success("Geography imported");
+            notify.success(tr("Geography imported"));
             onImported();
         } catch (e) {
             notify.error(e);
@@ -518,30 +519,30 @@ function ImportPanel({ onImported }: { onImported: () => void }) {
 
     const problemCols: GridColDef<Problem & { id: number }>[] = [
         { field: "line", headerName: parsed?.format === "CSV" ? "Line" : "Feature", width: 90 },
-        { field: "message", headerName: "Problem", flex: 1 },
+        { field: "message", headerName: tr("Problem"), flex: 1 },
     ];
     const tableCols: GridColDef[] = level === "parcel"
         ? [
-            { field: "parent", headerName: "Mandal", width: 150 },
-            { field: "name", headerName: "Village", flex: 1, minWidth: 140 },
-            { field: "code", headerName: "Village code", width: 110 },
-            { field: "villages", headerName: "Parcels", width: 90, type: "number" },
-            { field: "withBoundary", headerName: "With boundary", width: 120, type: "number" },
+            { field: "parent", headerName: tr("Mandal"), width: 150 },
+            { field: "name", headerName: tr("Village"), flex: 1, minWidth: 140 },
+            { field: "code", headerName: tr("Village code"), width: 110 },
+            { field: "villages", headerName: tr("Parcels"), width: 90, type: "number" },
+            { field: "withBoundary", headerName: tr("With boundary"), width: 120, type: "number" },
         ]
         : level === "district"
         ? [
-            { field: "name", headerName: "District", flex: 1 },
-            { field: "code", headerName: "Code", width: 110 },
-            { field: "withBoundary", headerName: "Boundary", width: 100, valueGetter: p => (p.value ? "Yes" : "No") },
+            { field: "name", headerName: tr("District"), flex: 1 },
+            { field: "code", headerName: tr("Code"), width: 110 },
+            { field: "withBoundary", headerName: tr("Boundary"), width: 100, valueGetter: p => (p.value ? "Yes" : "No") },
         ]
         : [
-            { field: "parent", headerName: "District", width: 140 },
-            { field: "name", headerName: "Mandal", flex: 1, minWidth: 140 },
-            { field: "code", headerName: "Code", width: 90 },
+            { field: "parent", headerName: tr("District"), width: 140 },
+            { field: "name", headerName: tr("Mandal"), flex: 1, minWidth: 140 },
+            { field: "code", headerName: tr("Code"), width: 90 },
             ...(level === "village"
-                ? [{ field: "villages", headerName: "Villages", width: 90, type: "number" } as GridColDef,
-                   { field: "withBoundary", headerName: "With boundary", width: 120, type: "number" } as GridColDef]
-                : [{ field: "withBoundary", headerName: "Boundary", width: 100, valueGetter: p => (p.value ? "Yes" : "No") } as GridColDef]),
+                ? [{ field: "villages", headerName: tr("Villages"), width: 90, type: "number" } as GridColDef,
+                   { field: "withBoundary", headerName: tr("With boundary"), width: 120, type: "number" } as GridColDef]
+                : [{ field: "withBoundary", headerName: tr("Boundary"), width: 100, valueGetter: p => (p.value ? "Yes" : "No") } as GridColDef]),
         ];
 
     return (
@@ -561,15 +562,15 @@ function ImportPanel({ onImported }: { onImported: () => void }) {
                     {def.optional.map(c => <Chip key={c} size="small" variant="outlined" label={`${c} (optional)`} sx={{ fontFamily: "monospace" }} />)}
                 </Stack>
                 <Stack direction="row" spacing={1}>
-                    <Button size="small" startIcon={<DownloadIcon />} onClick={() => download(`${level}s_template.csv`, csvTemplate(level), "text/csv")}>CSV template</Button>
-                    <Button size="small" startIcon={<DownloadIcon />} onClick={() => download(`${level}s_template.geojson`, geoTemplate(level), "application/geo+json")}>GeoJSON template</Button>
+                    <Button size="small" startIcon={<DownloadIcon />} onClick={() => download(`${level}s_template.csv`, csvTemplate(level), "text/csv")}>{tr("CSV template")}</Button>
+                    <Button size="small" startIcon={<DownloadIcon />} onClick={() => download(`${level}s_template.geojson`, geoTemplate(level), "application/geo+json")}>{tr("GeoJSON template")}</Button>
                 </Stack>
             </Box>
 
             <Stack direction="row" spacing={2} sx={{ alignItems: "center" }}>
                 <input ref={input} type="file" accept=".csv,.geojson,.json" hidden onChange={onFile} />
                 {level === "parcel" && (
-                    <TextField select size="small" label="Where these boundaries come from" value={source} onChange={e => setSource(e.target.value)} sx={{ minWidth: 300 }}
+                    <TextField select size="small" label={tr("Where these boundaries come from")} value={source} onChange={e => setSource(e.target.value)} sx={{ minWidth: 300 }}
                         SelectProps={{ native: true }} InputLabelProps={{ shrink: true }} error={!source} helperText={!source ? "Choose before importing" : " "}>
                         <option value="" disabled>Choose…</option>
                         {IMPORTABLE_SOURCES.map(c => <option key={c} value={c}>{sourceName(c)}</option>)}
@@ -583,12 +584,12 @@ function ImportPanel({ onImported }: { onImported: () => void }) {
                 <>
                     <Stack direction="row" spacing={3} sx={{ flexWrap: "wrap", rowGap: 1 }}>
                         {level === "parcel"
-                            ? <><Stat label="Parcels" value={rows.length} /><Stat label="Villages" value={counts.parcelVillages} /></>
-                            : <><Stat label="Districts" value={counts.districts} />
-                                {level !== "district" && <Stat label="Mandals" value={counts.mandals} />}
-                                {level === "village" && <Stat label="Villages" value={counts.villages} />}</>}
-                        <Stat label="With boundary" value={counts.withBoundary} />
-                        <Stat label="Rows with problems" value={problems.length} tone={problems.length ? STATUS.critical : STATUS.good} />
+                            ? <><Stat label={tr("Parcels")} value={rows.length} /><Stat label={tr("Villages")} value={counts.parcelVillages} /></>
+                            : <><Stat label={tr("Districts")} value={counts.districts} />
+                                {level !== "district" && <Stat label={tr("Mandals")} value={counts.mandals} />}
+                                {level === "village" && <Stat label={tr("Villages")} value={counts.villages} />}</>}
+                        <Stat label={tr("With boundary")} value={counts.withBoundary} />
+                        <Stat label={tr("Rows with problems")} value={problems.length} tone={problems.length ? STATUS.critical : STATUS.good} />
                     </Stack>
                     {parsed.ignoredColumns.length > 0 && (
                         <Typography variant="caption" sx={{ color: INK.secondary }}>
@@ -633,7 +634,7 @@ const fmtArea = (ha?: number | null, level?: GeoLevel) =>
     ha == null ? "" : level === "village" ? `${ha.toLocaleString("en-IN")} ha` : `${(ha / 100).toLocaleString("en-IN", { maximumFractionDigits: 1 })} km²`;
 
 function BoundaryChip({ node }: { node: Pick<GeoNode, "hasBoundary" | "boundarySource"> }) {
-    if (!node.hasBoundary) return <Chip size="small" variant="outlined" label="No boundary" sx={{ color: INK.secondary }} />;
+    if (!node.hasBoundary) return <Chip size="small" variant="outlined" label={tr("No boundary")} sx={{ color: INK.secondary }} />;
     const derived = node.boundarySource === "DERIVED";
     return <Chip size="small" variant="outlined" label={SOURCE_LABEL[node.boundarySource ?? "UPLOADED"]}
         icon={<Box component="span" sx={{ width: 8, height: 8, borderRadius: "50%", bgcolor: derived ? STATUS.warning : STATUS.good, ml: "8px !important" }} />} />;
@@ -722,36 +723,36 @@ function BrowsePanel({ reload }: { reload: number }) {
     const cols: GridColDef<GeoNode>[] = [
         { field: "name", headerName: childLabel.slice(0, -1), flex: 1, minWidth: 140 },
         { field: "nameTe", headerName: "తెలుగు", width: 130 },
-        { field: "code", headerName: "Code", width: 90 },
-        ...(level === "district" ? [{ field: "mandals", headerName: "Mandals", width: 85, type: "number" } as GridColDef<GeoNode>] : []),
+        { field: "code", headerName: tr("Code"), width: 90 },
+        ...(level === "district" ? [{ field: "mandals", headerName: tr("Mandals"), width: 85, type: "number" } as GridColDef<GeoNode>] : []),
         ...(level !== "village" ? [
-            { field: "villages", headerName: "Villages", width: 85, type: "number" } as GridColDef<GeoNode>,
-            { field: "villagesWithBoundary", headerName: "Villages drawn", width: 115, type: "number" } as GridColDef<GeoNode>,
+            { field: "villages", headerName: tr("Villages"), width: 85, type: "number" } as GridColDef<GeoNode>,
+            { field: "villagesWithBoundary", headerName: tr("Villages drawn"), width: 115, type: "number" } as GridColDef<GeoNode>,
         ] : []),
-        { field: "parcels", headerName: "Parcels", width: 80, type: "number" },
-        { field: "areaHa", headerName: "Area", width: 105, type: "number", valueFormatter: p => fmtArea(p.value as number | null, level) },
-        { field: "boundarySource", headerName: "Boundary", width: 175, sortable: false, renderCell: p => <BoundaryChip node={p.row} /> },
-        { field: "updatedAt", headerName: "Last updated", width: 165, valueGetter: p => fmtDate(p.row.updatedAt ?? p.row.createdAt) },
+        { field: "parcels", headerName: tr("Parcels"), width: 80, type: "number" },
+        { field: "areaHa", headerName: tr("Area"), width: 105, type: "number", valueFormatter: p => fmtArea(p.value as number | null, level) },
+        { field: "boundarySource", headerName: tr("Boundary"), width: 175, sortable: false, renderCell: p => <BoundaryChip node={p.row} /> },
+        { field: "updatedAt", headerName: tr("Last updated"), width: 165, valueGetter: p => fmtDate(p.row.updatedAt ?? p.row.createdAt) },
     ];
 
     const parcelCols: GridColDef<ParcelNode>[] = [
-        { field: "surveyNumber", headerName: "Sy.No", width: 100, valueGetter: p => syNo(p.row) },
-        { field: "areaHa", headerName: "Area on map (ha)", width: 135, type: "number" },
-        { field: "recordedAreaHa", headerName: "Record area (ha)", width: 135, type: "number" },
+        { field: "surveyNumber", headerName: tr("Sy.No"), width: 100, valueGetter: p => syNo(p.row) },
+        { field: "areaHa", headerName: tr("Area on map (ha)"), width: 135, type: "number" },
+        { field: "recordedAreaHa", headerName: tr("Record area (ha)"), width: 135, type: "number" },
         {
-            field: "diff", headerName: "Difference", width: 100, type: "number", sortable: true,
+            field: "diff", headerName: tr("Difference"), width: 100, type: "number", sortable: true,
             valueGetter: p => (p.row.areaHa && p.row.recordedAreaHa ? Math.round((100 * (p.row.areaHa - p.row.recordedAreaHa)) / p.row.recordedAreaHa) : null),
             valueFormatter: p => (p.value == null ? "" : `${p.value > 0 ? "+" : ""}${p.value}%`),
         },
-        { field: "sourceCode", headerName: "Source", width: 170, valueGetter: p => label("CS_PARCEL_SOURCE", p.value) },
+        { field: "sourceCode", headerName: tr("Source"), width: 170, valueGetter: p => label("CS_PARCEL_SOURCE", p.value) },
         {
-            field: "geometryStatus", headerName: "Boundary", width: 150, renderCell: p => {
+            field: "geometryStatus", headerName: tr("Boundary"), width: 150, renderCell: p => {
                 const color = GEOM_STATUS_COLOR[p.value] ?? STATUS.neutral;
                 return <Chip size="small" variant="outlined" label={label("CS_GEOMETRY_STATUS", p.value)} icon={<Box component="span" sx={{ width: 8, height: 8, borderRadius: "50%", bgcolor: color, ml: "8px !important" }} />} />;
             },
         },
-        { field: "insideVillage", headerName: "In village?", width: 100, valueGetter: p => (p.value == null ? "" : p.value ? "Yes" : "No: check") },
-        { field: "sourceReference", headerName: "Source reference", flex: 1, minWidth: 160 },
+        { field: "insideVillage", headerName: tr("In village?"), width: 100, valueGetter: p => (p.value == null ? "" : p.value ? "Yes" : "No: check") },
+        { field: "sourceReference", headerName: tr("Source reference"), flex: 1, minWidth: 160 },
     ];
 
     return (
@@ -781,7 +782,7 @@ function BrowsePanel({ reload }: { reload: number }) {
                             </Box>
                         </li>
                     )}
-                    renderInput={params => <TextField {...params} label="Find a district, mandal or village (name or code)" />}
+                    renderInput={params => <TextField {...params} label={tr("Find a district, mandal or village (name or code)")} />}
                 />
             </Stack>
 
@@ -792,21 +793,21 @@ function BrowsePanel({ reload }: { reload: number }) {
                             <Typography variant="caption" sx={{ color: INK.secondary }}>{KIND_LABEL[parent.level]} · code {parent.code ?? "-"}</Typography>
                             <Typography variant="h6" sx={{ lineHeight: 1.2 }}>{parent.name}{parent.nameTe ? <Typography component="span" sx={{ ml: 1, color: INK.secondary }}>{parent.nameTe}</Typography> : null}</Typography>
                         </Box>
-                        {parent.level === "district" && <Stat label="Mandals" value={parent.mandals ?? 0} />}
-                        {parent.level !== "village" && <Stat label="Villages" value={parent.villages ?? 0} />}
-                        {parent.level !== "village" && <Stat label="Villages drawn" value={parent.villagesWithBoundary ?? 0} />}
-                        <Stat label="Land parcels" value={parent.parcels ?? 0} />
-                        {parent.level === "village" && <Stat label="Parcel area" value={`${parcels.reduce((a, p) => a + (p.areaHa ?? 0), 0).toLocaleString("en-IN", { maximumFractionDigits: 1 })} ha`} />}
-                        <Stat label="Area" value={fmtArea(parent.areaHa, parent.level) || "-"} />
+                        {parent.level === "district" && <Stat label={tr("Mandals")} value={parent.mandals ?? 0} />}
+                        {parent.level !== "village" && <Stat label={tr("Villages")} value={parent.villages ?? 0} />}
+                        {parent.level !== "village" && <Stat label={tr("Villages drawn")} value={parent.villagesWithBoundary ?? 0} />}
+                        <Stat label={tr("Land parcels")} value={parent.parcels ?? 0} />
+                        {parent.level === "village" && <Stat label={tr("Parcel area")} value={`${parcels.reduce((a, p) => a + (p.areaHa ?? 0), 0).toLocaleString("en-IN", { maximumFractionDigits: 1 })} ha`} />}
+                        <Stat label={tr("Area")} value={fmtArea(parent.areaHa, parent.level) || "-"} />
                         <Box><BoundaryChip node={parent} /><Typography variant="caption" sx={{ display: "block", color: INK.secondary, mt: 0.5 }}>Updated {fmtDate(parent.updatedAt ?? parent.createdAt)}</Typography></Box>
                     </Stack>
                 </Paper>
             ) : (
                 <Stack direction="row" spacing={3} sx={{ flexWrap: "wrap", rowGap: 1, alignItems: "center" }}>
-                    <Stat label="Districts" value={children.length} />
-                    <Stat label="Mandals" value={totals.mandals} />
-                    <Stat label="Villages" value={totals.villages} />
-                    <Stat label="Villages drawn" value={totals.withBoundary} />
+                    <Stat label={tr("Districts")} value={children.length} />
+                    <Stat label={tr("Mandals")} value={totals.mandals} />
+                    <Stat label={tr("Villages")} value={totals.villages} />
+                    <Stat label={tr("Villages drawn")} value={totals.withBoundary} />
                     {has("CS_EDIT_GEOGRAPHY") && missingOutlines > 0 && (
                         <Box>
                             <Button variant="outlined" size="small" disabled={!!building} onClick={buildMissing}>
@@ -820,7 +821,7 @@ function BrowsePanel({ reload }: { reload: number }) {
 
             {atVillage ? (
                 parcels.length === 0 && !browse.loading
-                    ? <Alert severity="info">No land parcels in this village yet. Import them under Import → 4. Land parcels.</Alert>
+                    ? <Alert severity="info">{tr("No land parcels in this village yet. Import them under Import → 4. Land parcels.")}</Alert>
                     : (
                         <Box sx={{ display: "grid", gridTemplateColumns: { xs: "1fr", lg: "3fr 2fr" }, gap: 2 }}>
                             <Box>
@@ -852,7 +853,7 @@ function BrowsePanel({ reload }: { reload: number }) {
                                 onRowClick={p => open(p.row)} />
                         </Box>
                         <Box>
-                            <Typography variant="body2" sx={{ color: INK.secondary, mb: 0.5 }}>Hover for names, click to open</Typography>
+                            <Typography variant="body2" sx={{ color: INK.secondary, mb: 0.5 }}>{tr("Hover for names, click to open")}</Typography>
                             <GeoMap fc={shapes.data} height={460} onPick={onPick} />
                         </Box>
                     </Box>
@@ -866,17 +867,17 @@ function HistoryPanel({ reload }: { reload: number }) {
     const [open, setOpen] = useState<GeoFileImport | null>(null);
     const rows = (history.data ?? []).map((h, i) => ({ ...h, id: i }));
     const cols: GridColDef<GeoFileImport & { id: number }>[] = [
-        { field: "occurredAt", headerName: "When", width: 170, valueGetter: p => fmtDate(p.value) },
-        { field: "fullName", headerName: "By", width: 160, valueGetter: p => p.value ?? p.row.username ?? "" },
-        { field: "level", headerName: "Level", width: 90, valueGetter: p => (p.value ? p.value[0].toUpperCase() + p.value.slice(1) : "") },
-        { field: "fileName", headerName: "File", flex: 1, minWidth: 200 },
-        { field: "format", headerName: "Format", width: 85 },
-        { field: "rowsRead", headerName: "Rows read", width: 95, type: "number" },
-        { field: "imported", headerName: "Imported", width: 90, type: "number" },
-        { field: "skipped", headerName: "Skipped", width: 85, type: "number" },
-        { field: "withBoundary", headerName: "With boundary", width: 115, type: "number" },
+        { field: "occurredAt", headerName: tr("When"), width: 170, valueGetter: p => fmtDate(p.value) },
+        { field: "fullName", headerName: tr("By"), width: 160, valueGetter: p => p.value ?? p.row.username ?? "" },
+        { field: "level", headerName: tr("Level"), width: 90, valueGetter: p => (p.value ? p.value[0].toUpperCase() + p.value.slice(1) : "") },
+        { field: "fileName", headerName: tr("File"), flex: 1, minWidth: 200 },
+        { field: "format", headerName: tr("Format"), width: 85 },
+        { field: "rowsRead", headerName: tr("Rows read"), width: 95, type: "number" },
+        { field: "imported", headerName: tr("Imported"), width: 90, type: "number" },
+        { field: "skipped", headerName: tr("Skipped"), width: 85, type: "number" },
+        { field: "withBoundary", headerName: tr("With boundary"), width: 115, type: "number" },
         {
-            field: "outcome", headerName: "Result", width: 110, renderCell: p => {
+            field: "outcome", headerName: tr("Result"), width: 110, renderCell: p => {
                 const ok = p.value.startsWith("OK");
                 return <Chip size="small" variant="outlined" label={ok ? (p.row.skipped ? "Partial" : "Done") : "Failed"}
                     icon={<Box component="span" sx={{ width: 8, height: 8, borderRadius: "50%", bgcolor: !ok ? STATUS.critical : p.row.skipped ? STATUS.warning : STATUS.good, ml: "8px !important" }} />} />;
@@ -887,7 +888,7 @@ function HistoryPanel({ reload }: { reload: number }) {
         <Stack spacing={1.5} sx={{ p: 2 }}>
             <Typography variant="body2" sx={{ color: INK.secondary }}>Every file imported from this screen, newest first. Click a row for the full result and the rows that were skipped.</Typography>
             {rows.length === 0 && !history.loading
-                ? <Alert severity="info">No files imported from this screen yet.</Alert>
+                ? <Alert severity="info">{tr("No files imported from this screen yet.")}</Alert>
                 : <DataGrid rows={rows} columns={cols} loading={history.loading} density="compact" sx={{ height: 480 }}
                     pageSizeOptions={[25, 50]} initialState={{ pagination: { paginationModel: { pageSize: 25 } } }} onRowClick={p => setOpen(p.row)} />}
             {open && (
@@ -898,18 +899,18 @@ function HistoryPanel({ reload }: { reload: number }) {
                             {fmtDate(open.occurredAt)} by {open.fullName ?? open.username} · {open.level} file · {open.format}
                         </Typography>
                         <Stack direction="row" spacing={3} sx={{ mb: 2 }}>
-                            <Stat label="Rows read" value={open.rowsRead} />
-                            <Stat label="Imported" value={open.imported} tone={STATUS.good} />
-                            <Stat label="Skipped" value={open.skipped} tone={open.skipped ? STATUS.warning : undefined} />
-                            <Stat label="With boundary" value={open.withBoundary} />
+                            <Stat label={tr("Rows read")} value={open.rowsRead} />
+                            <Stat label={tr("Imported")} value={open.imported} tone={STATUS.good} />
+                            <Stat label={tr("Skipped")} value={open.skipped} tone={open.skipped ? STATUS.warning : undefined} />
+                            <Stat label={tr("With boundary")} value={open.withBoundary} />
                         </Stack>
                         <Alert severity={open.outcome.startsWith("OK") ? "success" : "error"} sx={{ mb: 2 }}>{open.outcome.replace(/^(OK|FAILED): /, "")}</Alert>
                         <Typography variant="subtitle2">Problems found in the file ({open.problems.length})</Typography>
                         {open.problems.length === 0
-                            ? <Typography variant="body2" sx={{ color: INK.secondary }}>None.</Typography>
+                            ? <Typography variant="body2" sx={{ color: INK.secondary }}>{tr("None.")}</Typography>
                             : <List dense>{open.problems.map((p, i) => <ListItem key={i} disableGutters><ListItemText primary={p} /></ListItem>)}</List>}
                     </DialogContent>
-                    <DialogActions><Button onClick={() => setOpen(null)}>Close</Button></DialogActions>
+                    <DialogActions><Button onClick={() => setOpen(null)}>{tr("Close")}</Button></DialogActions>
                 </Dialog>
             )}
         </Stack>
@@ -924,9 +925,9 @@ export function GeographyTile() {
     return (
         <Box sx={{ width: "100%", overflow: "auto" }}>
             <Tabs value={tab} onChange={(_, v) => setTab(v)} sx={{ px: 2, borderBottom: `1px solid ${INK.grid}` }}>
-                <Tab label="Browse" />
-                {canImport && <Tab label="Import" />}
-                {canImport && <Tab label="Import history" />}
+                <Tab label={tr("Browse")} />
+                {canImport && <Tab label={tr("Import")} />}
+                {canImport && <Tab label={tr("Import history")} />}
             </Tabs>
             {tab === 0 && <BrowsePanel reload={reload} />}
             {tab === 1 && canImport && <ImportPanel onImported={() => setReload(x => x + 1)} />}

@@ -124,3 +124,11 @@ final case class TrainRunReq(seasonIds: Option[List[UUID]], includeRecords: Opti
 /** In-memory progress of one run in the ML service (lost if it restarts; the durable record is processing_job). */
 final case class MlRun(id: String, kind: String, state: String, startedAt: Option[String], finishedAt: Option[String],
                        error: Option[String], result: Option[Json])
+
+/** One stress alert from the ML service (see CropSakshiML stress.py). */
+/** One area-wide drop from the ML service: most growing fields of one crop in a village fell on the same image. */
+final case class AreaStressWrite(villageId: UUID, seasonId: UUID, cropCode: String, observedOn: String, fieldsSeen: Int, fieldsDropped: Int,
+                                 medianBefore: Option[BigDecimal], medianNow: Option[BigDecimal], comparisonBasis: Option[String])
+
+final case class StressWrite(parcelId: UUID, seasonId: UUID, observationId: UUID, metric: String, observedValue: Option[BigDecimal],
+                             expectedValue: Option[BigDecimal], zScore: Option[BigDecimal], comparisonBasis: Option[String])

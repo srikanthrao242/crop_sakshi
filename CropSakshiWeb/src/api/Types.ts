@@ -78,6 +78,11 @@ export interface StressAlert {
     observedValue?: number; expectedValue?: number; zScore?: number; comparisonBasis?: string; statusCode: string;
     taskId?: string; isIllustrative: boolean; createdAt: string;
 }
+export interface AreaStressAlert {
+    id: string; villageId: string; villageName: string; mandalName: string; cropCode: string; observedOn: string;
+    fieldsSeen: number; fieldsDropped: number; medianBefore?: number | null; medianNow?: number | null; comparisonBasis?: string | null;
+    statusCode: string; note?: string | null; actionedBy?: string | null; actionedAt?: string | null;
+}
 export interface ParcelDetail {
     summary: ParcelSummary; sourceCode: string; geometryStatusCode: string; geojson?: GeoJSON.Geometry;
     farmers: ParcelFarmer[]; bookings: Booking[]; predictions: Prediction[]; verifications: Verification[];
@@ -142,6 +147,7 @@ export interface InsuranceCheckResult { rows: InsuranceCheckRow[]; byCropCheck: 
 export interface ProcurementRow {
     basis: "AREA_ESTIMATE" | "REGISTER" | "MODEL"; districtName: string; mandalId: string; mandalName: string; cropCode: string;
     produce: string; harvestWeek?: string | null; areaHa: number; tonnes: number; yieldTPerHa: number; yieldIsAssumption: boolean;
+    calendarAreaHa: number; // part of areaHa whose harvest week comes from the crop calendar, not the satellite
 }
 
 // ---------------------------------------------------------------- farmer registry (walkthrough step 4)
@@ -200,3 +206,9 @@ export interface CropRecordBatch {
 
 export interface MlServiceStatus { configured: boolean; reachable: boolean; busy: boolean; message: string }
 export interface MlRun { id: string; kind: string; state: "RUNNING" | "SUCCEEDED" | "FAILED" | string; startedAt?: string; finishedAt?: string; error?: string; result?: any }
+
+export interface InsuranceFileRow {
+    rowNo: number; villageCode: string; surveyNumber: string; subdivision: string | null; scheme: string; policyRef: string;
+    insuredName: string | null; crop: string; insuredAreaHa: number; sumInsured: number | null; declaredOn: string;
+}
+export interface InsuranceFileResult { added: number; updated: number; skipped: FarmerProblem[]; warnings: FarmerProblem[] }

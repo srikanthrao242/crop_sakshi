@@ -39,6 +39,13 @@ Training readiness (2026-11-11): `ml/training/readiness` (MlRepository.readiness
 SUGARCANE, VEGETABLES from Administration → Dictionaries (no code change). Rules model unchanged by decision.
 Later: `DAYS_PEAK_TO_HARVEST` for new crops; plantation grouping in train.py.
 
+Challenge outcomes (2026-11-11, uncommitted): procurement tonnes < 10 shown with one decimal; insurance upload
+(`InsuranceUploadRepository`, `insurance/upload`, web `Tiles/InsuranceUpload.tsx` with SIMULATED Kokkirala sample;
+State Admin gets CS_IMPORT_DATA in `V202611110007__stress_and_insurance_upload.sql`); stress alerts from every
+prediction run (`stress.py`, `ml/stress/write`, unique field+image+metric). API-tested: upload 4 added / 3 skipped /
+2 warnings; check flags R2 VERIFIED_MISMATCH, R4 SATELLITE_MISMATCH, R6+R4 EXCEEDS_PARCEL (test rows deleted). Stress:
+0 alerts on Kokkirala all season (village-wide dip ~4 Sep held back by peer rule); 30 ML tests pass. FLOWS §13.1, §14.1.
+
 Step 6 result (2026-11-11, Kokkirala Gouraram, Kharif 2026-27): farmers answered on the phone (R1 cotton confirmed,
 R2 corrected to paddy, R5 cotton confirmed by tenant, R6 corrected to maize; satellite said fallow) → DISPUTE tasks R2, R6
 + RANDOM_AUDIT R9 → AEO inspected on the emulator (GPS set with `adb emu geo fix <lon> <lat>`): R6 maize, R2 cotton,
@@ -265,3 +272,19 @@ Sources and licences: `docs/FLOWS.md` §15.
 
 `/Users/srikanth/IdeaProjects/water_measure` `application.conf` has committed Gmail app password and Razorpay keys —
 user was told to rotate them. CropSakshi does not use them.
+
+### 2026-11-11 later (uncommitted)
+- **Procurement harvest weeks:** V202611110008 adds harvest_earliest/typical/latest_day to crop_yield_norm (Kharif planning
+  assumptions). The forecast replaces a missing or impossible satellite harvest date with the crop's typical week; new
+  ProcurementRow.calendarAreaHa and a "Week from" column. ML phenology.harvest_date ignores dips before EARLIEST_HARVEST_DAY.
+- **Area-wide stress:** V202611110009 table crop_area_alert; stress.detect_area (>=3 growing same-crop fields, >=60% dropped
+  >=0.15, median drop >=0.15, whole season scanned); routes ml/stress/area/write, stress/area/list, stress/area/action
+  (NOTED/DISMISSED + note, audited). Crop stress page shows "Area-wide drops" cards; dismiss uses a note dialog, not prompt().
+  Kokkirala replay: 0 area alerts (only R2/R5 dropped on 4 Sep). Single-field rule misses them because peer NDVI spread is
+  wide (0.26-0.77); comparing a field's *drop* with peers' drops would be the next improvement.
+- **UI / Telugu:** theme moved to src/theme.ts (themeFor(lang): Telugu base 15px + line height, Telugu DataGrid labels in
+  i18n/gridLocale.ts). Inline pairs via useApp().tx(en, te); short admin labels via i18n/tr.ts phrase table (tr("English")).
+  Distinct nav icons, flat tile headers, phone app bar (icon-only language, no edit/name). Village choice persists in localStorage.
+  Still English: long help paragraphs on admin import screens, model statusReason text, village names without name_te.
+- **Emulator gotcha:** host port 8081 belongs to another project, so the debug app fell back to the APK's packed bundle.
+  The app's dev settings now point to 10.0.2.2:8088 (shared_prefs debug_http_host). Metro must run on 8088.

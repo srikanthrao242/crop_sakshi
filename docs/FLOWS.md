@@ -522,6 +522,17 @@ A satellite-only mismatch is **a reason to inspect, never proof** — the office
 errors (12% wrong crop, 8% inflated area, every FALLOW parcel declared as a crop), stored with `is_simulated = true`;
 the page shows a SIMULATED banner. Code: view `v_insurance_check`, `InsightRepository.insuranceCheck`, `InsuranceTile`.
 
+### 13.1 Uploading declarations (web)
+
+Insurance page → **Upload declarations** (`insurance/upload`, `CS_IMPORT_DATA`: SYS / State Admin). CSV, one row per
+policy: `village_code, survey_number, [subdivision], scheme, policy_ref, [insured_name], crop, insured_area_ha,
+[sum_insured], declared_on`, for the season chosen in the app bar. The policy reference is the key (a re-upload updates).
+Rows are skipped with a reason (unmapped survey number, unknown crop, repeated policy, date far outside the season);
+warnings point at insured area > mapped field +10% and several policies on one survey number. Tick "Simulated" for test
+files: they keep the SIMULATED banner. The dialog offers a SIMULATED Kokkirala sample with deliberate mismatches
+(R2 insured as paddy but verified cotton, R6 insured at 0.45 ha on a 0.20 ha field, R4 paddy vs satellite cotton).
+A flagged row is a reason to send an AEO (button on the row), never proof of fraud.
+
 ## 14. Procurement forecast
 
 Civil Supplies / CCI / markets need to know **how much produce arrives, where and which week**.
@@ -539,6 +550,25 @@ flowchart LR
 The yields (paddy 5.0, maize 4.5, cotton 1.3 t/ha kapas) are **assumptions** flagged `is_assumption`; replace them with
 official crop-cutting-experiment yields per district before real planning. The basis is always shown, so a planner
 knows whether a number rests on verified records or on a model.
+
+## 14.1 Crop stress alerts (decision support)
+
+Every prediction run also looks for **growing fields whose greenness fell abnormally** on a recent image
+(`CropSakshiML/cropsakshi_ml/stress.py`, written via `ml/stress/write`, shown on **Crop stress**):
+
+1. Only fields with a crop, from 20 days after green-up until 30 days before the expected harvest (ripening looks like
+   a drop) and never after an observed harvest; only clear images of the last 21 days.
+2. NDVI must have fallen ≥ 0.15 below the field's own best value in the previous 35 days, **and**
+3. if ≥ 3 same-crop fields in the village were seen on that image, the field must sit ≥ 2 standard deviations below
+   them, so a village-wide dip (haze, cloud edge, weather affecting everyone) does not alert every field;
+   with fewer peers the drop must be ≥ 0.25.
+
+The alert says what it compared (`comparison_basis`). The officer assigns an AEO inspection or dismisses it; the
+system never names a cause. Repeated runs don't duplicate an alert (unique field + image + metric).
+
+Kokkirala Kharif 2026 replay (every 2 weeks, Jul–Nov): **no field-specific alert**. The biggest drops (R5 0.51→0.31,
+R2 0.55→0.37 around 4 Sep) happened in all fields at once, so the peer rule held them back. A village-wide dip is
+itself a signal for decision makers; reporting it as an area alert is a possible next step.
 
 ## 15. Datasets, licences and honesty labels
 

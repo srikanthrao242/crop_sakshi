@@ -79,6 +79,8 @@ export const TaskActions = {
     stress: (seasonId: string, statusCode?: string): R<T.StressAlert[]> => post("stress/list", Payload({ seasonId, statusCode })),
     stressAssign: (alertId: string, assigneeId: string, dueDate?: string): R<string> => post("stress/assign", Payload({ alertId, assigneeId, dueDate })),
     stressDismiss: (alertId: string, note: string): R<boolean> => post("stress/dismiss", Payload({ alertId, note })),
+    areaStress: (seasonId: string): R<T.AreaStressAlert[]> => post("stress/area/list", Payload({ seasonId })),
+    areaStressAction: (alertId: string, action: "NOTED" | "DISMISSED", note: string): R<boolean> => post("stress/area/action", Payload({ alertId, action, note })),
 };
 
 export const DashboardActions = {
@@ -137,6 +139,8 @@ export const CropRecordActions = {
 
 export const InsightActions = {
     areaComparison: (seasonId?: string): R<T.AreaComparison[]> => post("stats/area-comparison", Payload({ seasonId })),
+    insuranceUpload: (req: { seasonId: string; rows: T.InsuranceFileRow[]; source: string; isSimulated: boolean }): R<T.InsuranceFileResult> =>
+        post("insurance/upload", Payload(req)),
     insurance: (seasonId: string, f: { cropCheck?: string; areaCheck?: string; villageId?: string }): R<T.InsuranceCheckResult> =>
         post("insurance/check", Payload({ seasonId, ...f })),
     procurement: (seasonId: string, cropCode?: string): R<T.ProcurementRow[]> => post("procurement/forecast", Payload({ seasonId, cropCode })),

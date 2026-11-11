@@ -43,6 +43,11 @@ const en = {
     floodedBand: "Standing water (below −18 dB)", noRadar: "No radar observations stored for this parcel yet.",
     whyCrop: "Why the model chose this crop", probability: "Probability",
     provisionalNote: "Experimental rules model: a starting point for the farmer or AEO to confirm, not a final answer.",
+    typeVillage: "Type a village name",
+    areaDrops: "Area-wide drops", areaDropsHint: "Most fields of one crop in a village lost greenness on the same image. Possible causes include a dry spell, heavy rain or a pest wave; the system does not guess. Check with the AEO and note what was found.",
+    fieldAlerts: "Single-field alerts", fieldAlertsHint: "A field that lost greenness while its same-crop neighbours did not. Vegetation anomaly flag for inspection — not a disease diagnosis.",
+    fieldsDropped: "fields dropped", greenness: "Greenness (NDVI)", markNoted: "Note finding", whatFound: "What was found (or why dismissed)",
+    notedBy: "Noted by", noAreaDrops: "No area-wide drops this season.", noFieldAlerts: "No single-field alerts this season.",
 };
 export type StringKey = keyof typeof en;
 
@@ -88,6 +93,11 @@ const te: Record<StringKey, string> = {
     floodedBand: "నిలిచిన నీరు (−18 dB కంటే తక్కువ)", noRadar: "ఈ భూమికి ఇంకా రాడార్ పరిశీలనలు లేవు.",
     whyCrop: "మోడల్ ఈ పంటను ఎందుకు ఎంచుకుంది", probability: "సంభావ్యత",
     provisionalNote: "ప్రయోగాత్మక నియమాల మోడల్: రైతు లేదా AEO నిర్ధారించడానికి ఒక ప్రారంభం, తుది సమాధానం కాదు.",
+    typeVillage: "గ్రామం పేరు టైప్ చేయండి",
+    areaDrops: "ప్రాంత వ్యాప్త తగ్గుదల", areaDropsHint: "ఒక గ్రామంలో ఒకే పంట ఉన్న ఎక్కువ పొలాలు ఒకే చిత్రంలో పచ్చదనం కోల్పోయాయి. పొడి వాతావరణం, భారీ వర్షం లేదా పురుగుల దాడి కారణం కావచ్చు; వ్యవస్థ కారణాన్ని ఊహించదు. AEO తో తనిఖీ చేసి కనుగొన్నది నమోదు చేయండి.",
+    fieldAlerts: "ఒకే పొలం హెచ్చరికలు", fieldAlertsHint: "పక్క పొలాలు అదే పంటతో బాగున్నప్పుడు ఈ పొలం పచ్చదనం కోల్పోయింది. తనిఖీ కోసం సూచన మాత్రమే — వ్యాధి నిర్ధారణ కాదు.",
+    fieldsDropped: "పొలాలు తగ్గాయి", greenness: "పచ్చదనం (NDVI)", markNoted: "కనుగొన్నది నమోదు", whatFound: "ఏమి కనుగొన్నారు (లేదా ఎందుకు తోసిపుచ్చారు)",
+    notedBy: "నమోదు చేసినవారు", noAreaDrops: "ఈ సీజన్‌లో ప్రాంత వ్యాప్త తగ్గుదల లేదు.", noFieldAlerts: "ఈ సీజన్‌లో ఒకే పొలం హెచ్చరికలు లేవు.",
 };
 
 export const strings: Record<Lang, Record<StringKey, string>> = { en, te };

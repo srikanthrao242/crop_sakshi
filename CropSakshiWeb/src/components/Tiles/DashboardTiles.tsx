@@ -25,11 +25,11 @@ function Stat({ label, value, sub }: { label: string; value: string; sub?: strin
 }
 
 export function KpiTile() {
-    const { t } = useApp();
+    const { t, tx } = useApp();
     const { data, loading } = useDashboard();
     if (loading && !data) return <LinearProgress sx={{ width: "100%" }} />;
     if (!data) return null;
-    const share = (n: number) => (data.totalParcels ? `${Math.round((n / data.totalParcels) * 100)}% of parcels` : "");
+    const share = (n: number) => (data.totalParcels ? tx(`${Math.round((n / data.totalParcels) * 100)}% of parcels`, `భూములలో ${Math.round((n / data.totalParcels) * 100)}%`) : "");
     return (
         <Box sx={{ width: "100%", p: 1 }}>
             <DemoBanner show={data.demoParcels > 0 || data.illustrativePredictions > 0} />

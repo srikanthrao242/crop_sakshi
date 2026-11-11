@@ -182,4 +182,23 @@ final case class ProcurementRow(
   tonnes: BigDecimal,
   yieldTPerHa: BigDecimal,
   yieldIsAssumption: Boolean,
+  calendarAreaHa: BigDecimal,     // part of areaHa whose harvest week comes from the crop calendar, not the satellite
 )
+
+/** One line of an insurance declaration file from the insurer / scheme portal (uploaded on the Insurance page).
+  * The survey number is matched like every other import: village LGD code + survey number + subdivision. */
+final case class InsuranceFileRow(
+  rowNo: Int,
+  villageCode: String,
+  surveyNumber: String,
+  subdivision: Option[String],
+  scheme: String,
+  policyRef: String,
+  insuredName: Option[String],
+  crop: String,              // code, English or Telugu name
+  insuredAreaHa: BigDecimal,
+  sumInsured: Option[BigDecimal],
+  declaredOn: String,        // yyyy-mm-dd
+)
+final case class InsuranceFileReq(seasonId: UUID, rows: List[InsuranceFileRow], source: String, isSimulated: Boolean)
+final case class InsuranceFileResult(added: Int, updated: Int, skipped: List[FarmerProblem], warnings: List[FarmerProblem])

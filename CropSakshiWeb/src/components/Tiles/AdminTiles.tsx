@@ -10,6 +10,7 @@ import { useAuth } from "../../context/AuthContext";
 import { useNotify } from "../../context/NotifyContext";
 import { useLoad } from "../Common/useLoad";
 import { MlRunPanel } from "./MlRunPanel";
+import { tr } from "../../i18n/tr";
 
 export function RolesTile() {
     const { lang } = useApp();
@@ -38,7 +39,7 @@ export function RolesTile() {
                 ))}
             </List>
             <Box sx={{ flex: 1, p: 1, overflow: "auto", columns: "260px" }}>
-                {!groupId && <Typography sx={{ color: "text.secondary" }}>Select a role</Typography>}
+                {!groupId && <Typography sx={{ color: "text.secondary" }}>{tr("Select a role")}</Typography>}
                 {groupId && (all.data ?? []).map(p => (
                     <FormControlLabel key={p.id} sx={{ display: "flex", breakInside: "avoid" }} label={<span title={p.code}>{p.displayName}</span>}
                         control={<Checkbox size="small" checked={granted.has(p.id)} disabled={!has("CS_EDIT_PERMISSIONS")} onChange={() => toggle(p.id)} />} />
@@ -64,19 +65,19 @@ export function DictionaryTile() {
         op.then(r => { notify.success(r.message); setEdit(null); setReload(x => x + 1); }).catch(notify.error);
     };
     const cols: GridColDef<DictionaryEntry>[] = [
-        { field: "code", headerName: "Code", width: 170 },
-        { field: "displayName", headerName: "English", flex: 1 },
+        { field: "code", headerName: tr("Code"), width: 170 },
+        { field: "displayName", headerName: tr("English"), flex: 1 },
         { field: "displayNameTe", headerName: "తెలుగు", flex: 1 },
-        { field: "sortOrder", headerName: "Order", width: 80 },
-        { field: "active", headerName: "Active", width: 80, type: "boolean" },
+        { field: "sortOrder", headerName: tr("Order"), width: 80 },
+        { field: "active", headerName: tr("Active"), width: 80, type: "boolean" },
     ];
     return (
         <Box sx={{ width: "100%", display: "flex", flexDirection: "column" }}>
             <Stack direction="row" spacing={1} sx={{ p: 1 }}>
-                <TextField size="small" select label="Dictionary" value={typeCode} onChange={e => setTypeCode(e.target.value)} sx={{ minWidth: 260 }}>
+                <TextField size="small" select label={tr("Dictionary")} value={typeCode} onChange={e => setTypeCode(e.target.value)} sx={{ minWidth: 260 }}>
                     {(types.data ?? []).map(d => <MenuItem key={d.code} value={d.code}>{d.displayName ?? d.code}</MenuItem>)}
                 </TextField>
-                {has("CS_EDIT_DICTIONARY") && <Button variant="contained" onClick={() => setEdit({ active: true, sortOrder: 100 })}>Add</Button>}
+                {has("CS_EDIT_DICTIONARY") && <Button variant="contained" onClick={() => setEdit({ active: true, sortOrder: 100 })}>{tr("Add")}</Button>}
             </Stack>
             <DataGrid sx={{ border: 0 }} rows={entries.data ?? []} columns={cols} loading={entries.loading} density="compact" hideFooter
                 onRowClick={p => has("CS_EDIT_DICTIONARY") && setEdit(p.row)} />
@@ -85,14 +86,14 @@ export function DictionaryTile() {
                     <DialogTitle>{edit.id ? "Edit entry" : "New entry"}</DialogTitle>
                     <DialogContent>
                         <Stack spacing={2} sx={{ mt: 1 }}>
-                            <TextField label="Code" value={edit.code ?? ""} disabled={!!edit.id} onChange={e => setEdit({ ...edit, code: e.target.value })} />
-                            <TextField label="English" value={edit.displayName ?? ""} onChange={e => setEdit({ ...edit, displayName: e.target.value })} />
+                            <TextField label={tr("Code")} value={edit.code ?? ""} disabled={!!edit.id} onChange={e => setEdit({ ...edit, code: e.target.value })} />
+                            <TextField label={tr("English")} value={edit.displayName ?? ""} onChange={e => setEdit({ ...edit, displayName: e.target.value })} />
                             <TextField label="తెలుగు" value={edit.displayNameTe ?? ""} onChange={e => setEdit({ ...edit, displayNameTe: e.target.value })} />
-                            <TextField label="Order" type="number" value={edit.sortOrder ?? 0} onChange={e => setEdit({ ...edit, sortOrder: Number(e.target.value) })} />
-                            {edit.id && <FormControlLabel control={<Switch checked={edit.active ?? true} onChange={e => setEdit({ ...edit, active: e.target.checked })} />} label="Active" />}
+                            <TextField label={tr("Order")} type="number" value={edit.sortOrder ?? 0} onChange={e => setEdit({ ...edit, sortOrder: Number(e.target.value) })} />
+                            {edit.id && <FormControlLabel control={<Switch checked={edit.active ?? true} onChange={e => setEdit({ ...edit, active: e.target.checked })} />} label={tr("Active")} />}
                         </Stack>
                     </DialogContent>
-                    <DialogActions><Button onClick={() => setEdit(null)}>Cancel</Button><Button variant="contained" onClick={save}>Save</Button></DialogActions>
+                    <DialogActions><Button onClick={() => setEdit(null)}>{tr("Cancel")}</Button><Button variant="contained" onClick={save}>{tr("Save")}</Button></DialogActions>
                 </Dialog>
             )}
         </Box>
@@ -103,11 +104,11 @@ export function AuditTile() {
     const [page, setPage] = useState<GridPaginationModel>({ page: 0, pageSize: 50 });
     const { data, loading } = useLoad(() => PermissionActions.audit(undefined, page.pageSize, page.page * page.pageSize), [page]);
     const cols: GridColDef<AuditEntry>[] = [
-        { field: "occurredAt", headerName: "When", width: 180, valueFormatter: p => new Date(p.value as string).toLocaleString("en-IN") },
-        { field: "actorName", headerName: "Who", width: 180 },
-        { field: "action", headerName: "Action", width: 180 },
-        { field: "entity", headerName: "Entity", width: 150 },
-        { field: "detail", headerName: "Detail", flex: 1, valueGetter: p => JSON.stringify(p.value) },
+        { field: "occurredAt", headerName: tr("When"), width: 180, valueFormatter: p => new Date(p.value as string).toLocaleString("en-IN") },
+        { field: "actorName", headerName: tr("Who"), width: 180 },
+        { field: "action", headerName: tr("Action"), width: 180 },
+        { field: "entity", headerName: tr("Entity"), width: 150 },
+        { field: "detail", headerName: tr("Detail"), flex: 1, valueGetter: p => JSON.stringify(p.value) },
     ];
     return <DataGrid sx={{ border: 0, width: "100%" }} rows={data?.payload ?? []} columns={cols} loading={loading} density="compact"
         paginationMode="server" rowCount={data?.totalCount ?? 0} paginationModel={page} onPaginationModelChange={setPage} pageSizeOptions={[50, 100]} />;
@@ -141,7 +142,7 @@ function TrainingReadinessCard({ r }: { r: TrainingReadiness }) {
         : "Not enough labelled fields yet";
     return (
         <Box sx={{ pb: 1.5 }}>
-            <Typography variant="overline" sx={{ color: INK.secondary }}>Training readiness</Typography>
+            <Typography variant="overline" sx={{ color: INK.secondary }}>{tr("Training readiness")}</Typography>
             <Typography variant="body2" sx={{ fontWeight: 600 }}>{headline}</Typography>
             <Typography variant="caption" component="div" sx={{ color: INK.secondary, mb: 1 }}>
                 {r.officerVerified} field(s) verified by AEO/MAO in {r.villages} village(s) · {r.fromRecords} more from past records · {r.farmerConfirmed} confirmed only by the farmer

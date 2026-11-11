@@ -119,6 +119,14 @@ class CropSakshiClient:
             total["reviewTasksCreated"] += r["reviewTasksCreated"]
         return total
 
+    def write_stress(self, alerts: list[dict]) -> int:
+        """Returns how many alerts were new (the backend ignores repeats of the same field, image and metric)."""
+        return self.post("ml/stress/write", alerts)["written"]
+
+    def write_area_stress(self, alerts: list[dict]) -> int:
+        """Area-wide drops (village + crop + image); returns how many were new."""
+        return self.post("ml/stress/area/write", alerts)["written"]
+
     def start_job(self, type_code: str, params: dict, idempotency_key: str | None = None) -> dict:
         return self.post("ml/job/start", {"typeCode": type_code, "params": params, "idempotencyKey": idempotency_key})
 

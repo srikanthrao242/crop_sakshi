@@ -273,6 +273,26 @@ final case class StressAlertDto(
 final case class StressQuery(seasonId: UUID, statusCode: Option[String])
 final case class StressAssignReq(alertId: UUID, assigneeId: UUID, dueDate: Option[LocalDate])
 final case class StressDismissReq(alertId: UUID, note: String)
+/** Area-wide drop shown on the Crop stress page (crop_area_alert). */
+final case class AreaStressAlertDto(
+  id: UUID,
+  villageId: UUID,
+  villageName: String,
+  mandalName: String,
+  cropCode: String,
+  observedOn: String,
+  fieldsSeen: Int,
+  fieldsDropped: Int,
+  medianBefore: Option[BigDecimal],
+  medianNow: Option[BigDecimal],
+  comparisonBasis: Option[String],
+  statusCode: String,
+  note: Option[String],
+  actionedBy: Option[String],
+  actionedAt: Option[String],
+)
+/** NOTED (officer checked; note says what they found) or DISMISSED (not a real crop problem, e.g. haze). */
+final case class AreaStressActionReq(alertId: UUID, action: String, note: String)
 
 // ---------------------------------------------------------------- Dashboard
 final case class DashboardReq(seasonId: UUID, districtId: Option[UUID], mandalId: Option[UUID], villageId: Option[UUID])

@@ -22,6 +22,8 @@ trait MlRepository {
   def upsertObservation(session: CSSession, req: ObservationUpsert): Task[UUID]
   def writeFeatures(session: CSSession, rows: List[FeatureWrite]): Task[FeatureWriteResult]
   def series(session: CSSession, req: FeatureSeriesReq): Task[List[FeaturePoint]]
+  def writeStress(session: CSSession, rows: List[StressWrite]): Task[Int]
+  def writeAreaStress(session: CSSession, rows: List[AreaStressWrite]): Task[Int]
   def labels(session: CSSession, req: LabelReq): Task[List[TrainingLabel]]
   def readiness(session: CSSession, req: LabelReq): Task[TrainingReadiness]
   def registerModel(session: CSSession, req: ModelRegister): Task[ModelVersionDto]
@@ -154,6 +156,47 @@ final case class MlRepositoryImpl(db: Db, scope: ScopeRepository, audit: AuditRe
                       ORDER BY f.parcel_id, o.acquired_at""".as[FeaturePoint],
               )
     } yield rows.toList
+
+  /** New alerts start as NEW on the Crop stress page; a repeat of the same field, image and metric is ignored. */
+  override def writeStress(session: CSSession, rows: List[StressWrite]): Task[Int] =
+    for {
+      _ <- ZIO.fail(CSError.Validation(s"At most ${MlRepository.MaxFeatureBatch} alerts per call")).when(rows.size > MlRepository.MaxFeatureBatch)
+      _ <- ZIO.fail(CSError.Validation("metric must be 1-40 characters")).when(rows.exists(r => r.metric.isBlank || r.metric.length > 40))
+      _ <- requireParcels(session, rows.map(_.parcelId).toSet)
+      n <- db.tx(for {
+             st <- Dict.id(Dict.AlertStatus, "NEW")
+             ns <- DBIO.sequence(rows.map { r =>
+                     val basis = r.comparisonBasis.map(_.take(300))
+                     sqlu"""INSERT INTO crop_stress_alert (parcel_id, season_id, observation_id, metric, observed_value, expected_value,
+                                                           z_score, comparison_basis, dict_alert_status_id, is_illustrative)
+                            SELECT ${r.parcelId}, ${r.seasonId}, ${r.observationId}, ${r.metric}, ${r.observedValue}, ${r.expectedValue},
+                                   ${r.zScore}, $basis, $st, p.is_demo FROM land_parcel p WHERE p.id = ${r.parcelId}
+                            ON CONFLICT (parcel_id, season_id, observation_id, metric) WHERE observation_id IS NOT NULL DO NOTHING"""
+                   })
+           } yield ns.sum)
+    } yield n
+
+  /** Area-wide drops start as NEW; a repeat of the same village, crop and image date is ignored. */
+  override def writeAreaStress(session: CSSession, rows: List[AreaStressWrite]): Task[Int] =
+    for {
+      _       <- ZIO.fail(CSError.Validation(s"At most ${MlRepository.MaxFeatureBatch} alerts per call")).when(rows.size > MlRepository.MaxFeatureBatch)
+      _       <- ZIO.fail(CSError.Validation("observedOn must be yyyy-mm-dd")).when(rows.exists(r => !r.observedOn.matches("\\d{4}-\\d{2}-\\d{2}")))
+      _       <- ZIO.fail(CSError.Validation("fieldsDropped must be between 0 and fieldsSeen"))
+                   .when(rows.exists(r => r.fieldsSeen <= 0 || r.fieldsDropped < 0 || r.fieldsDropped > r.fieldsSeen))
+      mine    <- scope.villageIds(session)
+      _       <- ZIO.fail(CSError.OutOfScope("Village")).when(rows.exists(r => !mine.contains(r.villageId)))
+      n       <- db.tx(for {
+                   st <- Dict.id(Dict.AlertStatus, "NEW")
+                   ns <- DBIO.sequence(rows.map { r =>
+                           val basis = r.comparisonBasis.map(_.take(300))
+                           sqlu"""INSERT INTO crop_area_alert (village_id, season_id, dict_crop_id, observed_on, fields_seen, fields_dropped,
+                                                               median_before, median_now, comparison_basis, dict_alert_status_id)
+                                  SELECT ${r.villageId}, ${r.seasonId}, c.id, ${r.observedOn}::date, ${r.fieldsSeen}, ${r.fieldsDropped},
+                                         ${r.medianBefore}, ${r.medianNow}, $basis, $st FROM dict_crop c WHERE c.code = ${r.cropCode}
+                                  ON CONFLICT (village_id, season_id, dict_crop_id, observed_on) DO NOTHING"""
+                         })
+                 } yield ns.sum)
+    } yield n
 
   override def labels(session: CSSession, req: LabelReq): Task[List[TrainingLabel]] =
     scope.villageIds(session).flatMap { villages =>

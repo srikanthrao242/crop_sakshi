@@ -163,6 +163,12 @@ object TaskRoutes {
     Secure.post[SimpleRequest[StressDismissReq], SimpleResponse[Boolean]]("stress/dismiss", "Crop stress", CS_EDIT_STRESS)((s, r) =>
       repo.flatMap(_.stressDismiss(s, r.payload)).map(SimpleResponse(_, "Alert dismissed")),
     ),
+    Secure.post[SimpleRequest[StressQuery], SimpleResponse[List[AreaStressAlertDto]]]("stress/area/list", "Crop stress", CS_VIEW_STRESS)((s, r) =>
+      repo.flatMap(_.areaStressList(s, r.payload)).map(SimpleResponse(_)),
+    ),
+    Secure.post[SimpleRequest[AreaStressActionReq], SimpleResponse[Boolean]]("stress/area/action", "Crop stress", CS_EDIT_STRESS)((s, r) =>
+      repo.flatMap(_.areaStressAction(s, r.payload)).map(SimpleResponse(_, if (r.payload.action == "NOTED") "Noted" else "Alert dismissed")),
+    ),
   )
 }
 
@@ -191,6 +197,12 @@ object MlRoutes {
     ),
     Secure.post[SimpleRequest[FeatureSeriesReq], SimpleResponse[List[FeaturePoint]]]("ml/features/series", Tag, CS_MANAGE_JOBS, CS_VIEW_SATELLITE)(
       (s, r) => repo.flatMap(_.series(s, r.payload)).map(SimpleResponse(_)),
+    ),
+    Secure.post[SimpleRequest[List[StressWrite]], SimpleResponse[FeatureWriteResult]]("ml/stress/write", Tag, CS_MANAGE_JOBS)((s, r) =>
+      repo.flatMap(_.writeStress(s, r.payload)).map(n => SimpleResponse(FeatureWriteResult(n))),
+    ),
+    Secure.post[SimpleRequest[List[AreaStressWrite]], SimpleResponse[FeatureWriteResult]]("ml/stress/area/write", Tag, CS_MANAGE_JOBS)((s, r) =>
+      repo.flatMap(_.writeAreaStress(s, r.payload)).map(n => SimpleResponse(FeatureWriteResult(n))),
     ),
     Secure.post[SimpleRequest[LabelReq], SimpleResponse[List[TrainingLabel]]]("ml/labels", Tag, CS_MANAGE_JOBS)((s, r) =>
       repo.flatMap(_.labels(s, r.payload)).map(SimpleResponse(_)),
@@ -254,6 +266,9 @@ object InsightRoutes {
     ),
     Secure.post[SimpleRequest[List[InsuranceImportRow]], SimpleResponse[ImportCount]]("insurance/import", "Insurance", CS_IMPORT_DATA)((s, r) =>
       repo.flatMap(_.importInsurance(s, r.payload)).map(SimpleResponse(_)),
+    ),
+    Secure.post[SimpleRequest[InsuranceFileReq], SimpleResponse[InsuranceFileResult]]("insurance/upload", "Insurance", CS_IMPORT_DATA)((s, r) =>
+      ZIO.serviceWithZIO[InsuranceUploadRepository](_.importFile(s, r.payload)).map(SimpleResponse(_, "Insurance declarations imported")),
     ),
     Secure.post[SimpleRequest[InsuranceCheckReq], SimpleResponse[InsuranceCheckResult]]("insurance/check", "Insurance", CS_VIEW_INSURANCE)((s, r) =>
       repo.flatMap(_.insuranceCheck(s, r.payload)).map(SimpleResponse(_)),

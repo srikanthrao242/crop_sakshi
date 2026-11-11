@@ -9,6 +9,7 @@ import { useNotify } from "../../context/NotifyContext";
 import { INK, STATUS } from "../Common/viz";
 import { useLoad } from "../Common/useLoad";
 import { fmtDate } from "./GeographyTiles";
+import { tr } from "../../i18n/tr";
 
 /* Seasons — walkthrough step 5.
  * A season (e.g. Kharif 2026-27) is what farmers book crops against and what satellite runs, verification and reports are
@@ -56,7 +57,7 @@ function SeasonCard({ s, canEdit, onChanged, onEdit }: { s: SeasonDetail; canEdi
                     </Typography>
                     <Box sx={{ mt: 1.5, maxWidth: 520 }}>
                         <Stack direction="row" sx={{ justifyContent: "space-between" }}>
-                            <Typography variant="body2">Survey numbers with a crop booked (your area)</Typography>
+                            <Typography variant="body2">{tr("Survey numbers with a crop booked (your area)")}</Typography>
                             <Typography variant="body2" sx={{ fontWeight: 600 }}>{s.parcelsBooked.toLocaleString("en-IN")} / {s.parcelsInArea.toLocaleString("en-IN")} · {pct}%</Typography>
                         </Stack>
                         <LinearProgress variant="determinate" value={pct} sx={{ height: 6, borderRadius: 3, my: 0.5 }} />
@@ -72,7 +73,7 @@ function SeasonCard({ s, canEdit, onChanged, onEdit }: { s: SeasonDetail; canEdi
                                 {s.bookingOpen ? "Close booking" : "Open booking"}
                             </Button>
                         )}
-                        <Button variant="text" onClick={onEdit}>Change dates</Button>
+                        <Button variant="text" onClick={onEdit}>{tr("Change dates")}</Button>
                     </Stack>
                 )}
             </Stack>
@@ -105,18 +106,18 @@ function SeasonDialog({ season, existing, onClose }: { season: SeasonDetail | nu
                 <Stack spacing={2} sx={{ mt: 1 }}>
                     {!season && (
                         <Stack direction="row" spacing={2}>
-                            <TextField select label="Season" value={code} sx={{ flex: 1 }} onChange={e => pick(e.target.value, year)}>
+                            <TextField select label={tr("Season")} value={code} sx={{ flex: 1 }} onChange={e => pick(e.target.value, year)}>
                                 {(dict.CS_SEASON_TYPE ?? []).map(t => <MenuItem key={t.code} value={t.code}>{label("CS_SEASON_TYPE", t.code)}</MenuItem>)}
                             </TextField>
-                            <TextField select label="Agricultural year" value={year} sx={{ flex: 1 }} onChange={e => pick(code, Number(e.target.value))}>
+                            <TextField select label={tr("Agricultural year")} value={year} sx={{ flex: 1 }} onChange={e => pick(code, Number(e.target.value))}>
                                 {years.map(y => <MenuItem key={y} value={y}>{agriYear(y)}</MenuItem>)}
                             </TextField>
                         </Stack>
                     )}
                     <Stack direction="row" spacing={2}>
-                        <TextField type="date" label="Starts" value={dates[0]} sx={{ flex: 1 }} InputLabelProps={{ shrink: true }}
+                        <TextField type="date" label={tr("Starts")} value={dates[0]} sx={{ flex: 1 }} InputLabelProps={{ shrink: true }}
                             onChange={e => setDates([e.target.value, dates[1]])} />
-                        <TextField type="date" label="Ends" value={dates[1]} sx={{ flex: 1 }} InputLabelProps={{ shrink: true }} error={!datesOk}
+                        <TextField type="date" label={tr("Ends")} value={dates[1]} sx={{ flex: 1 }} InputLabelProps={{ shrink: true }} error={!datesOk}
                             helperText={!datesOk ? "Must be after the start" : " "} onChange={e => setDates([dates[0], e.target.value])} />
                     </Stack>
                     <Typography variant="body2" sx={{ color: INK.secondary }}>
@@ -131,7 +132,7 @@ function SeasonDialog({ season, existing, onClose }: { season: SeasonDetail | nu
                 </Stack>
             </DialogContent>
             <DialogActions>
-                <Button onClick={() => onClose(false)}>Cancel</Button>
+                <Button onClick={() => onClose(false)}>{tr("Cancel")}</Button>
                 <Button variant="contained" disabled={!datesOk || duplicate} onClick={save}>{season ? "Save" : "Create season"}</Button>
             </DialogActions>
         </Dialog>
@@ -156,8 +157,8 @@ export function SeasonsTile() {
                         A season is what farmers book crops against and what satellite runs and reports are grouped by.
                         Farmers can report a crop only while its booking is open.
                     </Typography>
-                    <FormControlLabel control={<Switch size="small" checked={retired} onChange={e => setRetired(e.target.checked)} />} label="Show retired" />
-                    {canEdit && <Button variant="contained" startIcon={<AddIcon />} onClick={() => setEditing("new")}>New season</Button>}
+                    <FormControlLabel control={<Switch size="small" checked={retired} onChange={e => setRetired(e.target.checked)} />} label={tr("Show retired")} />
+                    {canEdit && <Button variant="contained" startIcon={<AddIcon />} onClick={() => setEditing("new")}>{tr("New season")}</Button>}
                 </Stack>
                 {list.loading && <LinearProgress />}
                 {!list.loading && seasons.length === 0 && (

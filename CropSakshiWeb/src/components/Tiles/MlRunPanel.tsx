@@ -8,6 +8,7 @@ import { useApp } from "../../context/AppContext";
 import { useAuth } from "../../context/AuthContext";
 import { useNotify } from "../../context/NotifyContext";
 import { INK, STATUS } from "../Common/viz";
+import { tr } from "../../i18n/tr";
 
 /* Start the satellite update and model training from the web (replaces the command line for day-to-day use).
  * browser -> backend (permission + area check, audit) -> geo/ML service (does the work, records a processing job).
@@ -33,6 +34,8 @@ function describe(run: MlRun): string {
     if ((i.scenesFailed?.length ?? 0) + (i.radarScenesFailed?.length ?? 0)) parts.push(`${(i.scenesFailed?.length ?? 0) + (i.radarScenesFailed?.length ?? 0)} scene(s) failed`);
     if (p) parts.push(`${p.written ?? 0} prediction(s)` + (p.byStatus ? ` (${Object.entries(p.byStatus).map(([k, v]) => `${k} ${v}`).join(", ")})` : ""));
     if (p?.reviewTasksCreated) parts.push(`${p.reviewTasksCreated} inspection task(s)`);
+    if (p?.stressAlerts != null) parts.push(`${p.stressAlerts} stress alert(s)${p.stressAlertsNew ? `, ${p.stressAlertsNew} new (see Crop stress)` : ""}`);
+    if (p?.areaAlerts) parts.push(`${p.areaAlerts} area-wide drop(s)${p.areaAlertsNew ? `, ${p.areaAlertsNew} new (see Crop stress)` : ""}`);
     return parts.join(" · ") || "Done";
 }
 
@@ -82,39 +85,39 @@ export function MlRunPanel({ onFinished }: { onFinished: () => void }) {
             <Stack direction={{ xs: "column", lg: "row" }} spacing={3} divider={<Box sx={{ borderLeft: { lg: `1px solid ${INK.grid}` } }} />}>
                 {canRun && (
                     <Box sx={{ flex: 3 }}>
-                        <Typography variant="subtitle2">Satellite update</Typography>
+                        <Typography variant="subtitle2">{tr("Satellite update")}</Typography>
                         <Typography variant="caption" component="div" sx={{ color: INK.secondary, mb: 1 }}>
                             Fetches new Sentinel-2 and radar images for the season, reads every mapped field, and{" "}
                             {ended ? "stops there: this season has ended, so its imagery is used for training only." : "writes crop predictions (and inspection tasks where unsure)."}
                             {" "}Takes a few minutes per village.
                         </Typography>
                         <Stack direction={{ xs: "column", sm: "row" }} spacing={1.5} alignItems={{ sm: "center" }}>
-                            <TextField select size="small" label="Season" value={seasonId} onChange={e => setSeasonId(e.target.value)} sx={{ minWidth: 200 }}>
+                            <TextField select size="small" label={tr("Season")} value={seasonId} onChange={e => setSeasonId(e.target.value)} sx={{ minWidth: 200 }}>
                                 {seasons.map(s => <MenuItem key={s.id} value={s.id}>{label("CS_SEASON_TYPE", s.seasonCode) || s.seasonName} {s.agriYear}</MenuItem>)}
                             </TextField>
-                            <TextField select size="small" label="Where" value={where} onChange={e => setWhere(e.target.value as any)} sx={{ minWidth: 220 }}>
+                            <TextField select size="small" label={tr("Where")} value={where} onChange={e => setWhere(e.target.value as any)} sx={{ minWidth: 220 }}>
                                 <MenuItem value="village" disabled={!village}>{village ? `${village.name} (selected village)` : "Selected village"}</MenuItem>
-                                <MenuItem value="all">Every village in my area with fields</MenuItem>
+                                <MenuItem value="all">{tr("Every village in my area with fields")}</MenuItem>
                             </TextField>
                             <FormControlLabel control={<Checkbox size="small" checked={reprocess} onChange={e => setReprocess(e.target.checked)} />}
-                                label={<Typography variant="body2">Re-read images already done</Typography>} />
-                            <Button variant="contained" startIcon={<PlayArrowIcon />} disabled={!seasonId || busy || !!down} onClick={startSeason}>Run</Button>
+                                label={<Typography variant="body2">{tr("Re-read images already done")}</Typography>} />
+                            <Button variant="contained" startIcon={<PlayArrowIcon />} disabled={!seasonId || busy || !!down} onClick={startSeason}>{tr("Run")}</Button>
                         </Stack>
                     </Box>
                 )}
                 {canTrain && (
                     <Box sx={{ flex: 2 }}>
-                        <Typography variant="subtitle2">Train crop model</Typography>
+                        <Typography variant="subtitle2">{tr("Train crop model")}</Typography>
                         <Typography variant="caption" component="div" sx={{ color: INK.secondary, mb: 1 }}>
                             Learns from verified fields (and, if ticked, past records / farmer confirmations). Released only if it passes on
                             officer-verified fields; otherwise saved as experimental. Check Training readiness first.
                         </Typography>
                         <Stack direction={{ xs: "column", sm: "row" }} spacing={1} alignItems={{ sm: "center" }}>
                             <FormControlLabel control={<Checkbox size="small" checked={records} onChange={e => setRecords(e.target.checked)} />}
-                                label={<Typography variant="body2">Past crop records</Typography>} />
+                                label={<Typography variant="body2">{tr("Past crop records")}</Typography>} />
                             <FormControlLabel control={<Checkbox size="small" checked={farmer} onChange={e => setFarmer(e.target.checked)} />}
-                                label={<Typography variant="body2">Farmer-confirmed</Typography>} />
-                            <Button variant="outlined" startIcon={<SchoolIcon />} disabled={busy || !!down} onClick={startTrain}>Train</Button>
+                                label={<Typography variant="body2">{tr("Farmer-confirmed")}</Typography>} />
+                            <Button variant="outlined" startIcon={<SchoolIcon />} disabled={busy || !!down} onClick={startTrain}>{tr("Train")}</Button>
                         </Stack>
                     </Box>
                 )}
@@ -131,10 +134,10 @@ export function MlRunPanel({ onFinished }: { onFinished: () => void }) {
                             {run.state === "FAILED" && ` · ${run.error?.startsWith("NotEnoughLabels:") ? `Not enough labelled fields to train: ${run.error.slice(16).trim()}` : run.error}`}
                         </Typography>
                     </Stack>
-                    {run.state === "RUNNING" && <Typography variant="caption" sx={{ color: INK.muted }}>You can leave this page; the job keeps running and appears in the list below.</Typography>}
+                    {run.state === "RUNNING" && <Typography variant="caption" sx={{ color: INK.muted }}>{tr("You can leave this page; the job keeps running and appears in the list below.")}</Typography>}
                 </Box>
             )}
-            {!run && status?.busy && <Typography variant="caption" sx={{ color: INK.secondary, display: "block", mt: 1 }}>A job is already running (started elsewhere); see the list below.</Typography>}
+            {!run && status?.busy && <Typography variant="caption" sx={{ color: INK.secondary, display: "block", mt: 1 }}>{tr("A job is already running (started elsewhere); see the list below.")}</Typography>}
         </Box>
     );
 }
