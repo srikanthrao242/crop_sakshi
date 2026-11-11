@@ -1,8 +1,10 @@
 import { Box, Button, Checkbox, Dialog, DialogActions, DialogContent, DialogTitle, FormControlLabel, List, ListItemButton, ListItemText, MenuItem, Stack, Switch, TextField, Typography } from "@mui/material";
 import { DataGrid, GridColDef, GridPaginationModel } from "@mui/x-data-grid";
 import { useEffect, useState } from "react";
-import { DictionaryActions, GeographyActions, PermissionActions, UserActions } from "../../api/actions/Actions";
-import { AuditEntry, CreateUserReq, DictionaryEntry, GeoUnit, UserSummary } from "../../api/Types";
+import { DictionaryActions, GeographyActions, PermissionActions, PredictionActions, SatelliteActions, UserActions } from "../../api/actions/Actions";
+import { AuditEntry, CreateUserReq, DictionaryEntry, GeoUnit, JobDto, UserSummary } from "../../api/Types";
+import { Chip } from "@mui/material";
+import { INK, STATUS } from "../Common/viz";
 import { useApp } from "../../context/AppContext";
 import { useAuth } from "../../context/AuthContext";
 import { useNotify } from "../../context/NotifyContext";
@@ -191,4 +193,51 @@ export function AuditTile() {
     ];
     return <DataGrid sx={{ border: 0, width: "100%" }} rows={data?.payload ?? []} columns={cols} loading={loading} density="compact"
         paginationMode="server" rowCount={data?.totalCount ?? 0} paginationModel={page} onPaginationModelChange={setPage} pageSizeOptions={[50, 100]} />;
+}
+
+const JOB_COLOR: Record<string, string> = { SUCCEEDED: STATUS.good, RUNNING: STATUS.warning, QUEUED: STATUS.neutral, FAILED: STATUS.critical };
+const fmt = (v?: string) => (v ? new Date(v).toLocaleString("en-IN") : "");
+const summarise = (j: JobDto) => {
+    if (j.error) return j.error.split("\n")[0];
+    const r = j.result ?? {};
+    const parts = Object.entries(r).filter(([, v]) => typeof v !== "object" || v === null).map(([k, v]) => `${k}: ${v}`);
+    for (const k of ["byStatus", "byCrop"]) if (r[k]) parts.push(`${k}: ${Object.entries(r[k] as Record<string, number>).map(([a, b]) => `${a} ${b}`).join(", ")}`);
+    return parts.join(" · ");
+};
+
+/** Geo/ML processing runs recorded by CropSakshiML (processing_job) and the registered model versions. */
+export function JobsTile() {
+    const { t, label, refreshKey } = useApp();
+    const jobs = useLoad(() => SatelliteActions.jobs(undefined, 100).then(r => r.payload), [refreshKey]);
+    const models = useLoad(() => PredictionActions.models().then(r => r.payload), [refreshKey]);
+    const cols: GridColDef<JobDto>[] = [
+        { field: "createdAt", headerName: t("started"), width: 170, valueFormatter: p => fmt(p.value as string) },
+        { field: "typeCode", headerName: t("type"), width: 190, valueGetter: p => label("CS_JOB_TYPE", p.value) },
+        { field: "statusCode", headerName: t("status"), width: 130, renderCell: p => (
+            <Chip size="small" variant="outlined" label={label("CS_JOB_STATUS", p.value)} sx={{ borderColor: JOB_COLOR[p.value] ?? INK.muted, color: INK.primary }}
+                icon={<span style={{ width: 8, height: 8, borderRadius: 4, marginLeft: 8, background: JOB_COLOR[p.value] ?? INK.muted }} />} />) },
+        { field: "finishedAt", headerName: t("finished"), width: 170, valueFormatter: p => fmt(p.value as string) },
+        { field: "createdBy", headerName: t("by"), width: 120 },
+        { field: "result", headerName: t("result"), flex: 1, minWidth: 260, valueGetter: p => summarise(p.row) },
+    ];
+    return (
+        <Box sx={{ width: "100%", display: "flex", flexDirection: { xs: "column", md: "row" } }}>
+            <Box sx={{ flex: 1, minWidth: 0, minHeight: 300 }}>
+                <DataGrid sx={{ border: 0 }} rows={jobs.data ?? []} columns={cols} loading={jobs.loading} density="compact" pageSizeOptions={[25, 50, 100]}
+                    initialState={{ pagination: { paginationModel: { pageSize: 25 } } }} />
+            </Box>
+            <Box sx={{ width: { md: 300 }, borderLeft: { md: `1px solid ${INK.grid}` }, p: 1.5, overflow: "auto" }}>
+                <Typography variant="overline" sx={{ color: INK.secondary }}>{t("models")}</Typography>
+                {(models.data ?? []).map(m => (
+                    <Box key={m.id} sx={{ py: 1, borderBottom: `1px solid ${INK.grid}` }}>
+                        <Typography variant="body2" sx={{ fontWeight: 600 }}>{m.name} {m.version}</Typography>
+                        <Typography variant="caption" component="div" sx={{ color: INK.secondary }}>{m.algorithm}</Typography>
+                        <Typography variant="caption" component="div" sx={{ color: INK.muted }}>{m.cropClasses.map(c => label("CS_CROP", c)).join(", ")}</Typography>
+                        {m.trainingData && <Typography variant="caption" component="div" sx={{ color: INK.muted }}>{m.trainingData}</Typography>}
+                        {m.isExperimental && <Chip size="small" variant="outlined" sx={{ mt: 0.5 }} label={t("experimental")} />}
+                    </Box>
+                ))}
+            </Box>
+        </Box>
+    );
 }

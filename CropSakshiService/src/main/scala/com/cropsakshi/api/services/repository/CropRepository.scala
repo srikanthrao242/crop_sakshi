@@ -246,6 +246,7 @@ final case class CropRepositoryImpl(db: Db, scope: ScopeRepository, audit: Audit
                                  confidence = p.confidence, probabilities = p.probabilities, dictPredictionStatusId = status,
                                  statusReason = p.statusReason, evidenceCutoff = p.evidenceCutoff.sql, observationCount = p.observationCount,
                                  validPixelCount = p.validPixelCount, isIllustrative = p.isIllustrative, createdAt = now(),
+                                 expectedHarvestDate = p.expectedHarvestDate.map(_.sql),
                                )
                      review  = p.statusCode == "NEEDS_REVIEW" || (p.statusCode == "PREDICTED" && p.confidence.exists(_ < CropRepository.ReviewConfidence))
                      task   <- if (review) TaskRepository.openTask(p.parcelId, p.seasonId, "LOW_CONFIDENCE", Some(id), None, None, None, 2)

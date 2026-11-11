@@ -24,6 +24,19 @@ const en = {
     newUser: "New user", fullName: "Full name", phone: "Mobile (+91…)", role: "Role", scope: "Area scope", active: "Active",
     observations: "Observations", evidenceCutoff: "Evidence up to", note: "Note", crop: "Crop",
     mine: "Only mine", all: "All",
+    satellite: "Satellite evidence (Sentinel-2 NDVI)", jobs: "Processing jobs", clearScene: "Clear scene",
+    cloudyScene: "Cloudy / excluded", table: "Table", chart: "Chart", date: "Date", cloud: "Cloud", pixels: "Pixels",
+    noImagery: "No satellite observations stored for this parcel yet.", started: "Started", finished: "Finished",
+    result: "Result", type: "Type", by: "By",
+    areaVsOfficial: "Satellite area vs official statistics", insurance: "Insurance integrity", procurement: "Procurement forecast",
+    satelliteEstimate: "Satellite estimate", official: "Official (DES)", difference: "Difference", mandal: "Mandal",
+    cellsAnalysed: "cropland cells analysed", noEstimates: "No satellite area estimates yet. Run: python -m cropsakshi_ml.realdata pilot",
+    simulatedData: "SIMULATED insurance declarations — generated with known errors to demonstrate the check. Not real claims.",
+    declaredCrop: "Declared crop", insuredArea: "Insured area", parcelArea: "Parcel area", cropCheck: "Crop check", areaCheck: "Area check",
+    flagged: "Flagged", consistent: "Consistent", unverified: "Unverified", declarations: "Declarations",
+    harvestWeek: "Harvest week (starting)", tonnes: "Tonnes", basis: "Basis", yieldAssumption: "Yield is a planning assumption (t/ha), not a measured yield.",
+    allCrops: "All crops", inspectionRequested: "Inspection requested",
+    unverifiedBasis: "Based on an experimental, unverified model — check its accuracy on the 'Satellite area vs official statistics' page before planning with it.",
 };
 export type StringKey = keyof typeof en;
 
@@ -50,6 +63,19 @@ const te: Record<StringKey, string> = {
     newUser: "కొత్త వినియోగదారు", fullName: "పూర్తి పేరు", phone: "మొబైల్ (+91…)", role: "పాత్ర", scope: "ప్రాంత పరిధి", active: "క్రియాశీలం",
     observations: "పరిశీలనలు", evidenceCutoff: "సాక్ష్యం తేదీ వరకు", note: "గమనిక", crop: "పంట",
     mine: "నావి మాత్రమే", all: "అన్నీ",
+    satellite: "ఉపగ్రహ సాక్ష్యం (సెంటినెల్-2 NDVI)", jobs: "ప్రాసెసింగ్ పనులు", clearScene: "స్పష్టమైన చిత్రం",
+    cloudyScene: "మేఘావృతం / మినహాయించబడింది", table: "పట్టిక", chart: "చార్ట్", date: "తేదీ", cloud: "మేఘం", pixels: "పిక్సెల్స్",
+    noImagery: "ఈ భూమికి ఇంకా ఉపగ్రహ పరిశీలనలు లేవు.", started: "ప్రారంభం", finished: "ముగింపు",
+    result: "ఫలితం", type: "రకం", by: "ద్వారా",
+    areaVsOfficial: "ఉపగ్రహ విస్తీర్ణం vs అధికారిక గణాంకాలు", insurance: "బీమా సమగ్రత", procurement: "సేకరణ అంచనా",
+    satelliteEstimate: "ఉపగ్రహ అంచనా", official: "అధికారిక (DES)", difference: "తేడా", mandal: "మండలం",
+    cellsAnalysed: "విశ్లేషించిన సాగు కణాలు", noEstimates: "ఇంకా ఉపగ్రహ విస్తీర్ణ అంచనాలు లేవు.",
+    simulatedData: "కృత్రిమ బీమా ప్రకటనలు — తనిఖీని చూపడానికి తెలిసిన తప్పులతో తయారు చేయబడ్డాయి. నిజమైన క్లెయిమ్‌లు కావు.",
+    declaredCrop: "ప్రకటించిన పంట", insuredArea: "బీమా విస్తీర్ణం", parcelArea: "భూమి విస్తీర్ణం", cropCheck: "పంట తనిఖీ", areaCheck: "విస్తీర్ణ తనిఖీ",
+    flagged: "అనుమానాస్పదం", consistent: "సరిపోలింది", unverified: "ధృవీకరించలేదు", declarations: "ప్రకటనలు",
+    harvestWeek: "కోత వారం (ప్రారంభం)", tonnes: "టన్నులు", basis: "ఆధారం", yieldAssumption: "దిగుబడి ప్రణాళిక అంచనా (టన్/హె), కొలిచినది కాదు.",
+    allCrops: "అన్ని పంటలు", inspectionRequested: "తనిఖీ కోరబడింది",
+    unverifiedBasis: "ప్రయోగాత్మక, ధృవీకరించని మోడల్ ఆధారంగా — ప్రణాళికకు ముందు 'ఉపగ్రహ విస్తీర్ణం vs అధికారిక గణాంకాలు' పేజీలో దాని ఖచ్చితత్వం చూడండి.",
 };
 
 export const strings: Record<Lang, Record<StringKey, string>> = { en, te };

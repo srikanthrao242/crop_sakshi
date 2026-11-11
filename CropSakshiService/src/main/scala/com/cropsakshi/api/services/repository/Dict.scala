@@ -20,6 +20,11 @@ object Dict {
   val PermissionGroup    = "dict_permission_group"
   val GeoLevel           = "dict_geo_level"
   val LinkSource         = "dict_link_source"
+  val SatelliteSource    = "dict_satellite_source"
+  val JobType            = "dict_job_type"
+  val JobStatus          = "dict_job_status"
+  val ParcelSource       = "dict_parcel_source"
+  val GeometryStatus     = "dict_geometry_status"
 
   def id(table: String, code: String): DBIO[UUID] =
     sql"SELECT id FROM #$table WHERE code = $code AND active".as[UUID].headOption.flatMap {

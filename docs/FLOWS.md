@@ -1,0 +1,426 @@
+# CropSakshi — how every flow works
+
+A learning guide. Each section answers three questions: **what problem it solves**, **what happens step by step**
+(with a diagram), and **where the code is**. Read it top to bottom once; later, jump to the flow you are changing.
+
+> Diagrams use Mermaid. GitHub, IntelliJ (Mermaid plugin) and VS Code (Markdown Preview Mermaid) render them.
+
+Contents
+1. [The big picture](#1-the-big-picture)
+2. [Request contract, sessions and permissions](#2-request-contract-sessions-and-permissions)
+3. [Officer login and farmer OTP login](#3-officer-login-and-farmer-otp-login)
+4. [Farmer crop booking](#4-farmer-crop-booking)
+5. [The crop register: how three evidence streams become one answer](#5-the-crop-register)
+6. [Farmer verification and disputes](#6-farmer-verification-and-disputes)
+7. [Field inspection (tasks)](#7-field-inspection-tasks)
+8. [Satellite prediction pipeline (Sentinel-2 + Sentinel-1)](#8-satellite-prediction-pipeline)
+9. [Training a real model](#9-training-a-real-model)
+10. [Processing jobs](#10-processing-jobs)
+11. [Importing real geography and parcels](#11-importing-real-geography-and-parcels)
+12. [Mandal accuracy check against official statistics](#12-mandal-accuracy-check)
+13. [Insurance integrity check](#13-insurance-integrity-check)
+14. [Procurement forecast](#14-procurement-forecast)
+15. [Datasets, licences and honesty labels](#15-datasets-licences-and-honesty-labels)
+16. [Glossary](#16-glossary)
+
+---
+
+## 1. The big picture
+
+The challenge asks for **crop records at survey-number level, ready within weeks of sowing**, that improve
+**crop records, procurement planning, insurance integrity and agricultural decision-making**.
+
+The core idea: never trust one source. Keep three separate kinds of evidence for each parcel and season, and derive the
+register from them.
+
+| Evidence | Who | Table | Strength |
+|---|---|---|---|
+| Farmer report ("booking") | farmer app / officer on behalf | `crop_booking` | knows the crop, may be wrong or gamed |
+| Satellite prediction | `CropSakshiML` | `crop_prediction` | covers everything, no field visit, can be uncertain |
+| Field verification | farmer confirm / field officer / supervisor | `crop_verification` | ground truth, expensive |
+
+```mermaid
+flowchart LR
+    F[Farmer app<br/>React Native] -->|booking, confirm| API
+    O[Officer app<br/>mobile + web] -->|inspection, resolve| API
+    ML[CropSakshiML<br/>Python] -->|features, predictions, jobs| API
+    API[CropSakshiService<br/>Scala 3 · ZIO · Tapir] --> DB[(PostGIS)]
+    W[Web dashboard<br/>React · MUI · MapLibre] --> API
+    ML -->|reads public imagery| S2[(Sentinel-2 COGs<br/>Earth Search)]
+    ML -->|reads public radar| S1[(Sentinel-1 RTC<br/>Planetary Computer)]
+```
+
+**Rule:** only the backend talks to the database. The ML service is just another API client with its own login
+(`ml.operator`), so permissions, scope and audit apply to it too.
+
+## 2. Request contract, sessions and permissions
+
+Every endpoint is `POST /<route>` with a JSON envelope:
+
+```json
+{ "payload": { ... } }                         // SimpleRequest
+{ "payload": {...}, "limit": 50, "offset": 0, "sort": null, "filter": {...} }   // PaginatedFilteredRequest
+```
+
+and returns `{ "payload": ..., "message": "..." }`. The session token goes in the `X-AUTH-TOKEN` header.
+
+```mermaid
+sequenceDiagram
+    participant C as Client
+    participant S as Secure.post (Tapir)
+    participant P as Permission check
+    participant R as Repository
+    C->>S: POST task/create + X-AUTH-TOKEN
+    S->>S: SHA-256(token) → session row (not expired?)
+    S->>P: user's permission group has CS_ASSIGN_TASK?
+    P-->>S: yes
+    S->>R: createTask(session, payload)
+    R->>R: scope.villageIds(session) — parcel inside my villages?
+    R-->>C: { payload: taskId, message }
+```
+
+- **Route-registered permissions** (copied from water_measure): `Secure.post[In, Out]("task/create", "Tasks", CS_ASSIGN_TASK)`
+  declares the permission *and* registers it in `route_has_permission` at startup, so the admin UI can show which
+  route needs what. Code: `CropSakshiService/.../http/routes/*.scala`, `Permissions.scala`.
+- **Roles** are rows in `dict_permission_group`; grants are in migrations (`cs_grant(...)`).
+- **Geography scope** is server-side: `user_geo_scope` → `cs_user_village_ids()`. An officer of mandal X can never
+  read a parcel in mandal Y, even by guessing its id. Farmers see only parcels linked in `farmer_land_link`.
+
+## 3. Officer login and farmer OTP login
+
+```mermaid
+sequenceDiagram
+    participant U as Officer
+    participant A as API
+    U->>A: session/login {username, password}
+    A->>A: PBKDF2(salt, password) == stored hash?
+    A-->>U: sessionToken + refreshToken (only SHA-256 hashes stored)
+    Note over U,A: later: 401 → session/refresh {refreshToken}
+```
+
+```mermaid
+sequenceDiagram
+    participant F as Farmer (mobile)
+    participant A as API
+    participant L as OtpSender (dev: backend log)
+    F->>A: session/otp/request {phone}
+    A->>A: rate limit per phone, hash OTP, expiry
+    A->>L: "[DEV OTP] +9190… 123456"
+    F->>A: session/otp/verify {phone, otp}
+    A->>A: attempts < max? hash matches? not expired?
+    A-->>F: session tokens (farmer role)
+```
+
+Code: `SessionRoutes`, `SessionRepository`, `OtpSender` (replace with an SMS gateway for production).
+
+## 4. Farmer crop booking
+
+The farmer says "on survey 105 this Kharif I sowed cotton on 12 June".
+
+```mermaid
+flowchart TD
+    A[Farmer opens parcel/mine] --> B[Choose crop + sowing date]
+    B --> C{online?}
+    C -- no --> Q[AsyncStorage offline queue<br/>with idempotencyKey]
+    Q -->|when online| D
+    C -- yes --> D[POST booking/create]
+    D --> E{same idempotencyKey seen?}
+    E -- yes --> F[return the earlier result<br/>no duplicate]
+    E -- no --> G[insert crop_booking row<br/>append-only + audit]
+```
+
+Why the **idempotencyKey**: a phone on a weak network can send the same request twice. The server remembers the key
+and returns the first result, so retries are safe. Code: `CropSakshiMobile/src/offline/queue.ts`, `CropRepository`.
+
+## 5. The crop register
+
+The register is not a table someone edits; it is a **view** (`v_parcel_season_status`) recomputed from evidence.
+
+```mermaid
+flowchart TD
+    S{Supervisor resolution?} -- yes --> R1[register = supervisor crop<br/>status RESOLVED]
+    S -- no --> O{Field officer verification?}
+    O -- yes --> R2[register = officer crop<br/>OFFICER_VERIFIED]
+    O -- no --> FC{Farmer confirmed prediction?}
+    FC -- yes --> R3[register = confirmed crop<br/>FARMER_CONFIRMED]
+    FC -- no --> D{Farmer disputed?}
+    D -- yes --> R4[no register crop<br/>DISPUTED → task opened]
+    D -- no --> P{Usable prediction?}
+    P -- yes --> R5[no register crop yet<br/>AWAITING_FARMER]
+    P -- no --> R6[no register crop<br/>NO_DATA]
+```
+
+Key rule: **a model prediction alone never becomes the register crop.** It only asks a human to confirm.
+
+## 6. Farmer verification and disputes
+
+```mermaid
+sequenceDiagram
+    participant F as Farmer
+    participant A as API
+    participant T as Task queue
+    A-->>F: "Satellite suggests COTTON on survey 105 — correct?"
+    alt Farmer confirms
+        F->>A: verification/farmer {decision: CONFIRMED}
+        A->>A: register = COTTON (FARMER_CONFIRMED)
+    else Farmer corrects
+        F->>A: verification/farmer {decision: CORRECTED, crop: MAIZE}
+        A->>T: open DISPUTE inspection (one per parcel/season/reason)
+    end
+```
+
+## 7. Field inspection (tasks)
+
+Tasks are the work queue for field officers. They are opened by: a dispute, a low-confidence prediction
+(`NEEDS_REVIEW`), a random audit, a stress alert, or **an insurance flag** (`INSURANCE_CHECK`, section 13).
+
+```mermaid
+stateDiagram-v2
+    [*] --> OPEN: task/create (or automatic)
+    OPEN --> ASSIGNED: task/assign (supervisor)
+    ASSIGNED --> INSPECTED: verification/inspect (officer on site)
+    INSPECTED --> RESOLVED: task/resolve (supervisor decides)
+    ASSIGNED --> RESOLVED: task/resolve
+    OPEN --> CANCELLED
+```
+
+`verification/inspect` requires a GPS fix **within 100 m of the parcel** when accuracy ≤ 50 m; GPS accuracy and the
+capture time are stored separately from upload time, so an inspection done offline is still honest.
+
+## 8. Satellite prediction pipeline
+
+This is where "ready within weeks of sowing" comes from: no field visit needed to get a first answer for every parcel.
+
+### 8.1 Two satellites, two physics
+
+| | Sentinel-2 (optical) | Sentinel-1 (radar) |
+|---|---|---|
+| Sees | reflected sunlight (red, NIR, SWIR) | microwave echo it sends itself |
+| Clouds | blocked | passes through |
+| Revisit | ~5 days | ~12 days on one orbit |
+| What we compute | NDVI (greenness), LSWI (water in leaves/soil), water fraction | VV backscatter in dB |
+| Best for | crop growth curve, peak, harvest | **paddy flooding** in Jun–Aug monsoon |
+
+**Why radar was needed (learned from real data):** for Kharif 2018 over Sulthanabad there was *no* usable optical
+scene between 18 June and 6 September. Transplanted paddy fields are flooded exactly then, so an optical-only model
+never saw the flooding and called almost all paddy "cotton" (11,114 ha cotton vs 1 ha paddy, while the official figure
+was 8,746 ha paddy). Open water reflects radar away from the satellite, so a flooded field goes very dark
+(VV below about −18 dB) and then brightens by 5 dB or more as rice grows. Dry crops never get that dark.
+
+### 8.2 Steps
+
+```mermaid
+flowchart TD
+    J[ml/job/start PREDICTION] --> P[ml/parcels: parcels in my scope]
+    P --> C[cluster parcels into sites<br/>0.05° grid]
+    C --> S[STAC search per site<br/>Sentinel-2 L2A, cloud ≤ limit<br/>one scene per day]
+    S --> X[read only the window<br/>covering the site from COGs]
+    X --> M[mask: SCL classes 4,5,6 only<br/>10 m inward buffer per parcel]
+    M --> F[per parcel per scene:<br/>NDVI median, LSWI, water fraction]
+    F --> W[ml/observation/upsert + ml/features/write]
+    W --> SER[ml/features/series → season time series]
+    SER --> PH[phenology: start, peak, length,<br/>flooding (optical OR radar), harvest]
+    PH --> CL[classifier → probabilities per crop]
+    CL --> DEC[decide → status]
+    DEC --> PW[prediction/write<br/>+ review tasks for NEEDS_REVIEW]
+    PW --> JF[ml/job/finish]
+```
+
+`decide()` (in `classify.py`) is the honesty layer:
+
+| Condition | Status | Crop stored? |
+|---|---|---|
+| too few clear observations | `INSUFFICIENT_DATA` | **no** |
+| model is experimental (the rules model) | `PROVISIONAL` | yes, labelled provisional |
+| confidence ≥ 0.60 and margin over 2nd ≥ 0.15 | `PREDICTED` | yes |
+| otherwise | `NEEDS_REVIEW` | yes + inspection task |
+
+Each prediction also carries `expectedHarvestDate` (observed NDVI drop, else peak + 35 d paddy / 40 d maize /
+60 d cotton), which feeds procurement.
+
+Two bugs worth remembering:
+- **Double offset.** Earth Search already subtracts the L2A "BOA offset" (`earthsearch:boa_offset_applied`).
+  Subtracting it again pushed NDVI to 1.0 everywhere. `stac._offset_not_needed()` now checks the flag.
+- **Mixed viewing geometry.** Radar brightness depends on the look angle, so `s1.search()` keeps only the most frequent
+  relative orbit; otherwise date-to-date changes would be geometry, not crops.
+
+Code: `CropSakshiML/cropsakshi_ml/` — `stac.py`, `extract.py`, `indices.py`, `s1.py`, `phenology.py`, `classify.py`, `pipeline.py`.
+
+## 9. Training a real model
+
+The bundled rules model is a starting point, not a measured model. A real model needs **field-verified labels**.
+
+```mermaid
+flowchart LR
+    L[ml/labels<br/>officer + supervisor verified crops] --> FE[same phenology features]
+    FE --> G{≥15 per crop and ≥3 villages?}
+    G -- no --> N[NotEnoughLabels — refuse]
+    G -- yes --> CV[RandomForest<br/>GroupKFold by village]
+    CV --> T{macro-F1 ≥ 0.80 and every recall ≥ 0.60?}
+    T -- no --> E[register as experimental<br/>→ only PROVISIONAL]
+    T -- yes --> R[register as release model<br/>→ may write PREDICTED]
+```
+
+**Why group by village:** neighbouring fields look alike. If the same village is in both train and test folds, the
+score is inflated. Holding whole villages out measures how the model does in a village it has never seen — which is
+the real deployment situation.
+
+## 10. Processing jobs
+
+Every ingest/predict/train/pilot run is a row in `processing_job` (`ml/job/start` → `ml/job/finish` with a result
+or error). The web page **Administration → Processing jobs** shows them with the registered model versions. Failed runs
+stay visible; nothing is deleted (append-only), a later run simply supersedes an earlier one.
+
+## 11. Importing real geography and parcels
+
+`python -m cropsakshi_ml.realdata geography | fields | stats | pilot | insurance` (each step is idempotent).
+
+```mermaid
+flowchart TD
+    V[Survey of India village shapefile<br/>LCC projection] -->|pyproj → WGS84| VV[10,718 villages]
+    VV -->|union by sdcode| MM[458 mandals] -->|union| DD[33 districts]
+    DD & MM --> GI[geography/import<br/>ST_MakeValid → MultiPolygon]
+    FB[Zenodo 10k field boundaries] -->|point-in-village STRtree| LOC[440 fields in 91 Telangana villages]
+    LOC --> GI2[geography/import those villages]
+    LOC --> PI[parcel/import<br/>survey no. RF-i · source RESEARCH_FIELD]
+```
+
+Honesty points:
+- These are **research field boundaries, not cadastral survey numbers**. They are stored with source
+  `RESEARCH_FIELD` and survey numbers `RF-<index>` so nobody mistakes them for revenue records. Real use needs the
+  Revenue department's authorised cadastral (Bhu Bharati/Dharani) parcel layer through the same `parcel/import`.
+- SOI boundaries are 2011-era; Telangana reorganised districts and mandals in 2016, so some official mandal names have
+  no SOI polygon (10 of 24 Peddapalli names did not match).
+
+## 12. Mandal accuracy check
+
+The question a department actually asks: *"does your satellite number agree with what we published?"*
+
+```mermaid
+flowchart TD
+    CSV[data.telangana.gov.in<br/>mandal-wise crop area CSVs] -->|name matching<br/>Sulthanabad ≈ Sultanabad| OI[stats/official/import → official_crop_area]
+    MG[mandal polygon] --> GR[grid of 100 m cells = 1 ha<br/>aligned to Sentinel-2 pixels]
+    WC[ESA WorldCover 2021<br/>cropland class 40] -->|keep cells ≥ 50% cropland| GR
+    GR --> S2[S2 per scene: cell NDVI median,<br/>LSWI, water fraction]
+    GR --> S1R[S1 per date: cell mean VV → dB]
+    S2 & S1R --> PH[phenology + rules per cell]
+    PH --> SUM[sum ha per crop and per harvest week]
+    SUM --> AE[stats/area-estimate/write → area_estimate]
+    AE & OI --> VW[v_area_comparison<br/>estimate vs official, diff %]
+    VW --> UI[web: Area vs official page]
+```
+
+Why cells and not parcels: a mandal has tens of thousands of fields and we have boundaries for none of them. Cells
+give a wall-to-wall area estimate, the same thing the official statistic measures. Cells are **never** stored as
+parcels.
+
+Why the cropland mask: without it, forest and scrub (long green season) were counted as cotton.
+
+### 12.1 What actually happened (Kharif 2018-19, Peddapalli)
+
+| Mandal | Crop | Satellite (rules 0.2.0, S2+S1) | Official | |
+|---|---|---|---|---|
+| Sulthanabad | Paddy | 2 ha | 8,746 ha | −100% |
+| | Cotton | 11,114 ha | 2,647 ha | +320% |
+| | Maize | 1,932 ha | 55 ha | |
+| | **Total cropped** | 13,271 ha | 11,448 ha | +16% |
+| Manthani | Paddy | 96 ha | 4,352 ha | −98% |
+| | Cotton | 13,502 ha | 4,342 ha | +211% |
+| | **Total cropped** | 14,766 ha | 8,694 ha | +70% |
+
+**Reading it honestly**
+
+- The *total* cropped area is in the right range for Sulthanabad (+16%). The WorldCover mask and the grid work. Manthani
+  is over by 70%: it is a forest-fringe mandal and its 2011 boundary is larger than the post-2016 mandal.
+- The *crop split* is wrong: almost all paddy is called cotton. Both crops are green for a long time in Aug–Nov, so
+  the rules separate them only by the flooding at transplanting.
+- Optical could not see that flooding (no clear scene 18 Jun – 6 Sep). Radar was added for exactly this reason, and it
+  did not help. Across Sulthanabad, on every one of 10 radar dates, fewer than 2% of 1 ha cells look like open water
+  (VV < −15 dB). Even counting any cell whose VH ever drops below −20 dB, only 12% qualify, while the official figure
+  implies about 76% of cropped area was paddy. The likely causes:
+  - puddled fields are flooded only briefly, so a 12-day revisit misses it;
+  - small fields and bunds blur together inside 1 ha;
+  - after transplanting, seedlings and water together reflect more radar back, so the field doesn't look like open water.
+
+**Lesson:** hand-set thresholds don't transfer from textbooks to a real mandal. We did **not** tune the thresholds until
+they matched the official figure. That would be fitting to the answer, and the next mandal would be wrong again. The
+fix is a model trained on field-verified labels (section 9), using the whole radar time series (VH rise from
+transplanting to heading) together with NDVI. Collecting those labels is what the verification flow is for. Until then,
+the rules model stays **experimental**. Its area estimates carry that label, and the procurement page warns when its
+basis is not the verified register.
+
+Re-run: `python -m cropsakshi_ml.realdata pilot` (≈15–35 min; radar hrefs are signed just before each read because
+Planetary Computer tokens expire during long runs).
+
+## 13. Insurance integrity check
+
+PMFBY insurance pays by crop and area. Two common problems: the insured crop is not what was grown, and the insured
+area is bigger than the land. CropSakshi compares each declaration with the register and the satellite.
+
+```mermaid
+flowchart TD
+    D[insurance_declaration<br/>crop, insured ha] --> V{register crop exists?}
+    V -- yes, differs --> VM[VERIFIED_MISMATCH 🔴]
+    V -- yes, same --> OK1[CONSISTENT 🟢]
+    V -- no --> P{prediction?}
+    P -- FALLOW --> NC[NO_CROP_SIGNAL 🔴]
+    P -- differs --> SM[SATELLITE_MISMATCH 🟠]
+    P -- same --> OK2[SATELLITE_CONSISTENT 🟢]
+    P -- none --> UV[UNVERIFIED ⚪]
+    D --> A{insured ha > 110% of parcel ha?}
+    A -- yes --> EX[EXCEEDS_PARCEL 🟠]
+    A -- no --> OK3[OK]
+    VM & NC & SM & EX --> BTN[Request inspection<br/>task reason INSURANCE_CHECK]
+```
+
+A satellite-only mismatch is **a reason to inspect, never proof** — the officer's visit decides. The demo uses
+**SIMULATED** declarations (`realdata insurance`) generated from the parcels' own predictions with known injected
+errors (12% wrong crop, 8% inflated area, every FALLOW parcel declared as a crop), stored with `is_simulated = true`;
+the page shows a SIMULATED banner. Code: view `v_insurance_check`, `InsightRepository.insuranceCheck`, `InsuranceTile`.
+
+## 14. Procurement forecast
+
+Civil Supplies / CCI / markets need to know **how much produce arrives, where and which week**.
+
+```mermaid
+flowchart LR
+    A[area_estimate per harvest week<br/>basis AREA_ESTIMATE] --> T
+    R[register crop × parcel area<br/>basis REGISTER] --> T
+    M[predicted crop × parcel area<br/>basis MODEL] --> T
+    H[expected harvest date<br/>from phenology] --> R & M
+    Y[crop_yield_norm t/ha<br/>PLANNING ASSUMPTION] --> T[tonnes = area × yield<br/>by mandal · crop · week]
+    T --> UI[web: Procurement page]
+```
+
+The yields (paddy 5.0, maize 4.5, cotton 1.3 t/ha kapas) are **assumptions** flagged `is_assumption`; replace them with
+official crop-cutting-experiment yields per district before real planning. The basis is always shown, so a planner
+knows whether a number rests on verified records or on a model.
+
+## 15. Datasets, licences and honesty labels
+
+| Dataset | Use | Licence / terms | Where |
+|---|---|---|---|
+| Sentinel-2 L2A (ESA Copernicus) via Element 84 Earth Search | optical features | Copernicus open licence; attribute "Contains modified Copernicus Sentinel data" | streamed, not stored |
+| Sentinel-1 RTC via Microsoft Planetary Computer | radar features | Copernicus open licence (RTC processed by Microsoft/Catalyst) | streamed |
+| ESA WorldCover 2021 v200 | cropland mask | CC-BY-4.0, © ESA WorldCover project | streamed |
+| 10,000 Crop Field Boundaries across India (Zenodo 7315090) | research parcels | **CC-BY-4.0** — cite the Zenodo record | `data/fields_india_10k/` |
+| Survey of India village boundaries (National Water Data Portal) | geography | Government open data | `data/telangana_villages/` |
+| Telangana Open Data mandal-wise crop areas | official statistics | Government Open Data Licence – India | `data/telangana_crop_areas/` |
+
+`data/` is gitignored; re-download from the sources above.
+
+Labels used across the system so nothing is mistaken for an official record:
+`DEMO_SYNTHETIC` (demo village), `RESEARCH_FIELD` (Zenodo parcels), `is_illustrative` / experimental model →
+`PROVISIONAL`, `is_simulated` (insurance), `is_assumption` (yields).
+
+## 16. Glossary
+
+- **NDVI** — (NIR − Red)/(NIR + Red). Bare soil ≈ 0.1–0.2, healthy crop 0.6–0.9.
+- **LSWI** — (NIR − SWIR)/(NIR + SWIR). High when soil or leaves hold water; flooded paddy shows LSWI > NDVI early.
+- **SCL** — Sentinel-2 scene classification layer; we keep 4 (vegetation), 5 (bare soil), 6 (water).
+- **VV, dB** — radar backscatter (vertical send/receive) on a log scale; water ≈ −20 dB, crops −15 to −8 dB.
+- **COG / STAC** — Cloud-Optimised GeoTIFF (read just a window over HTTP) / SpatioTemporal Asset Catalog (search API).
+- **Phenology** — the crop's season curve: emergence, green-up, peak, senescence, harvest.
+- **GroupKFold** — cross-validation where whole groups (villages) are held out together.
+- **Kharif / Rabi** — monsoon season (Jun–Nov) / winter season (Nov–Apr).
+- **PMFBY** — Pradhan Mantri Fasal Bima Yojana, the national crop-insurance scheme.

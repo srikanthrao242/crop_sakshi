@@ -37,8 +37,17 @@ export const PAGES: PageDef[] = [
             { i: "ParcelDetailTile", x: 7, y: 0, w: 5, h: 8 },
         ],
     },
+    { path: "area-stats", nav: "areaVsOfficial", permissions: ["CS_VIEW_AREA_STATS"], layout: [{ i: "AreaComparisonTile", x: 0, y: 0, w: 12, h: 7 }] },
+    {
+        path: "insurance", nav: "insurance", permissions: ["CS_VIEW_INSURANCE"], layout: [
+            { i: "InsuranceTile", x: 0, y: 0, w: 8, h: 8 },
+            { i: "ParcelDetailTile", x: 8, y: 0, w: 4, h: 8 },
+        ],
+    },
+    { path: "procurement", nav: "procurement", permissions: ["CS_VIEW_PROCUREMENT"], layout: [{ i: "ProcurementTile", x: 0, y: 0, w: 12, h: 8 }] },
     { path: "admin/users", nav: "users", permissions: ["CS_VIEW_USER"], layout: [{ i: "UsersTile", x: 0, y: 0, w: 12, h: 7 }] },
     { path: "admin/roles", nav: "roles", permissions: ["CS_VIEW_PERMISSIONS"], layout: [{ i: "RolesTile", x: 0, y: 0, w: 12, h: 7 }] },
     { path: "admin/dictionaries", nav: "dictionaries", permissions: ["CS_VIEW_DICTIONARY"], layout: [{ i: "DictionaryTile", x: 0, y: 0, w: 12, h: 7 }] },
+    { path: "admin/jobs", nav: "jobs", permissions: ["CS_MANAGE_JOBS"], layout: [{ i: "JobsTile", x: 0, y: 0, w: 12, h: 7 }] },
     { path: "admin/audit", nav: "audit", permissions: ["CS_VIEW_AUDIT"], layout: [{ i: "AuditTile", x: 0, y: 0, w: 12, h: 7 }] },
 ];

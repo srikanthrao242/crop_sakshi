@@ -90,3 +90,35 @@ export interface AuditEntry {
     entity: string; entityId?: string; detail?: unknown;
 }
 export interface ModelVersion { id: string; name: string; version: string; algorithm: string; cropClasses: string[]; isExperimental: boolean; trainingData?: string; createdAt: string }
+
+// ---------------------------------------------------------------- Satellite evidence / ML jobs
+export interface FeaturePoint {
+    parcelId: string; observationId: string; sceneId: string; acquiredAt: string; sourceCode: string;
+    validPixels: number; interiorPixels?: number; cloudFraction?: number; ndviMedian?: number; ndviMean?: number;
+    ndwiMean?: number; eviMean?: number; extra?: { lswiMean?: number; waterFraction?: number }; qualityOk: boolean;
+}
+export interface JobDto {
+    id: string; typeCode: string; statusCode: string; params?: Record<string, unknown>; result?: Record<string, unknown>;
+    error?: string; createdBy?: string; createdAt: string; startedAt?: string; finishedAt?: string;
+}
+
+// ---------------------------------------------------------------- insights (area vs official, insurance, procurement)
+export interface AreaComparison {
+    seasonId: string; mandalId: string; mandalName: string; districtName: string; cropCode: string;
+    estimatedHa: number; officialHa?: number | null; officialNormalHa?: number | null; diffPct?: number | null;
+    officialSource?: string | null; cellsTotal?: number | null; cellsInsufficient?: number | null; cellSizeM?: number | null;
+    method: string; model?: string | null; modelIsExperimental: boolean; createdAt: string;
+}
+export interface InsuranceCheckRow {
+    id: string; parcelId: string; scheme: string; externalRef: string; insuredName?: string | null; declaredCropCode: string;
+    insuredAreaHa: number; sumInsured?: number | null; declaredOn: string; source: string; isSimulated: boolean;
+    villageId: string; villageName: string; mandalName: string; surveyNumber: string; parcelAreaHa?: number | null;
+    registerCropCode?: string | null; registerStatus?: string | null; predictedCropCode?: string | null;
+    predictionStatusCode?: string | null; predictedConfidence?: number | null; openTaskCount: number;
+    cropCheck: string; areaCheck: string;
+}
+export interface InsuranceCheckResult { rows: InsuranceCheckRow[]; byCropCheck: Record<string, number>; byAreaCheck: Record<string, number>; total: number }
+export interface ProcurementRow {
+    basis: "AREA_ESTIMATE" | "REGISTER" | "MODEL"; districtName: string; mandalId: string; mandalName: string; cropCode: string;
+    produce: string; harvestWeek?: string | null; areaHa: number; tonnes: number; yieldTPerHa: number; yieldIsAssumption: boolean;
+}

@@ -170,3 +170,72 @@ object DashboardRoutes {
     ),
   )
 }
+
+/** Endpoints for the Python geo/ML service (CropSakshiML) and the satellite evidence shown to officers. */
+object MlRoutes {
+  private val Tag  = "ML service"
+  private def repo = ZIO.service[MlRepository]
+
+  val routes = List(
+    Secure.post[SimpleRequest[MlParcelReq], SimpleResponse[List[MlParcel]]]("ml/parcels", Tag, CS_MANAGE_JOBS)((s, r) =>
+      repo.flatMap(_.parcels(s, r.payload)).map(SimpleResponse(_)),
+    ),
+    Secure.post[SimpleRequest[ObservationUpsert], SimpleResponse[UUID]]("ml/observation/upsert", Tag, CS_MANAGE_JOBS)((s, r) =>
+      repo.flatMap(_.upsertObservation(s, r.payload)).map(SimpleResponse(_)),
+    ),
+    Secure.post[SimpleRequest[List[FeatureWrite]], SimpleResponse[FeatureWriteResult]]("ml/features/write", Tag, CS_MANAGE_JOBS)((s, r) =>
+      repo.flatMap(_.writeFeatures(s, r.payload)).map(SimpleResponse(_)),
+    ),
+    Secure.post[SimpleRequest[FeatureSeriesReq], SimpleResponse[List[FeaturePoint]]]("ml/features/series", Tag, CS_MANAGE_JOBS, CS_VIEW_SATELLITE)(
+      (s, r) => repo.flatMap(_.series(s, r.payload)).map(SimpleResponse(_)),
+    ),
+    Secure.post[SimpleRequest[LabelReq], SimpleResponse[List[TrainingLabel]]]("ml/labels", Tag, CS_MANAGE_JOBS)((s, r) =>
+      repo.flatMap(_.labels(s, r.payload)).map(SimpleResponse(_)),
+    ),
+    Secure.post[SimpleRequest[ModelRegister], SimpleResponse[ModelVersionDto]]("ml/model/register", Tag, CS_MANAGE_JOBS)((s, r) =>
+      repo.flatMap(_.registerModel(s, r.payload)).map(SimpleResponse(_, "Model version registered")),
+    ),
+    Secure.post[SimpleRequest[JobStart], SimpleResponse[JobDto]]("ml/job/start", Tag, CS_MANAGE_JOBS)((s, r) =>
+      repo.flatMap(_.startJob(s, r.payload)).map(SimpleResponse(_)),
+    ),
+    Secure.post[SimpleRequest[JobFinish], SimpleResponse[JobDto]]("ml/job/finish", Tag, CS_MANAGE_JOBS)((s, r) =>
+      repo.flatMap(_.finishJob(s, r.payload)).map(SimpleResponse(_)),
+    ),
+    Secure.post[SimpleRequest[JobListReq], SimpleResponse[List[JobDto]]]("ml/job/list", Tag, CS_MANAGE_JOBS, CS_VIEW_SATELLITE)((_, r) =>
+      repo.flatMap(_.jobs(r.payload)).map(SimpleResponse(_)),
+    ),
+  )
+}
+
+/** External data imports and the decision views built on them: official statistics vs satellite area estimates,
+  * insurance integrity checks and the procurement arrivals forecast. */
+object InsightRoutes {
+  private def repo = ZIO.service[InsightRepository]
+
+  val routes = List(
+    Secure.post[SimpleRequest[GeoImportReq], SimpleResponse[GeoImportResult]]("geography/import", "Geography", CS_EDIT_GEOGRAPHY)((s, r) =>
+      repo.flatMap(_.importGeography(s, r.payload)).map(SimpleResponse(_, "Geography imported")),
+    ),
+    Secure.post[SimpleRequest[List[ParcelImportRow]], SimpleResponse[ParcelImportResult]]("parcel/import", "Parcels", CS_IMPORT_PARCEL)((s, r) =>
+      repo.flatMap(_.importParcels(s, r.payload)).map(SimpleResponse(_, "Parcels imported")),
+    ),
+    Secure.post[SimpleRequest[List[OfficialAreaRow]], SimpleResponse[ImportCount]]("stats/official/import", "Statistics", CS_IMPORT_DATA)((s, r) =>
+      repo.flatMap(_.importOfficialAreas(s, r.payload)).map(SimpleResponse(_)),
+    ),
+    Secure.post[SimpleRequest[AreaEstimateWrite], SimpleResponse[AreaEstimateResult]]("stats/area-estimate/write", "Statistics", CS_MANAGE_JOBS)(
+      (s, r) => repo.flatMap(_.writeAreaEstimate(s, r.payload)).map(SimpleResponse(_)),
+    ),
+    Secure.post[SimpleRequest[AreaComparisonReq], SimpleResponse[List[AreaComparison]]]("stats/area-comparison", "Statistics", CS_VIEW_AREA_STATS)(
+      (s, r) => repo.flatMap(_.areaComparison(s, r.payload)).map(SimpleResponse(_)),
+    ),
+    Secure.post[SimpleRequest[List[InsuranceImportRow]], SimpleResponse[ImportCount]]("insurance/import", "Insurance", CS_IMPORT_DATA)((s, r) =>
+      repo.flatMap(_.importInsurance(s, r.payload)).map(SimpleResponse(_)),
+    ),
+    Secure.post[SimpleRequest[InsuranceCheckReq], SimpleResponse[InsuranceCheckResult]]("insurance/check", "Insurance", CS_VIEW_INSURANCE)((s, r) =>
+      repo.flatMap(_.insuranceCheck(s, r.payload)).map(SimpleResponse(_)),
+    ),
+    Secure.post[SimpleRequest[ProcurementReq], SimpleResponse[List[ProcurementRow]]]("procurement/forecast", "Procurement", CS_VIEW_PROCUREMENT)(
+      (s, r) => repo.flatMap(_.procurement(s, r.payload)).map(SimpleResponse(_)),
+    ),
+  )
+}
