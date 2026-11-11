@@ -15,7 +15,7 @@ import GroupsIcon from "@mui/icons-material/Groups";
 import EventIcon from "@mui/icons-material/Event";
 import MenuIcon from "@mui/icons-material/Menu";
 import WarningAmberIcon from "@mui/icons-material/WarningAmber";
-import { AppBar, Box, Button, Divider, Drawer, IconButton, List, ListItemButton, ListItemIcon, ListItemText, ListSubheader, MenuItem, TextField, Toolbar, Tooltip, Typography, useMediaQuery, useTheme } from "@mui/material";
+import { AppBar, Autocomplete, Box, createFilterOptions, Button, Divider, Drawer, IconButton, List, ListItemButton, ListItemIcon, ListItemText, ListSubheader, MenuItem, TextField, Toolbar, Tooltip, Typography, useMediaQuery, useTheme } from "@mui/material";
 import React, { useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { useApp } from "../../context/AppContext";
@@ -23,6 +23,27 @@ import { useAuth } from "../../context/AuthContext";
 import { useLayout } from "../../context/LayoutContext";
 import { StringKey } from "../../i18n/strings";
 import { PAGES } from "../../pages/Layouts";
+import { GeoUnit } from "../../api/Types";
+
+/* Village picker: searchable, because an admin's scope is all 10,650 villages and a DAO's is hundreds — a plain select
+ * renders every row and can't be typed into. Villages with survey numbers come first; at most 100 matches are shown. */
+const ALL: GeoUnit = { id: "", name: "", isDemo: false };
+const filterVillages = createFilterOptions<GeoUnit>({ limit: 100, stringify: v => `${v.name} ${v.nameTe ?? ""} ${v.lgdCode ?? ""}` });
+function VillagePicker({ fullWidth, onPicked }: { fullWidth?: boolean; onPicked?: () => void }) {
+    const app = useApp();
+    const options = React.useMemo(() => [ALL, ...[...app.villages].sort((a, b) => Number((b.parcels ?? 0) > 0) - Number((a.parcels ?? 0) > 0))], [app.villages]);
+    const value = options.find(v => v.id === (app.villageId ?? "")) ?? ALL;
+    const name = (v: GeoUnit) => (v.id === "" ? app.t("allVillages") : `${app.lang === "te" && v.nameTe ? v.nameTe : v.name}${v.parcels ? ` · ${v.parcels}` : ""}`);
+    return (
+        <Autocomplete size="small" disableClearable options={options} value={value} fullWidth={fullWidth}
+            filterOptions={(opts, st) => (st.inputValue && st.inputValue !== name(value) ? filterVillages(opts.filter(o => o.id), st) : opts.slice(0, 101))}
+            getOptionLabel={name} isOptionEqualToValue={(a, b) => a.id === b.id}
+            renderOption={(props, v) => <li {...props} key={v.id || "all"}>{v.id === "" ? <em>{name(v)}</em> : name(v)}</li>}
+            onChange={(_, v) => { app.setVillageId(v.id || null); app.selectParcel(null); onPicked?.(); }}
+            sx={fullWidth ? undefined : { minWidth: 240, bgcolor: "rgba(255,255,255,0.9)", borderRadius: 1 }}
+            renderInput={params => <TextField {...params} variant={fullWidth ? "outlined" : "filled"} label={app.t("village")} placeholder="Type a village name" />} />
+    );
+}
 
 const ICON: Record<string, React.JSX.Element> = {
     dashboard: <DashboardIcon />, gisMap: <MapIcon />, parcels: <ListAltIcon />, verification: <AssignmentIcon />,
@@ -49,12 +70,7 @@ export default function CSAppBar(props: React.PropsWithChildren) {
             <Toolbar />
             {mobile && (
                 <Box sx={{ p: 1.5 }}>
-                    <TextField select fullWidth size="small" label={app.t("village")} value={app.villageId ?? ""}
-                        SelectProps={{ displayEmpty: true }} InputLabelProps={{ shrink: true }}
-                        onChange={e => { app.setVillageId(e.target.value || null); app.selectParcel(null); setOpen(false); }}>
-                        <MenuItem value=""><em>{app.t("allVillages")}</em></MenuItem>
-                        {app.villages.map(v => <MenuItem key={v.id} value={v.id}>{app.lang === "te" && v.nameTe ? v.nameTe : v.name}</MenuItem>)}
-                    </TextField>
+                    <VillagePicker fullWidth onPicked={() => setOpen(false)} />
                 </Box>
             )}
             <List dense>
@@ -89,12 +105,7 @@ export default function CSAppBar(props: React.PropsWithChildren) {
                         {app.seasons.map(s => <MenuItem key={s.id} value={s.id}>{app.lang === "te" && s.seasonNameTe ? s.seasonNameTe : s.seasonName} {s.agriYear}</MenuItem>)}
                     </TextField>
                     {!mobile && (
-                        <TextField select size="small" variant="filled" label={app.t("village")} value={app.villageId ?? ""}
-                        SelectProps={{ displayEmpty: true }} InputLabelProps={{ shrink: true }}
-                            onChange={e => { app.setVillageId(e.target.value || null); app.selectParcel(null); }} sx={{ minWidth: 200, bgcolor: "rgba(255,255,255,0.9)", borderRadius: 1 }}>
-                            <MenuItem value=""><em>{app.t("allVillages")}</em></MenuItem>
-                        {app.villages.map(v => <MenuItem key={v.id} value={v.id}>{app.lang === "te" && v.nameTe ? v.nameTe : v.name}</MenuItem>)}
-                        </TextField>
+                        <VillagePicker />
                     )}
                     <Box sx={{ flex: 1 }} />
                     <Button color="inherit" onClick={app.toggleLang}>{app.t("language")}</Button>

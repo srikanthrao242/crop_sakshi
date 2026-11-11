@@ -247,6 +247,20 @@ Two bugs worth remembering:
 
 Code: `CropSakshiML/cropsakshi_ml/` — `stac.py`, `extract.py`, `indices.py`, `s1.py`, `phenology.py`, `classify.py`, `pipeline.py`.
 
+### 8.3 Radar in the field-level run, and small fields (2026-11-11)
+
+- **Radar per field.** `ingest` now also searches Sentinel-1 RTC (Planetary Computer) for every site, keeps one relative
+  orbit, resamples VV/VH onto a 10 m UTM grid (`s1.site_grid`), and stores the parcel mean — averaged in linear power,
+  then converted to dB — as `parcel_feature.vv_mean_db / vh_mean_db` on an `S1_RTC` observation. `phenology` turns
+  that into `s1_min_vv_db` (darkest date in days 0–110 = flooding) and `s1_vv_rise_db` (canopy growth after it).
+  Kokkirala Gouraram, Kharif 2026: 14 radar dates every 12 days, two of them inside the 43-day monsoon gap where
+  Sentinel-2 had no clear image. `CS_ML_RADAR=0` turns it off. Radar rows never appear in the NDVI chart.
+- **Small fields.** A field is shrunk one pixel inwards so neighbours don't leak in. If that leaves fewer than 4 pixels
+  (an empty interior *or* a 1–3 pixel sliver), the whole outline is used and the row is marked `edgeBufferSkipped`.
+  Before, only an empty interior fell back, so R3/R7/R8/R9 (0.10–0.18 ha) kept 1–3 pixels and never had a clear date.
+- **Stale tasks.** When a field that had `INSUFFICIENT_DATA` gets a real prediction, its OPEN/ASSIGNED
+  "insufficient data" inspection task is cancelled automatically (with a note); an inspected one is left alone.
+
 ## 9. Training a real model
 
 The bundled rules model is a starting point, not a measured model. A real model needs **field-verified labels**.
@@ -265,6 +279,36 @@ flowchart LR
 **Why group by village:** neighbouring fields look alike. If the same village is in both train and test folds, the
 score is inflated. Holding whole villages out measures how the model does in a village it has never seen — which is
 the real deployment situation.
+
+**Who is experimental.** The flag lives on each model, not in one place. `RulesModel` hard-codes `experimental=True`
+(it is never measured). A `TrainedModel` reads the flag from its own `.joblib` file, where `train.py` wrote it from the
+score. Models are never edited: each training run is a new file and a new `model_version` row.
+
+**Which model a prediction run uses** (`classify.load_model`):
+
+| Files in `CropSakshiML/models/` | Model used | Results |
+|---|---|---|
+| none | rules model | PROVISIONAL |
+| only experimental trained models | newest of them | PROVISIONAL |
+| at least one released model | **newest released**, even if a newer experimental one exists | PREDICTED / NEEDS_REVIEW |
+
+The last row matters: a weaker retrain must not silently replace a model that passed its check. Unreadable files or
+files trained on a different feature set are skipped with a warning.
+
+**Where labels come from — and they never grow by themselves.** A label is the latest, most trusted human decision for
+a parcel and season: supervisor resolution > AEO inspection (GPS ≤ 100 m) > farmer CONFIRMED (only with
+`--include-farmer-confirmed`). Satellite runs add **zero** labels; only fieldwork does (dispute / low-confidence /
+insurance tasks, plus MAO random audits so confident fields get checked too). The **Training readiness** card on
+Processing jobs (`ml/training/readiness`, same counting as `ml/labels`) shows verified fields per crop and village
+against the thresholds. A realistic first model: 200–300 verified fields across 5+ villages.
+
+**Plantations later (plan, not built):** the season features separate *plantation vs seasonal crop* well
+(high `ndvi_early`/`ndvi_min`, `greenup_day` 0, small amplitude) but not banana vs mango vs sweet orange. If the trained
+model confuses them it fails the per-crop recall check and stays provisional; then train on one grouped
+"plantation" class (crop → group mapping in `train.py`) while the register keeps the exact crop from the AEO.
+
+**When training runs:** only when someone starts it — `python -m cropsakshi_ml train` or `POST /runs/train` on the ML
+service. Nothing schedules it yet; the natural moment is season end, after inspections, before the next season's runs.
 
 ## 10. Processing jobs
 
@@ -505,3 +549,37 @@ migration `V202611110001__farmer_registry.sql`, web `components/Tiles/FarmerTile
 `data/import-samples/farmers_sample_kokkirala.csv` (9 synthetic farmers, 12 holdings) and
 `farmers_sample_with_errors.csv` (one example of each rejection).
 
+
+### 17.4 Farmer crop booking on the new data (step 6)
+
+Two ways in, one endpoint (`booking/create`, `CropRepository.createBooking`):
+
+| Who | Where | Whose crop it is |
+|---|---|---|
+| Farmer | mobile app → My lands → Report crop (OTP login) | always the signed-in farmer (`session.farmerId`) |
+| AEO / MAO | web → Parcels → select survey number → **Book crop** (`Tiles/BookingDialog.tsx`) | the holder the officer picks |
+
+```mermaid
+flowchart TD
+    A[booking/create] --> K{idempotencyKey seen?}
+    K -- yes --> R[return earlier booking]
+    K -- no --> S{farmer login?}
+    S -- yes --> F1[farmer = session.farmerId<br/>must currently hold the parcel]
+    S -- no --> H[current holders of the parcel]
+    H --> C{farmerId given?}
+    C -- yes, a holder --> OK
+    C -- yes, not a holder --> E1[422 does not hold the survey number]
+    C -- no, 0 holders --> N[booking with no farmer]
+    C -- no, 1 holder --> OK[that holder]
+    C -- no, several --> E2[422 choose who is reporting]
+    F1 --> V
+    OK --> V
+    N --> V[season active + booking open, crops valid,<br/>total ≤ 110% of mapped area, sowing date window]
+    V --> W[insert crop_booking + items<br/>mark previous booking superseded · audit BOOKING_CREATE]
+```
+
+Why: the first version credited "the first linked farmer", which is wrong on survey numbers with a tenant and an owner
+(R5) or joint owners (R6). The web dialog defaults to the **tenant** — the person actually cultivating.
+
+Not done (future work, not in the challenge brief): a "cultivator rule" so an owner's booking can't replace a tenant's —
+today a new booking for the same parcel and season replaces the previous one whoever made it; history keeps both.

@@ -7,7 +7,7 @@ from rasterio.transform import from_origin
 
 from cropsakshi_ml import classify, indices, phenology, stac, train
 from cropsakshi_ml.client import ApiError, CropSakshiClient
-from cropsakshi_ml.extract import ParcelGeom, SceneStack, parcel_masks, parcel_stats
+from cropsakshi_ml.extract import MIN_VALID_PIXELS, ParcelGeom, SceneStack, parcel_masks, parcel_stats
 from tests.synthetic import END, START, curve
 
 
@@ -70,11 +70,55 @@ def test_parcel_stats_interior_and_ndvi():
     assert s["qualityOk"] and s["ndviMedian"] == pytest.approx(0.8, abs=1e-3) and s["cloudFraction"] == 0
 
 
+def test_small_parcel_sliver_falls_back_to_full_outline():
+    st = _stack()
+    # 3x3 px field: shrinking one pixel each side leaves a 1-pixel sliver -> must use the whole field (9 px)
+    (mask, full), = parcel_masks([_square_parcel(st, 2, 2, 3)], st.crs, st.transform, st.scl.shape)
+    assert full and mask.sum() >= MIN_VALID_PIXELS and parcel_stats(st, mask)["qualityOk"]
+    # 4x4 px field: interior is 2x2 = 4 px, enough -> keep the interior
+    (mask, full), = parcel_masks([_square_parcel(st, 2, 2, 4)], st.crs, st.transform, st.scl.shape)
+    assert not full and mask.sum() == MIN_VALID_PIXELS
+
+
 def test_parcel_stats_cloudy_is_not_quality_ok():
     st = _stack(scl_value=9)
     (mask, _), = parcel_masks([_square_parcel(st, 2, 2, 10)], st.crs, st.transform, st.scl.shape)
     s = parcel_stats(st, mask)
     assert s["validPixels"] == 0 and not s["qualityOk"] and s["ndviMedian"] is None
+
+
+def test_radar_backscatter_per_parcel_in_db():
+    from cropsakshi_ml import s1
+    st = _stack()
+    masks = parcel_masks([_square_parcel(st, 2, 2, 10), _square_parcel(st, 15, 15, 2)], st.crs, st.transform, st.scl.shape)
+    vv = np.full(st.scl.shape, 0.01, np.float32)            # 0.01 linear = -20 dB (flooded paddy territory)
+    vh = np.full(st.scl.shape, 0.001, np.float32)           # -30 dB
+    vv[0:12, 0:12][:, :2] = np.nan                           # a no-data strip must be ignored, not averaged
+    big, small = s1.parcel_backscatter(vv, vh, masks)
+    assert big["vvMeanDb"] == pytest.approx(-20.0, abs=1e-3) and big["vhMeanDb"] == pytest.approx(-30.0, abs=1e-3)
+    assert big["qualityOk"] and big["cloudFraction"] == 0
+    assert small["extra"] == {"edgeBufferSkipped": True} and small["validPixels"] == 4
+    nothing = s1.parcel_backscatter(np.full(st.scl.shape, np.nan, np.float32), vh, masks[:1])
+    assert nothing == [None]
+
+
+def test_site_grid_is_10m_utm_covering_the_box():
+    from cropsakshi_ml import s1
+    transform, crs, (h, w) = s1.site_grid((79.20, 17.05, 79.21, 17.06))  # ~1 km box in Nalgonda
+    assert crs == "EPSG:32644" and transform.a == 10 and 100 <= w <= 130 and 100 <= h <= 130
+
+
+def test_radar_flood_features_from_series():
+    start, end = date(2026, 6, 1), date(2026, 11, 30)
+    s2 = curve("paddy")
+    radar = [{"sourceCode": "S1_RTC", "acquiredAt": f"2026-{m:02d}-{d:02d}T00:30:00Z", "vvMeanDb": v, "qualityOk": True}
+             for (m, d), v in zip([(6, 10), (6, 22), (7, 4), (7, 16), (7, 28), (8, 9), (8, 21), (9, 2)],
+                                  [-12, -19.5, -18, -14, -11, -9, -8.5, -8])]
+    noisy = {"sourceCode": "S1_RTC", "acquiredAt": "2026-06-16T00:30:00Z", "vvMeanDb": -40, "qualityOk": False}
+    ph = phenology.compute(s2 + radar + [noisy], start, end)
+    f = ph.features
+    assert f["s1_obs"] == 8 and f["s1_min_vv_db"] == pytest.approx(-19.5)   # the noisy -40 dB reading is ignored
+    assert f["s1_vv_rise_db"] >= 10
 
 
 # ---------------------------------------------------------------- scenes
@@ -176,6 +220,28 @@ def test_training_reports_grouped_metrics(tmp_path):
     model = classify.TrainedModel(path)
     ph = phenology.compute(curve("maize"), START, END)
     assert classify.decide(model, ph, parcel_id="p", season_id="s", cutoff=END, is_illustrative=False)["cropCode"] == "MAIZE"
+
+
+def _saved(tmp_path, est, meta, metrics, version, experimental, mtime):
+    import dataclasses, os
+    m = dataclasses.replace(meta, version=version, experimental=experimental)
+    path = train.save(est, m, metrics, tmp_path)
+    os.utime(path, (mtime, mtime))
+    return path
+
+
+def test_load_model_prefers_newest_released_over_newer_experimental(tmp_path):
+    labels, series = _labels_and_series()
+    est, meta, metrics = train.train(train.build_training_set(labels, series, {"s": (START, END)}))
+    assert isinstance(classify.load_model(tmp_path), classify.RulesModel)            # no files -> rules model
+    _saved(tmp_path, est, meta, metrics, "1-exp", True, 1_000)
+    assert classify.load_model(tmp_path).meta.version == "1-exp"                       # only experimental -> newest trained
+    _saved(tmp_path, est, meta, metrics, "2-released", False, 2_000)
+    _saved(tmp_path, est, meta, metrics, "3-weaker-retrain", True, 3_000)
+    assert classify.load_model(tmp_path).meta.version == "2-released"                  # released beats a newer weak retrain
+    assert classify.load_model(tmp_path, meta.name).meta.version == "2-released"       # name filter matches <name>-<version>
+    (tmp_path / "zz-broken.joblib").write_bytes(b"not a model")
+    assert classify.load_model(tmp_path).meta.version == "2-released"                  # unreadable file skipped
 
 
 # ---------------------------------------------------------------- client

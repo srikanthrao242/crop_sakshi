@@ -74,7 +74,7 @@ export function TaskQueueTile() {
         { field: "assignedToName", headerName: t("assignee"), width: 160 },
         { field: "dueDate", headerName: t("due"), width: 110, valueFormatter: p => dt(p.value as string) },
         {
-            field: "actions", headerName: t("actions"), width: 190, sortable: false, renderCell: p => p.row.statusCode === "RESOLVED" ? null : (
+            field: "actions", headerName: t("actions"), width: 190, sortable: false, renderCell: p => p.row.statusCode === "RESOLVED" || p.row.statusCode === "CANCELLED" ? null : (
                 <Stack direction="row" spacing={0.5} onClick={e => e.stopPropagation()}>
                     {has("CS_ASSIGN_TASK") && <Button size="small" onClick={() => setDialog({ kind: "assign", task: p.row })}>{t("assign")}</Button>}
                     {has("CS_RESOLVE_DISPUTE") && <Button size="small" variant="contained" onClick={() => setDialog({ kind: "resolve", task: p.row })}>{t("resolve")}</Button>}

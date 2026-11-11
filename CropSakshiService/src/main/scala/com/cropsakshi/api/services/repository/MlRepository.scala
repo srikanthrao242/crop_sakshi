@@ -23,6 +23,7 @@ trait MlRepository {
   def writeFeatures(session: CSSession, rows: List[FeatureWrite]): Task[FeatureWriteResult]
   def series(session: CSSession, req: FeatureSeriesReq): Task[List[FeaturePoint]]
   def labels(session: CSSession, req: LabelReq): Task[List[TrainingLabel]]
+  def readiness(session: CSSession, req: LabelReq): Task[TrainingReadiness]
   def registerModel(session: CSSession, req: ModelRegister): Task[ModelVersionDto]
   def startJob(session: CSSession, req: JobStart): Task[JobDto]
   def finishJob(session: CSSession, req: JobFinish): Task[JobDto]
@@ -34,6 +35,12 @@ object MlRepository {
 
   val MaxFeatureBatch = 5000
   val MaxSeriesParcels = 2000
+
+  // Mirror of train.py (MIN_PER_CLASS, MIN_VILLAGES, RELEASE_MACRO_F1, RELEASE_MIN_RECALL).
+  val MinPerCrop       = 15
+  val MinVillages      = 3
+  val ReleaseMacroF1   = BigDecimal("0.80")
+  val ReleaseMinRecall = BigDecimal("0.60")
 }
 
 final case class MlRepositoryImpl(db: Db, scope: ScopeRepository, audit: AuditRepository) extends MlRepository {
@@ -87,20 +94,24 @@ final case class MlRepositoryImpl(db: Db, scope: ScopeRepository, audit: AuditRe
              val idx = List(f.ndviMean, f.ndviMedian, f.ndviP10, f.ndviP90, f.ndwiMean, f.eviMean).flatten
              ZIO.fail(CSError.Validation("validPixels must be >= 0", Some("validPixels"))).when(f.validPixels < 0) *>
                ZIO.fail(CSError.Validation("Index values must be within [-1, 1]", Some("ndvi"))).when(idx.exists(v => v < -1 || v > 1)) *>
-               ZIO.fail(CSError.Validation("cloudFraction must be within [0, 1]", Some("cloudFraction"))).when(f.cloudFraction.exists(c => c < 0 || c > 1))
+               ZIO.fail(CSError.Validation("cloudFraction must be within [0, 1]", Some("cloudFraction"))).when(f.cloudFraction.exists(c => c < 0 || c > 1)) *>
+               ZIO.fail(CSError.Validation("Backscatter must be within [-60, 20] dB", Some("vvMeanDb")))
+                 .when(List(f.vvMeanDb, f.vhMeanDb).flatten.exists(v => v < -60 || v > 20))
            }
       _ <- requireParcels(session, rows.map(_.parcelId).toSet)
       n <- db.tx(DBIO.sequence(rows.map { f =>
              val extra = f.extra.map(_.noSpaces)
              sqlu"""INSERT INTO parcel_feature (parcel_id, observation_id, valid_pixels, interior_pixels, cloud_fraction, ndvi_mean, ndvi_median,
-                                                ndvi_p10, ndvi_p90, ndvi_std, ndwi_mean, evi_mean, extra, quality_ok)
+                                                ndvi_p10, ndvi_p90, ndvi_std, ndwi_mean, evi_mean, extra, quality_ok, vv_mean_db, vh_mean_db)
                     VALUES (${f.parcelId}, ${f.observationId}, ${f.validPixels}, ${f.interiorPixels}, ${f.cloudFraction}, ${f.ndviMean},
-                            ${f.ndviMedian}, ${f.ndviP10}, ${f.ndviP90}, ${f.ndviStd}, ${f.ndwiMean}, ${f.eviMean}, $extra::jsonb, ${f.qualityOk})
+                            ${f.ndviMedian}, ${f.ndviP10}, ${f.ndviP90}, ${f.ndviStd}, ${f.ndwiMean}, ${f.eviMean}, $extra::jsonb, ${f.qualityOk},
+                            ${f.vvMeanDb}, ${f.vhMeanDb})
                     ON CONFLICT (parcel_id, observation_id) DO UPDATE SET
                       valid_pixels = excluded.valid_pixels, interior_pixels = excluded.interior_pixels, cloud_fraction = excluded.cloud_fraction,
                       ndvi_mean = excluded.ndvi_mean, ndvi_median = excluded.ndvi_median, ndvi_p10 = excluded.ndvi_p10,
                       ndvi_p90 = excluded.ndvi_p90, ndvi_std = excluded.ndvi_std, ndwi_mean = excluded.ndwi_mean,
-                      evi_mean = excluded.evi_mean, extra = excluded.extra, quality_ok = excluded.quality_ok"""
+                      evi_mean = excluded.evi_mean, extra = excluded.extra, quality_ok = excluded.quality_ok,
+                      vv_mean_db = excluded.vv_mean_db, vh_mean_db = excluded.vh_mean_db"""
            }))
     } yield FeatureWriteResult(n.sum)
 
@@ -120,6 +131,8 @@ final case class MlRepositoryImpl(db: Db, scope: ScopeRepository, audit: AuditRe
       eviMean = r.nextBigDecimalOption(),
       extra = json(r.nextStringOption()),
       qualityOk = r.nextBoolean(),
+      vvMeanDb = r.nextBigDecimalOption(),
+      vhMeanDb = r.nextBigDecimalOption(),
     )
   }
 
@@ -130,7 +143,8 @@ final case class MlRepositoryImpl(db: Db, scope: ScopeRepository, audit: AuditRe
       _    <- requireParcels(session, req.parcelIds.toSet)
       rows <- db.run(
                 sql"""SELECT f.parcel_id, f.observation_id, o.scene_id, o.acquired_at, src.code, f.valid_pixels, f.interior_pixels,
-                             f.cloud_fraction, f.ndvi_median, f.ndvi_mean, f.ndwi_mean, f.evi_mean, f.extra::text, f.quality_ok
+                             f.cloud_fraction, f.ndvi_median, f.ndvi_mean, f.ndwi_mean, f.evi_mean, f.extra::text, f.quality_ok,
+                             f.vv_mean_db, f.vh_mean_db
                       FROM parcel_feature f
                       JOIN satellite_observation o ON o.id = f.observation_id
                       JOIN dict_satellite_source src ON src.id = o.dict_satellite_source_id
@@ -159,6 +173,24 @@ final case class MlRepositoryImpl(db: Db, scope: ScopeRepository, audit: AuditRe
                        CASE es.code WHEN 'SUPERVISOR' THEN 0 WHEN 'FIELD_OFFICER' THEN 1 ELSE 2 END, cv.created_at DESC"""
           .as[(UUID, UUID, UUID, String, String)],
       ).map(_.toList.map(TrainingLabel.apply))
+    }
+
+  override def readiness(session: CSSession, req: LabelReq): Task[TrainingReadiness] =
+    labels(session, req.copy(includeFarmerConfirmed = Some(true))).map { all =>
+      import MlRepository.*
+      val officer = all.filter(_.source != "FARMER")
+      val crops = all.groupBy(_.cropCode).toList.map { case (crop, ls) =>
+        val off = ls.filter(_.source != "FARMER")
+        CropReadiness(crop, off.size, ls.size - off.size, off.map(_.villageId).distinct.size, ls.map(_.villageId).distinct.size)
+      }.sortBy(c => (-c.officerVerified, -c.farmerConfirmed, c.cropCode))
+      val ready      = crops.count(_.officerVerified >= MinPerCrop)
+      val readyFarm  = crops.count(c => c.officerVerified + c.farmerConfirmed >= MinPerCrop)
+      val villages   = officer.map(_.villageId).distinct.size
+      val villagesF  = all.map(_.villageId).distinct.size
+      TrainingReadiness(
+        MinPerCrop, MinVillages, ReleaseMacroF1, ReleaseMinRecall, officer.size, all.size - officer.size, villages, villagesF,
+        ready, readyFarm, ready >= 2 && villages >= MinVillages, readyFarm >= 2 && villagesF >= MinVillages, crops,
+      )
     }
 
   override def registerModel(session: CSSession, r: ModelRegister): Task[ModelVersionDto] =

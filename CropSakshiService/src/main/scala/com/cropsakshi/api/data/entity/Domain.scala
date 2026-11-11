@@ -53,7 +53,15 @@ final case class ChangeOwnPasswordReq(currentPassword: String, newPassword: Stri
 final case class FarmerLinkReq(farmerId: UUID, parcelId: UUID, shareFraction: Option[BigDecimal])
 
 // ---------------------------------------------------------------- Geography
-final case class GeoUnit(id: UUID, name: String, nameTe: Option[String], lgdCode: Option[String], parentId: Option[UUID], isDemo: Boolean)
+final case class GeoUnit(
+  id: UUID,
+  name: String,
+  nameTe: Option[String],
+  lgdCode: Option[String],
+  parentId: Option[UUID],
+  isDemo: Boolean,
+  parcels: Option[Int] = None, // villages only: active survey numbers, so the UI can open on a village that has some
+)
 final case class Season(id: UUID, seasonCode: String, seasonName: String, seasonNameTe: Option[String], agriYear: String, startDate: LocalDate, endDate: LocalDate, bookingOpen: Boolean, active: Boolean)
 
 // ---------------------------------------------------------------- Parcels
@@ -85,7 +93,15 @@ final case class ParcelMapReq(seasonId: UUID, villageId: UUID)
 final case class ParcelSeasonReq(parcelId: UUID, seasonId: UUID)
 final case class SeasonReq(seasonId: UUID)
 
-final case class ParcelFarmer(farmerId: UUID, name: String, nameTe: Option[String], phoneMasked: Option[String], linkSource: String, shareFraction: Option[BigDecimal])
+final case class ParcelFarmer(
+  farmerId: UUID,
+  name: String,
+  nameTe: Option[String],
+  phoneMasked: Option[String],
+  linkSource: String,
+  shareFraction: Option[BigDecimal],
+  tenureCode: Option[String],
+)
 final case class BookingItemDto(cropCode: String, areaHa: BigDecimal, isIntercrop: Boolean)
 final case class BookingDto(
   id: UUID,
@@ -93,6 +109,8 @@ final case class BookingDto(
   seasonId: UUID,
   reportedBy: UUID,
   reportedByName: Option[String],
+  farmerId: Option[UUID],   // whose crop this is (the reporter may be an officer booking on the farmer's behalf)
+  farmerName: Option[String],
   sowingDate: Option[LocalDate],
   irrigationCode: Option[String],
   notes: Option[String],
@@ -155,6 +173,7 @@ final case class CreateBookingReq(
   notes: Option[String],
   idempotencyKey: String,
   capturedAt: Option[Instant],
+  farmerId: Option[UUID] = None, // officers booking on a farmer's behalf: which holder is reporting (ignored for farmer logins)
 )
 final case class FarmerVerifyReq(
   parcelId: UUID,

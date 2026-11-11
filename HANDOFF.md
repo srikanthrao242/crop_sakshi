@@ -13,14 +13,53 @@ the user fills it step by step through the UI, as each real role would.
 | 1. Geography (districts → mandals → villages) | State Admin | ✅ done — 33 districts, 439 mandals, 10,650 villages |
 | 2. Land parcels (survey numbers + boundaries) | State Admin | ✅ done — 430 research parcels (RESEARCH_FIELD / UNVERIFIED) |
 | 3. Officer accounts + jurisdictions | State Admin | ✅ done — verified by the user 2026-11-11 (views + transfer) |
-| 4. Farmers linked to survey numbers | State Admin / Revenue | ✅ imported from the UI 2026-11-11: 9 farmers, 12 holdings (error file: 6 skipped); farmer dialog + officer views not yet checked |
-| 5. Season create + open crop booking | State Admin | ✅ built + API-tested 2026-11-11 (Administration → Seasons); **user to create Kharif 2026-27 and open booking** |
-| 6. Farmer booking → satellite run → verification → reports | all | redo on this data once 4–5 exist |
+| 4. Farmers linked to survey numbers | State Admin / Revenue | ✅ done — verified by the user 2026-11-11: import 9 farmers / 12 holdings (error file 6 skipped), add + end holding in the dialog, officer views |
+| 5. Season create + open crop booking | State Admin | ✅ done — user created Kharif, Rabi, Summer 2026-27 and opened Kharif booking (2026-11-11) |
+| 6. Farmer booking → satellite run → verification → reports | all | **next** — redo on this data |
 
 Step 3 verification (2026-11-11): DAO sees only Nalgonda; MAO and AEO open at Chinthapally (22 / 4 villages).
 Transfer test: state.admin removed Kurmedu from `aeo.kokkirala` → 3 villages, audit `USER_SCOPE_SET` written.
 Bug fixed during it: `UserRepository.scopesOf` returned village scopes without district/mandal ids, so the edit dialog
 showed an empty area — it now derives parents (village → mandal → district).
+
+Step 6 started (2026-11-11): officer-assisted booking. `CreateBookingReq.farmerId` (optional) — officers must name a
+current holder when the parcel has several (422 otherwise); farmers always book for themselves. `ParcelFarmer.tenureCode`,
+`BookingDto.farmerId/farmerName` added (plain SQL; Tables.scala not regenerated). Web: `Tiles/BookingDialog.tsx`, "Book crop"
+button in parcel detail when the season's booking is open (defaults to the tenant). API-tested (4 cases) and test bookings
+deleted; 0 bookings in DB. Uncommitted. Deferred: cultivator rule (owner can't supersede tenant) — not in the brief.
+
+Step 6b satellite run (2026-11-11): first run on Kokkirala Gouraram (S2 only): 26 scenes, 6 PROVISIONAL (5 cotton,
+1 fallow), 4 INSUFFICIENT_DATA. Fixed: small-field sliver bug (`extract.parcel_masks` falls back to full outline when
+< MIN_VALID_PIXELS), radar added to field ingest (`pipeline._radar_site`, `s1.site_grid/parcel_backscatter/extract_scene`,
+migration `V202611110003__sentinel1_rtc.sql`, `FeatureWrite/FeaturePoint.vvMeanDb/vhMeanDb`), auto-cancel of stale
+INSUFFICIENT_DATA tasks in `writePredictions`. 26 ML tests pass. User to re-run with `--reprocess`.
+
+Training readiness (2026-11-11): `ml/training/readiness` (MlRepository.readiness, thresholds mirrored from train.py)
++ card on Processing jobs. 0 verified fields today. Crops are a dictionary: user adds BANANA, SWEET_ORANGE, MANGO,
+SUGARCANE, VEGETABLES from Administration → Dictionaries (no code change). Rules model unchanged by decision.
+Later: `DAYS_PEAK_TO_HARVEST` for new crops; plantation grouping in train.py.
+
+Evidence panel for the demo (2026-11-11): parcel panel now shows NDVI chart + **radar VV chart** (same date axis,
+grey "standing water < -18 dB" band; `Common/RadarChart.tsx`) + **"Why the model chose this crop"** (probability bars,
+reason, provisional note), with plain-language hints (en/te). Migration `V202611110004__field_officer_satellite.sql`
+grants CS_VIEW_SATELLITE to field officers (AEO). Cancelled tasks hidden in parcel panel and queue actions.
+Re-run with radar + small-field fix: all 10 parcels PROVISIONAL (9 cotton, R6 fallow), radar min VV -10..-14 dB (no
+flooding), 4 INSUFFICIENT_DATA tasks auto-cancelled.
+
+ML model selection (2026-11-11): `classify.load_model` now picks the newest **released** (non-experimental) trained
+model, else the newest trained, else the rules model; skips unreadable/outdated files; `name` filter fixed to match
+`<name>-<version>.joblib`. Test `test_load_model_prefers_newest_released_over_newer_experimental`; 22 ML tests pass.
+Training is manual (CLI `train` / `POST /runs/train`); no scheduler yet.
+
+Village picker fixes (2026-11-11): app bar opened on the alphabetically-first village (no parcels) → `GeoUnit.parcels`
+(villages endpoint) and default = first village with parcels; stale season/village dropped on user switch; picker is now a
+searchable Autocomplete (`CSAppBar.tsx` `VillagePicker`, parcels-first, ≤100 matches) — admin has 10,650 villages.
+
+Step 4 follow-ups found during the user's check (2026-11-11):
+- Holding with no "area held" counted as 0 ha in the totals, which looked like an unsaved row → web now estimates it as
+  mapped area × share, shown with "≈" (`FarmerTiles.tsx` `heldHa`/`sumHa`; uncommitted).
+- Ending a holding linked today sets `valid_to = current_date - 1`, i.e. before `valid_from` (no CHECK stops it).
+  Harmless (never current) but untidy; consider deleting a same-day link instead, or CHECK valid_to >= valid_from - 1.
 
 Step 4 (built 2026-11-11, Administration → Farmers, `admin/farmers`):
 - User's next action: sign out/in (new permissions), Farmers → Import → `data/import-samples/farmers_sample_kokkirala.csv`
@@ -187,8 +226,7 @@ Sources and licences: `docs/FLOWS.md` §15.
 
 ## Next steps (in order unless the user says otherwise)
 
-1. User creates Kharif 2026-27 and opens booking (Step 5).
-2. Step 6: farmer crop booking for the sample farmers (mobile app / web), then
+1. Step 6: farmer crop booking for the sample farmers (mobile app / web), then
 3. Redo farmer booking → satellite/ML run → officer verification → area/insurance/procurement reports on this data.
 4. ML follow-ups: trained model with S1 VH/VV + NDVI once verified labels exist; S1 in the parcel pipeline; stress
    alerts; scheduled weekly runs.

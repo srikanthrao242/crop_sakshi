@@ -195,6 +195,9 @@ object MlRoutes {
     Secure.post[SimpleRequest[LabelReq], SimpleResponse[List[TrainingLabel]]]("ml/labels", Tag, CS_MANAGE_JOBS)((s, r) =>
       repo.flatMap(_.labels(s, r.payload)).map(SimpleResponse(_)),
     ),
+    Secure.post[SimpleRequest[LabelReq], SimpleResponse[TrainingReadiness]]("ml/training/readiness", Tag, CS_MANAGE_JOBS)((s, r) =>
+      repo.flatMap(_.readiness(s, r.payload)).map(SimpleResponse(_)),
+    ),
     Secure.post[SimpleRequest[ModelRegister], SimpleResponse[ModelVersionDto]]("ml/model/register", Tag, CS_MANAGE_JOBS)((s, r) =>
       repo.flatMap(_.registerModel(s, r.payload)).map(SimpleResponse(_, "Model version registered")),
     ),

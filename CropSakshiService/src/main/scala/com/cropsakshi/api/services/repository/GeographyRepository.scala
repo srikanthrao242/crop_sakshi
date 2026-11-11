@@ -7,6 +7,7 @@ import com.cropsakshi.api.table.Tables
 import zio.*
 
 import java.util.UUID
+import scala.concurrent.ExecutionContext.Implicits.global
 
 /** District / mandal / village masters and seasons, filtered to the caller's geography scope. */
 trait GeographyRepository {
@@ -45,9 +46,14 @@ final case class GeographyRepositoryImpl(db: Db, scope: ScopeRepository) extends
 
   override def villages(session: CSSession, mandalId: Option[UUID]): Task[List[GeoUnit]] =
     scope.villageIds(session).flatMap { vs =>
-      db.run(
-        Tables.Village.filter(_.id inSet vs).filterOpt(mandalId)(_.mandalId === _).sortBy(_.name).result,
-      ).map(_.map(v => GeoUnit(v.id, v.name, v.nameTe, v.lgdCode, Some(v.mandalId), v.isDemo)).toList)
+      db.run(for {
+        rows   <- Tables.Village.filter(_.id inSet vs).filterOpt(mandalId)(_.mandalId === _).sortBy(_.name).result
+        counts <- Tables.LandParcel.filter(_.active).groupBy(_.villageId)
+                    .map { case (v, ps) => (v, ps.length) }.result
+      } yield {
+        val n = counts.toMap
+        rows.map(v => GeoUnit(v.id, v.name, v.nameTe, v.lgdCode, Some(v.mandalId), v.isDemo, Some(n.getOrElse(v.id, 0)))).toList
+      })
     }
 
   override def seasons(activeOnly: Boolean): Task[List[Season]] =

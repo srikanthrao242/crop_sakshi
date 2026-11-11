@@ -20,6 +20,7 @@ class Settings:
     stac_collection: str = field(default_factory=lambda: _env("CS_STAC_COLLECTION", "sentinel-2-l2a"))
     max_scene_cloud_pct: float = field(default_factory=lambda: float(_env("CS_MAX_SCENE_CLOUD", "70")))
     workers: int = field(default_factory=lambda: int(_env("CS_ML_WORKERS", "4")))
+    radar: bool = field(default_factory=lambda: _env("CS_ML_RADAR", "1") not in ("0", "false", "no"))  # Sentinel-1 in field ingest
     model_dir: Path = field(default_factory=lambda: Path(_env("CS_MODEL_DIR", str(Path(__file__).resolve().parent.parent / "models"))))
     # Token callers of the FastAPI service must send as X-ML-TOKEN. Unset = service refuses job requests.
     service_token: str | None = field(default_factory=lambda: _env("CS_ML_SERVICE_TOKEN"))

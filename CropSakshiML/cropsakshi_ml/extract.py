@@ -78,19 +78,26 @@ def read_stack(scene: Scene, aoi: tuple[float, float, float, float]) -> SceneSta
 
 
 def parcel_masks(parcels: list[ParcelGeom], stack_crs, transform, shape_hw: tuple[int, int]):
-    """(interior_mask, used_full_parcel) per parcel. Small parcels with no interior fall back to the full outline."""
+    """(interior_mask, used_full_parcel) per parcel.
+
+    The outline is shrunk one pixel inwards so neighbouring fields don't leak in. When that leaves fewer than
+    MIN_VALID_PIXELS pixels - an empty interior OR a sliver of 1-3 pixels - the full outline is used instead, because
+    a sliver can never be counted as a clear observation. (Before, only an *empty* interior fell back, so a slightly
+    larger field kept a 1-3 pixel sliver and never got a single clear date.)"""
     tr = Transformer.from_crs("EPSG:4326", stack_crs, always_xy=True)
     to_crs = lambda xy: np.column_stack(tr.transform(xy[:, 0], xy[:, 1]))
     out = []
     for p in parcels:
         geom = shapely.transform(shape(p.geojson), to_crs)
         inner = geom.buffer(EDGE_BUFFER_M)
-        use = inner if not inner.is_empty else geom
-        mask = geometry_mask([mapping(use)], out_shape=shape_hw, transform=transform, invert=True)
-        if not mask.any() and use is inner:
-            mask = geometry_mask([mapping(geom)], out_shape=shape_hw, transform=transform, invert=True)
-            use = geom
-        out.append((mask, use is geom))
+        mask = (geometry_mask([mapping(inner)], out_shape=shape_hw, transform=transform, invert=True)
+                if not inner.is_empty else np.zeros(shape_hw, bool))
+        full = False
+        if mask.sum() < MIN_VALID_PIXELS:
+            whole = geometry_mask([mapping(geom)], out_shape=shape_hw, transform=transform, invert=True)
+            if whole.sum() > mask.sum():
+                mask, full = whole, True
+        out.append((mask, full))
     return out
 
 

@@ -20,7 +20,14 @@ import { csvCell, download, fmtDate, parseCsv, Stat } from "./GeographyTiles";
 
 const syNo = (sy: string, sub?: string | null) => `${sy}${sub ? `/${sub}` : ""}`;
 const fmtHa = (x?: number | null) => (x == null ? "" : `${Number(x).toLocaleString("en-IN", { maximumFractionDigits: 3 })} ha`);
-const sumHa = (lands: FarmerLand[]) => lands.reduce((s, l) => s + (l.areaHeldHa ?? 0), 0);
+/** Area held per holding; when the record gives none, fall back to the mapped field area × share (marked as an estimate). */
+const heldHa = (l: FarmerLand): { ha: number; est: boolean } =>
+    l.areaHeldHa != null ? { ha: l.areaHeldHa, est: false } : { ha: (l.mapAreaHa ?? 0) * (l.shareFraction ?? 1), est: true };
+const sumHa = (lands: FarmerLand[]) => {
+    const parts = lands.map(heldHa);
+    const total = parts.reduce((s, p) => s + p.ha, 0);
+    return lands.length === 0 ? "0 ha" : `${parts.some(p => p.est) ? "≈ " : ""}${fmtHa(total)}`;
+};
 
 /** "98480 12345", "+91-98480-12345", "919848012345" -> "+919848012345", or null when it is not an Indian mobile number. */
 export function normPhone(raw: string): string | null {
@@ -95,7 +102,7 @@ function FarmersPanel({ reload }: { reload: number }) {
         { field: "villageName", headerName: "Home village", width: 160 },
         { field: "lands", headerName: "Survey numbers", flex: 1, minWidth: 180, sortable: false,
           valueGetter: p => p.row.lands.map(l => syNo(l.surveyNumber, l.subdivision) + tenureShort(l.tenureCode)).join(", ") },
-        { field: "area", headerName: "Area held", width: 100, sortable: false, valueGetter: p => fmtHa(sumHa(p.row.lands)) },
+        { field: "area", headerName: "Area held", width: 100, sortable: false, valueGetter: p => sumHa(p.row.lands) },
         { field: "lastLoginAt", headerName: "Signed in", width: 150, valueGetter: p => (p.value ? fmtDate(p.value) : "Never") },
     ];
     const total = data.data?.totalCount ?? 0;
@@ -230,7 +237,7 @@ function Holdings({ farmer, canLink, onChange }: { farmer: FarmerSummary; canLin
 
     return (
         <Stack spacing={1.5}>
-            <Typography variant="subtitle2">Land held ({farmer.lands.length} survey number{farmer.lands.length === 1 ? "" : "s"}, {fmtHa(sumHa(farmer.lands)) || "0 ha"})</Typography>
+            <Typography variant="subtitle2">Land held ({farmer.lands.length} survey number{farmer.lands.length === 1 ? "" : "s"}, {sumHa(farmer.lands)})</Typography>
             {farmer.lands.length === 0
                 ? <Typography variant="body2" sx={{ color: INK.secondary }}>No survey numbers linked yet.</Typography>
                 : (
@@ -248,7 +255,8 @@ function Holdings({ farmer, canLink, onChange }: { farmer: FarmerSummary; canLin
                                         <TableCell>{syNo(l.surveyNumber, l.subdivision)}</TableCell>
                                         <TableCell>{l.villageName}</TableCell>
                                         <TableCell>{label("CS_TENURE", l.tenureCode)}</TableCell>
-                                        <TableCell align="right" sx={{ color: over ? STATUS.critical : undefined }} title={over ? "More than the mapped field" : undefined}>{fmtHa(l.areaHeldHa)}</TableCell>
+                                        <TableCell align="right" sx={{ color: over ? STATUS.critical : undefined }} title={over ? "More than the mapped field" : l.areaHeldHa == null ? "Not given; estimated from the mapped field" : undefined}>
+                                            {l.areaHeldHa != null ? fmtHa(l.areaHeldHa) : <Box component="span" sx={{ color: INK.secondary }}>≈ {fmtHa(heldHa(l).ha)}</Box>}</TableCell>
                                         <TableCell align="right">{l.shareFraction != null ? `${Math.round(l.shareFraction * 100)}%` : ""}</TableCell>
                                         <TableCell align="right">{fmtHa(l.mapAreaHa)}</TableCell>
                                         <TableCell>{label("CS_LINK_SOURCE", l.linkSourceCode)}</TableCell>

@@ -73,3 +73,52 @@ def read_on_grid(href: str, transform, crs, shape_hw: tuple[int, int]) -> np.nda
 def to_db(linear: np.ndarray | float) -> np.ndarray | float:
     with np.errstate(divide="ignore", invalid="ignore"):
         return 10.0 * np.log10(linear)
+
+
+# ---------------------------------------------------------------- per-parcel extraction (field-level ingest)
+
+def site_grid(aoi: tuple[float, float, float, float], res_m: float = 10.0):
+    """A 10 m UTM grid covering a lon/lat box: (transform, crs, (h, w)). Radar is resampled onto it so each parcel is
+    measured on the same pixel grid as Sentinel-2 would use."""
+    from pyproj import Transformer
+    from rasterio.transform import from_origin
+    lon = (aoi[0] + aoi[2]) / 2
+    lat = (aoi[1] + aoi[3]) / 2
+    crs = f"EPSG:{(32600 if lat >= 0 else 32700) + int((lon + 180) // 6) + 1}"
+    tr = Transformer.from_crs("EPSG:4326", crs, always_xy=True)
+    xs, ys = tr.transform([aoi[0], aoi[2], aoi[0], aoi[2]], [aoi[1], aoi[1], aoi[3], aoi[3]])
+    x0, x1 = min(xs) - 2 * res_m, max(xs) + 2 * res_m
+    y0, y1 = min(ys) - 2 * res_m, max(ys) + 2 * res_m
+    w, h = int(np.ceil((x1 - x0) / res_m)), int(np.ceil((y1 - y0) / res_m))
+    return from_origin(x0, y1, res_m, res_m), crs, (h, w)
+
+
+def parcel_backscatter(vv: np.ndarray, vh: np.ndarray, masks) -> list[dict | None]:
+    """Per parcel: mean VV / VH over its pixels, averaged in linear power then converted to dB (averaging dB values
+    would bias dark pixels). None when the parcel has no usable pixel in this scene."""
+    from .extract import MIN_VALID_PIXELS
+    out: list[dict | None] = []
+    for mask, full in masks:
+        v, h = vv[mask], vh[mask]
+        ok = np.isfinite(v) & np.isfinite(h)
+        n = int(ok.sum())
+        if n == 0:
+            out.append(None)
+            continue
+        out.append({
+            "validPixels": n, "interiorPixels": int(mask.sum()), "cloudFraction": 0,  # radar is not blocked by cloud
+            "vvMeanDb": round(float(to_db(np.mean(v[ok]))), 3), "vhMeanDb": round(float(to_db(np.mean(h[ok]))), 3),
+            "qualityOk": n >= MIN_VALID_PIXELS,
+            "extra": {"edgeBufferSkipped": True} if full else None,
+        })
+    return out
+
+
+def extract_scene(rs: RadarScene, parcels, aoi: tuple[float, float, float, float]) -> list[dict]:
+    """Feature rows (without observationId) for every parcel this radar scene covers."""
+    from .extract import parcel_masks
+    transform, crs, shape_hw = site_grid(aoi)
+    vv = read_on_grid(rs.vv_href, transform, crs, shape_hw)
+    vh = read_on_grid(rs.vh_href, transform, crs, shape_hw)
+    masks = parcel_masks(parcels, crs, transform, shape_hw)
+    return [{"parcelId": p.parcel_id, **s} for p, s in zip(parcels, parcel_backscatter(vv, vh, masks)) if s is not None]

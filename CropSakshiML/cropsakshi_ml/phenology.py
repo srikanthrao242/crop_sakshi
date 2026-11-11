@@ -67,7 +67,7 @@ def compute(series: list[dict], start: date, end: date, cutoff: date | None = No
     pixels = 0
     for s in series:
         if s.get("sourceCode") == "S1_RTC":
-            if s.get("vvMeanDb") is not None:
+            if s.get("vvMeanDb") is not None and s.get("qualityOk", True):  # too few pixels -> noise
                 day = _day(s["acquiredAt"], start)
                 if day <= (cutoff - start).days:
                     radar.append((day, float(s["vvMeanDb"])))

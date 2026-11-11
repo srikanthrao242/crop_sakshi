@@ -37,6 +37,12 @@ const en = {
     harvestWeek: "Harvest week (starting)", tonnes: "Tonnes", basis: "Basis", yieldAssumption: "Yield is a planning assumption (t/ha), not a measured yield.",
     allCrops: "All crops", inspectionRequested: "Inspection requested",
     unverifiedBasis: "Based on an experimental, unverified model — check its accuracy on the 'Satellite area vs official statistics' page before planning with it.",
+    ndviHint: "Greenness of the field on each clear day (0 = bare soil, 0.8+ = full crop). Cotton stays green into November; maize dries by October; fallow never greens up.",
+    radarTitle: "Satellite evidence (Sentinel-1 radar, VV)", radarDate: "Radar date",
+    radarHint: "Radar sees through monsoon cloud. Below −18 dB the field is standing water — paddy transplanting — and it brightens as the crop grows. Dry crops never get that dark.",
+    floodedBand: "Standing water (below −18 dB)", noRadar: "No radar observations stored for this parcel yet.",
+    whyCrop: "Why the model chose this crop", probability: "Probability",
+    provisionalNote: "Experimental rules model: a starting point for the farmer or AEO to confirm, not a final answer.",
 };
 export type StringKey = keyof typeof en;
 
@@ -76,6 +82,12 @@ const te: Record<StringKey, string> = {
     harvestWeek: "కోత వారం (ప్రారంభం)", tonnes: "టన్నులు", basis: "ఆధారం", yieldAssumption: "దిగుబడి ప్రణాళిక అంచనా (టన్/హె), కొలిచినది కాదు.",
     allCrops: "అన్ని పంటలు", inspectionRequested: "తనిఖీ కోరబడింది",
     unverifiedBasis: "ప్రయోగాత్మక, ధృవీకరించని మోడల్ ఆధారంగా — ప్రణాళికకు ముందు 'ఉపగ్రహ విస్తీర్ణం vs అధికారిక గణాంకాలు' పేజీలో దాని ఖచ్చితత్వం చూడండి.",
+    ndviHint: "ప్రతి స్పష్టమైన రోజున పొలం పచ్చదనం (0 = ఖాళీ నేల, 0.8+ = పూర్తి పంట). పత్తి నవంబర్ వరకు పచ్చగా ఉంటుంది; మొక్కజొన్న అక్టోబర్‌కు ఎండిపోతుంది; బీడు పచ్చబడదు.",
+    radarTitle: "ఉపగ్రహ సాక్ష్యం (సెంటినెల్-1 రాడార్, VV)", radarDate: "రాడార్ తేదీ",
+    radarHint: "రాడార్ వర్షాకాల మేఘాల గుండా చూస్తుంది. −18 dB కంటే తక్కువ అంటే పొలంలో నీరు నిలిచి ఉంది — వరి నాటు — పంట పెరిగే కొద్దీ ప్రకాశిస్తుంది. పొడి పంటలు అంత చీకటిగా ఉండవు.",
+    floodedBand: "నిలిచిన నీరు (−18 dB కంటే తక్కువ)", noRadar: "ఈ భూమికి ఇంకా రాడార్ పరిశీలనలు లేవు.",
+    whyCrop: "మోడల్ ఈ పంటను ఎందుకు ఎంచుకుంది", probability: "సంభావ్యత",
+    provisionalNote: "ప్రయోగాత్మక నియమాల మోడల్: రైతు లేదా AEO నిర్ధారించడానికి ఒక ప్రారంభం, తుది సమాధానం కాదు.",
 };
 
 export const strings: Record<Lang, Record<StringKey, string>> = { en, te };

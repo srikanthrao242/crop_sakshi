@@ -16,7 +16,7 @@ import numpy as np
 from .classify import ModelMeta
 from .phenology import FEATURE_NAMES, compute
 
-MIN_PER_CLASS = 15
+MIN_PER_CLASS = 15          # mirrored in MlRepository (training readiness card) - keep in sync
 MIN_VILLAGES = 3
 RELEASE_MACRO_F1 = 0.80
 RELEASE_MIN_RECALL = 0.60

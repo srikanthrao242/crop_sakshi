@@ -56,9 +56,12 @@ export function AppProvider(props: PropsWithChildren) {
                 // Default to the season whose window contains today, else the latest.
                 const today = new Date().toISOString().slice(0, 10);
                 const current = s.payload.find(x => x.startDate <= today && today <= x.endDate) ?? s.payload[0];
-                setSeasonId(prev => prev ?? current?.id ?? null);
+                // Keep the previous choice only if it is still valid for this user (it survives sign-out / sign-in as someone else).
+                setSeasonId(prev => (prev && s.payload.some(x => x.id === prev) ? prev : current?.id ?? null));
                 setVillages(v.payload);
-                setVillageId(prev => prev ?? v.payload[0]?.id ?? null);
+                // Open on a village that has survey numbers: alphabetical first is usually an empty one.
+                const firstWithParcels = v.payload.find(x => (x.parcels ?? 0) > 0) ?? v.payload[0];
+                setVillageId(prev => (prev && v.payload.some(x => x.id === prev) ? prev : firstWithParcels?.id ?? null));
                 setDict(d.payload);
             })
             .catch(notify.error);

@@ -36,6 +36,8 @@ final case class FeatureWrite(
   eviMean: Option[BigDecimal],
   extra: Option[Json],
   qualityOk: Boolean,
+  vvMeanDb: Option[BigDecimal] = None, // Sentinel-1 rows: mean backscatter over the parcel, dB
+  vhMeanDb: Option[BigDecimal] = None,
 )
 final case class FeatureWriteResult(written: Int)
 
@@ -55,11 +57,32 @@ final case class FeaturePoint(
   eviMean: Option[BigDecimal],
   extra: Option[Json],
   qualityOk: Boolean,
+  vvMeanDb: Option[BigDecimal],
+  vhMeanDb: Option[BigDecimal],
 )
 
 /** Training labels come only from field evidence (officer / supervisor), optionally farmer-confirmed. Never from predictions. */
 final case class LabelReq(seasonIds: Option[List[UUID]], includeFarmerConfirmed: Option[Boolean])
 final case class TrainingLabel(parcelId: UUID, villageId: UUID, seasonId: UUID, cropCode: String, source: String)
+
+/** How close the verified labels are to what `train.py` needs. Counts use the same "latest, most trusted decision per
+  * parcel and season" rule as ml/labels. Thresholds mirror CropSakshiML/cropsakshi_ml/train.py - keep them in sync. */
+final case class CropReadiness(cropCode: String, officerVerified: Int, farmerConfirmed: Int, villages: Int, villagesWithFarmer: Int)
+final case class TrainingReadiness(
+  minPerCrop: Int,
+  minVillages: Int,
+  releaseMacroF1: BigDecimal,
+  releaseMinRecall: BigDecimal,
+  officerVerified: Int,       // fields verified by an AEO or supervisor
+  farmerConfirmed: Int,       // fields only the farmer confirmed (usable with --include-farmer-confirmed)
+  villages: Int,
+  villagesWithFarmer: Int,
+  cropsReady: Int,
+  cropsReadyWithFarmer: Int,
+  ready: Boolean,
+  readyWithFarmer: Boolean,
+  crops: List[CropReadiness],
+)
 
 final case class ModelRegister(
   name: String,

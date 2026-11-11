@@ -32,7 +32,7 @@ export interface GeoFileImport {
     occurredAt: string; username?: string | null; fullName?: string | null; level: string; fileName: string; format: string;
     rowsRead: number; imported: number; skipped: number; withBoundary: number; outcome: string; problems: string[];
 }
-export interface GeoUnit { id: string; name: string; nameTe?: string; lgdCode?: string; parentId?: string; isDemo: boolean }
+export interface GeoUnit { id: string; name: string; nameTe?: string; lgdCode?: string; parentId?: string; isDemo: boolean; parcels?: number }
 export interface Season {
     id: string; seasonCode: string; seasonName: string; seasonNameTe?: string; agriYear: string;
     startDate: string; endDate: string; bookingOpen: boolean; active: boolean;
@@ -47,11 +47,15 @@ export interface ParcelSummary {
     farmerVerifiedCropCode?: string; officerCropCode?: string; registerCropCode?: string;
     registerStatus: RegisterStatus; openTaskCount: number; centroidLat?: number; centroidLon?: number;
 }
-export interface ParcelFarmer { farmerId: string; name: string; nameTe?: string; phoneMasked?: string; linkSource: string; shareFraction?: number }
+export interface ParcelFarmer { farmerId: string; name: string; nameTe?: string; phoneMasked?: string; linkSource: string; shareFraction?: number; tenureCode?: string }
 export interface BookingItem { cropCode: string; areaHa: number; isIntercrop: boolean }
 export interface Booking {
-    id: string; parcelId: string; seasonId: string; reportedBy: string; reportedByName?: string; sowingDate?: string;
+    id: string; parcelId: string; seasonId: string; reportedBy: string; reportedByName?: string; farmerId?: string; farmerName?: string; sowingDate?: string;
     irrigationCode?: string; notes?: string; superseded: boolean; items: BookingItem[]; createdAt: string;
+}
+export interface CreateBookingReq {
+    parcelId: string; seasonId: string; sowingDate: string | null; irrigationCode: string | null; items: BookingItem[];
+    notes: string | null; idempotencyKey: string; capturedAt: string | null; farmerId: string | null;
 }
 export interface Prediction {
     id: string; cropCode?: string; confidence?: number; probabilities?: Record<string, number>; statusCode: string;
@@ -112,6 +116,7 @@ export interface FeaturePoint {
     parcelId: string; observationId: string; sceneId: string; acquiredAt: string; sourceCode: string;
     validPixels: number; interiorPixels?: number; cloudFraction?: number; ndviMedian?: number; ndviMean?: number;
     ndwiMean?: number; eviMean?: number; extra?: { lswiMean?: number; waterFraction?: number }; qualityOk: boolean;
+    vvMeanDb?: number; vhMeanDb?: number; // Sentinel-1 rows (sourceCode S1_RTC)
 }
 export interface JobDto {
     id: string; typeCode: string; statusCode: string; params?: Record<string, unknown>; result?: Record<string, unknown>;
@@ -170,4 +175,12 @@ export interface SeasonDetail {
     id: string; seasonCode: string; seasonName: string; seasonNameTe?: string | null; agriYear: string; startDate: string; endDate: string;
     bookingOpen: boolean; active: boolean; bookingOpenedAt?: string | null; bookingClosedAt?: string | null;
     parcelsInArea: number; parcelsBooked: number; farmersBooked: number; parcelsPredicted: number;
+}
+
+/** ml/training/readiness: verified labels vs what train.py needs (same counting rule as ml/labels). */
+export interface CropReadiness { cropCode: string; officerVerified: number; farmerConfirmed: number; villages: number; villagesWithFarmer: number }
+export interface TrainingReadiness {
+    minPerCrop: number; minVillages: number; releaseMacroF1: number; releaseMinRecall: number;
+    officerVerified: number; farmerConfirmed: number; villages: number; villagesWithFarmer: number;
+    cropsReady: number; cropsReadyWithFarmer: number; ready: boolean; readyWithFarmer: boolean; crops: CropReadiness[];
 }

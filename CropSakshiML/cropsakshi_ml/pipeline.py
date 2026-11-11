@@ -12,7 +12,7 @@ from typing import Callable
 from shapely.geometry import shape
 from shapely.ops import unary_union
 
-from . import classify, stac, train
+from . import classify, s1, stac, train
 from .client import CropSakshiClient
 from .config import Settings
 from .extract import ParcelGeom, extract_scene
@@ -57,15 +57,54 @@ def _job(client: CropSakshiClient, type_code: str, params: dict, body: Callable[
     return result | {"jobId": job["id"]}
 
 
+def _radar_site(client: CropSakshiClient, n: int, n_sites: int, site: list[dict], geoms: list[ParcelGeom],
+                aoi: tuple[float, float, float, float], start: date, end: date, done: set, observations: dict[str, str],
+                workers: int) -> dict:
+    """Sentinel-1 for one site: one relative orbit (same viewing geometry every date), VV/VH per parcel in dB.
+    A failing catalogue or scene is logged and skipped - optical results for the site are already stored."""
+    res = {"found": 0, "processed": 0, "features": 0, "failed": [], "sitesFailed": []}
+    try:
+        scenes = s1.search(aoi, start, end)
+    except Exception as e:  # noqa: BLE001
+        log.warning("site %d radar search failed: %s", n, e)
+        res["sitesFailed"].append(n)
+        return res
+    todo = [r for r in scenes if any((r.scene_id, p.parcel_id) not in done for p in geoms)]
+    res["found"] = len(scenes)
+    log.info("site %d/%d: %d radar dates (orbit %s), %d to process", n, n_sites, len(scenes),
+             scenes[0].relative_orbit if scenes else "-", len(todo))
+    with ThreadPoolExecutor(max_workers=workers) as pool:
+        futures = {pool.submit(s1.extract_scene, r, geoms, aoi): r for r in todo}
+        for fut in as_completed(futures):
+            r = futures[fut]
+            try:
+                rows = fut.result()
+            except Exception as e:  # noqa: BLE001 - one bad scene must not sink the season
+                log.warning("radar scene %s failed: %s", r.scene_id, e)
+                res["failed"].append(r.scene_id)
+                continue
+            if r.scene_id not in observations:
+                observations[r.scene_id] = client.upsert_observation({
+                    "sourceCode": "S1_RTC", "sceneId": r.scene_id, "acquiredAt": r.acquired_at.isoformat(),
+                    "cloudCoverPct": None, "footprint": r.footprint, "assetUri": r.vv_href.rsplit("/", 1)[0],
+                    "metadata": {"relativeOrbit": r.relative_orbit, "stac": s1.PC_STAC, "collection": s1.COLLECTION},
+                })
+            if rows:
+                res["features"] += client.write_features([x | {"observationId": observations[r.scene_id]} for x in rows])
+            res["processed"] += 1
+    return res
+
+
 def ingest(settings: Settings, client: CropSakshiClient, season_id: str, village_ids: list[str] | None,
            until: date | None = None, reprocess: bool = False) -> dict:
-    """Find Sentinel-2 scenes for the season, compute parcel statistics, store them.
+    """Find Sentinel-2 (optical) and, unless CS_ML_RADAR=0, Sentinel-1 (radar) scenes for the season, compute parcel
+    statistics, store them. Radar sees through monsoon cloud, when paddy transplanting floods happen.
     Already-stored scene/parcel pairs are skipped unless reprocess=True (e.g. after an extraction fix)."""
     season = _season(client, season_id)
     start = date.fromisoformat(season["startDate"]) - timedelta(days=PRE_SEASON_DAYS)
     end = min(date.fromisoformat(season["endDate"]), until or date.today())
     params = {"seasonId": season_id, "villageIds": village_ids, "from": start.isoformat(), "to": end.isoformat(),
-              "reprocess": reprocess}
+              "reprocess": reprocess, "radar": settings.radar}
 
     def body() -> dict:
         parcels = client.parcels(village_ids)
@@ -75,6 +114,7 @@ def ingest(settings: Settings, client: CropSakshiClient, season_id: str, village
         sites = clusters(parcels)
         found, processed, written, failed, failed_sites = 0, 0, 0, [], []
         observations: dict[str, str] = {}
+        radar: dict = {}
         for n, site in enumerate(sites, 1):
             aoi = _aoi(site)
             geoms = [ParcelGeom(p["id"], p["geojson"]) for p in site]
@@ -107,8 +147,18 @@ def ingest(settings: Settings, client: CropSakshiClient, season_id: str, village
                     if rows:
                         written += client.write_features([r | {"observationId": observations[scene.scene_id]} for r in rows])
                     processed += 1
-        return {"parcels": len(parcels), "sites": len(sites), "scenesFound": found, "scenesProcessed": processed,
-                "scenesFailed": failed[:50], "sitesFailed": failed_sites, "features": written}
+            if settings.radar:
+                r = _radar_site(client, n, len(sites), site, geoms, aoi, start, end, done, observations, settings.workers)
+                for k, v in r.items():
+                    radar[k] = radar.get(k, 0) + v if isinstance(v, int) else radar.get(k, []) + v
+                written += r["features"]
+        out = {"parcels": len(parcels), "sites": len(sites), "scenesFound": found, "scenesProcessed": processed,
+               "scenesFailed": failed[:50], "sitesFailed": failed_sites, "features": written}
+        if settings.radar:
+            out |= {"radarScenesFound": radar.get("found", 0), "radarScenesProcessed": radar.get("processed", 0),
+                    "radarFeatures": radar.get("features", 0), "radarScenesFailed": radar.get("failed", [])[:50],
+                    "radarSitesFailed": radar.get("sitesFailed", [])}
+        return out
 
     return _job(client, "FEATURE_EXTRACTION", params, body)
 

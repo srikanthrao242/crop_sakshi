@@ -64,6 +64,10 @@ export const ParcelActions = {
     detail: (parcelId: string, seasonId: string): R<T.ParcelDetail> => post("parcel/detail", Payload({ parcelId, seasonId })),
 };
 
+export const BookingActions = {
+    create: (req: T.CreateBookingReq): R<T.Booking> => post("booking/create", Payload(req)),
+};
+
 export const TaskActions = {
     list: (seasonId: string, mine: boolean, filter: { statusCode?: string; reasonCode?: string; villageId?: string }, limit: number, offset: number): P<T.TaskDto> =>
         post("task/list", PaginatedFiltered({ seasonId, mine }, filter, limit, offset)),
@@ -109,6 +113,8 @@ export const PermissionActions = {
 export const SatelliteActions = {
     series: (seasonId: string, parcelIds: string[]): R<T.FeaturePoint[]> => post("ml/features/series", Payload({ seasonId, parcelIds })),
     jobs: (typeCode?: string, limit = 50): R<T.JobDto[]> => post("ml/job/list", Payload({ typeCode, limit })),
+    readiness: (seasonIds?: string[]): R<T.TrainingReadiness> =>
+        post("ml/training/readiness", Payload({ seasonIds: seasonIds ?? null, includeFarmerConfirmed: true })),
 };
 
 export const InsightActions = {
