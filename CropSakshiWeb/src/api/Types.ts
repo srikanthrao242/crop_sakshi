@@ -16,6 +16,22 @@ export interface DictionaryEntry {
 }
 export interface DictionaryTypeDto { id: string; code: string; displayName?: string; displayNameTe?: string; tableName: string; systemGenerated: boolean }
 
+export type GeoLevel = "district" | "mandal" | "village";
+export interface GeoNode {
+    id: string; level: GeoLevel; code?: string | null; name: string; nameTe?: string | null; areaHa?: number | null;
+    hasBoundary: boolean; boundarySource?: "UPLOADED" | "DERIVED" | null;
+    mandals?: number | null; villages?: number | null; villagesWithBoundary?: number | null; parcels?: number | null; createdAt: string; updatedAt?: string | null;
+}
+export interface ParcelNode {
+    id: string; surveyNumber: string; subdivision: string; areaHa?: number | null; recordedAreaHa?: number | null; sourceCode: string;
+    geometryStatus: string; insideVillage?: boolean | null; sourceReference?: string | null; updatedAt: string;
+}
+export interface GeoBrowseResult { parent?: GeoNode | null; children: GeoNode[]; parcels: ParcelNode[] }
+export interface GeoSearchHit { level: GeoLevel; id: string; code?: string | null; name: string; nameTe?: string | null; path: string; districtId?: string | null; mandalId?: string | null }
+export interface GeoFileImport {
+    occurredAt: string; username?: string | null; fullName?: string | null; level: string; fileName: string; format: string;
+    rowsRead: number; imported: number; skipped: number; withBoundary: number; outcome: string; problems: string[];
+}
 export interface GeoUnit { id: string; name: string; nameTe?: string; lgdCode?: string; parentId?: string; isDemo: boolean }
 export interface Season {
     id: string; seasonCode: string; seasonName: string; seasonNameTe?: string; agriYear: string;
@@ -81,7 +97,7 @@ export interface UserSummary {
 }
 export interface CreateUserReq {
     username?: string; fullName: string; fullNameTe?: string; phone?: string; email?: string; groupCode: string;
-    password?: string; language?: string; scopeLevel: string; districtId?: string; mandalId?: string; villageId?: string;
+    password?: string; language?: string; scopeLevel: string; districtId?: string; mandalId?: string; villageId?: string; villageIds?: string[];
 }
 export interface PermissionGroup { id: string; code: string; displayName: string; displayNameTe?: string; description: string }
 export interface PermissionInfo { id: string; code: string; displayName: string; description: string }
@@ -121,4 +137,37 @@ export interface InsuranceCheckResult { rows: InsuranceCheckRow[]; byCropCheck: 
 export interface ProcurementRow {
     basis: "AREA_ESTIMATE" | "REGISTER" | "MODEL"; districtName: string; mandalId: string; mandalName: string; cropCode: string;
     produce: string; harvestWeek?: string | null; areaHa: number; tonnes: number; yieldTPerHa: number; yieldIsAssumption: boolean;
+}
+
+// ---------------------------------------------------------------- farmer registry (walkthrough step 4)
+export interface FarmerImportRow {
+    rowNo: number; villageCode: string; surveyNumber: string; subdivision?: string | null; fullName: string; fullNameTe?: string | null;
+    phone: string; passbookNumber?: string | null; aadhaarLast4?: string | null; genderCode?: string | null; tenureCode: string;
+    areaHeldHa?: number | null; shareFraction?: number | null; sourceReference?: string | null;
+}
+export interface FarmerProblem { rowNo: number; message: string }
+export interface FarmerImportResult {
+    farmersCreated: number; farmersUpdated: number; landsLinked: number; landsUpdated: number; skipped: FarmerProblem[]; warnings: FarmerProblem[];
+}
+export interface FarmerFilter { districtId?: string | null; mandalId?: string | null; villageId?: string | null; search?: string | null }
+export interface FarmerLand {
+    linkId: string; parcelId: string; villageId: string; villageName: string; surveyNumber: string; subdivision?: string | null;
+    tenureCode?: string | null; areaHeldHa?: number | null; shareFraction?: number | null; mapAreaHa?: number | null; linkSourceCode: string; validFrom: string;
+}
+export interface FarmerSummary {
+    id: string; userRoleId?: string | null; fullName: string; fullNameTe?: string | null; phone?: string | null; passbookNumber?: string | null;
+    aadhaarLast4?: string | null; genderCode?: string | null; language: string; villageId?: string | null; villageName?: string | null;
+    mandalName?: string | null; districtName?: string | null; mandalId?: string | null; districtId?: string | null; active: boolean; lastLoginAt?: string | null; sourceReference?: string | null; lands: FarmerLand[];
+}
+export interface FarmerSaveReq {
+    id?: string | null; fullName: string; fullNameTe?: string | null; phone: string; passbookNumber?: string | null; aadhaarLast4?: string | null;
+    genderCode?: string | null; language?: string | null; villageId: string; active?: boolean | null;
+}
+export interface FarmerLandSaveReq { farmerId: string; parcelId: string; tenureCode: string; areaHeldHa?: number | null; shareFraction?: number | null }
+
+// ---------------------------------------------------------------- seasons (walkthrough step 5)
+export interface SeasonDetail {
+    id: string; seasonCode: string; seasonName: string; seasonNameTe?: string | null; agriYear: string; startDate: string; endDate: string;
+    bookingOpen: boolean; active: boolean; bookingOpenedAt?: string | null; bookingClosedAt?: string | null;
+    parcelsInArea: number; parcelsBooked: number; farmersBooked: number; parcelsPredicted: number;
 }

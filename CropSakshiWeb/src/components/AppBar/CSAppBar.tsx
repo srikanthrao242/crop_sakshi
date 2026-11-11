@@ -10,6 +10,9 @@ import GrassIcon from "@mui/icons-material/Grass";
 import ListAltIcon from "@mui/icons-material/ListAlt";
 import LogoutIcon from "@mui/icons-material/Logout";
 import MapIcon from "@mui/icons-material/Map";
+import PublicIcon from "@mui/icons-material/Public";
+import GroupsIcon from "@mui/icons-material/Groups";
+import EventIcon from "@mui/icons-material/Event";
 import MenuIcon from "@mui/icons-material/Menu";
 import WarningAmberIcon from "@mui/icons-material/WarningAmber";
 import { AppBar, Box, Button, Divider, Drawer, IconButton, List, ListItemButton, ListItemIcon, ListItemText, ListSubheader, MenuItem, TextField, Toolbar, Tooltip, Typography, useMediaQuery, useTheme } from "@mui/material";
@@ -23,7 +26,7 @@ import { PAGES } from "../../pages/Layouts";
 
 const ICON: Record<string, React.JSX.Element> = {
     dashboard: <DashboardIcon />, gisMap: <MapIcon />, parcels: <ListAltIcon />, verification: <AssignmentIcon />,
-    stress: <WarningAmberIcon />, areaVsOfficial: <SatelliteAltIcon />, insurance: <VerifiedUserIcon />, procurement: <AgricultureIcon />, users: <AdminPanelSettingsIcon />, roles: <AdminPanelSettingsIcon />,
+    stress: <WarningAmberIcon />, areaVsOfficial: <SatelliteAltIcon />, insurance: <VerifiedUserIcon />, procurement: <AgricultureIcon />, geography: <PublicIcon />, seasons: <EventIcon />, farmers: <GroupsIcon />, users: <AdminPanelSettingsIcon />, roles: <AdminPanelSettingsIcon />,
     dictionaries: <AdminPanelSettingsIcon />, audit: <AdminPanelSettingsIcon />, jobs: <AdminPanelSettingsIcon />,
 };
 const DRAWER = 230;

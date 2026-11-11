@@ -1,97 +1,14 @@
 import { Box, Button, Checkbox, Dialog, DialogActions, DialogContent, DialogTitle, FormControlLabel, List, ListItemButton, ListItemText, MenuItem, Stack, Switch, TextField, Typography } from "@mui/material";
 import { DataGrid, GridColDef, GridPaginationModel } from "@mui/x-data-grid";
 import { useEffect, useState } from "react";
-import { DictionaryActions, GeographyActions, PermissionActions, PredictionActions, SatelliteActions, UserActions } from "../../api/actions/Actions";
-import { AuditEntry, CreateUserReq, DictionaryEntry, GeoUnit, JobDto, UserSummary } from "../../api/Types";
+import { DictionaryActions, PermissionActions, PredictionActions, SatelliteActions } from "../../api/actions/Actions";
+import { AuditEntry, DictionaryEntry, JobDto } from "../../api/Types";
 import { Chip } from "@mui/material";
 import { INK, STATUS } from "../Common/viz";
 import { useApp } from "../../context/AppContext";
 import { useAuth } from "../../context/AuthContext";
 import { useNotify } from "../../context/NotifyContext";
 import { useLoad } from "../Common/useLoad";
-
-export function UsersTile() {
-    const { t, label, refreshKey, refresh } = useApp();
-    const { has } = useAuth();
-    const notify = useNotify();
-    const [page, setPage] = useState<GridPaginationModel>({ page: 0, pageSize: 25 });
-    const [search, setSearch] = useState("");
-    const [creating, setCreating] = useState(false);
-    const { data, loading } = useLoad(() => UserActions.list({ search: search || undefined }, page.pageSize, page.page * page.pageSize), [search, page, refreshKey]);
-    const toggleActive = (u: UserSummary) =>
-        UserActions.update({ id: u.id, fullName: u.fullName, fullNameTe: u.fullNameTe, phone: u.phone, email: u.email, language: u.language, active: !u.active })
-            .then(r => { notify.success(r.message); refresh(); }).catch(notify.error);
-    const cols: GridColDef<UserSummary>[] = [
-        { field: "fullName", headerName: t("fullName"), flex: 1, minWidth: 160 },
-        { field: "username", headerName: t("username"), width: 170 },
-        { field: "groupCode", headerName: t("role"), width: 200, valueGetter: p => label("CS_PERMISSION_GROUP", p.value) },
-        { field: "scopes", headerName: t("scope"), width: 200, valueGetter: p => p.row.scopes.map(s => `${s.level}: ${s.name ?? ""}`).join(", ") },
-        { field: "phone", headerName: t("phone"), width: 140 },
-        { field: "active", headerName: t("active"), width: 90, renderCell: p => <Switch size="small" checked={p.value} disabled={!has("CS_EDIT_USER")} onChange={() => toggleActive(p.row)} /> },
-    ];
-    return (
-        <Box sx={{ width: "100%", display: "flex", flexDirection: "column" }}>
-            <Stack direction="row" spacing={1} sx={{ p: 1 }}>
-                <TextField size="small" label={t("search")} value={search} onChange={e => setSearch(e.target.value)} />
-                {has("CS_EDIT_USER") && <Button variant="contained" onClick={() => setCreating(true)}>{t("newUser")}</Button>}
-            </Stack>
-            <DataGrid sx={{ border: 0 }} rows={data?.payload ?? []} columns={cols} loading={loading} density="compact"
-                paginationMode="server" rowCount={data?.totalCount ?? 0} paginationModel={page} onPaginationModelChange={setPage} pageSizeOptions={[25, 50]} />
-            {creating && <CreateUserDialog onClose={c => { setCreating(false); if (c) refresh(); }} />}
-        </Box>
-    );
-}
-
-function CreateUserDialog({ onClose }: { onClose: (changed: boolean) => void }) {
-    const { t, dict, label } = useApp();
-    const notify = useNotify();
-    const [form, setForm] = useState<CreateUserReq>({ fullName: "", groupCode: "CS_FIELD_OFFICER", scopeLevel: "VILLAGE", language: "te" });
-    const [districts, setDistricts] = useState<GeoUnit[]>([]);
-    const [mandals, setMandals] = useState<GeoUnit[]>([]);
-    const [villages, setVillages] = useState<GeoUnit[]>([]);
-    useEffect(() => { GeographyActions.districts().then(r => setDistricts(r.payload)).catch(notify.error); }, [notify.error]);
-    useEffect(() => { if (form.districtId) GeographyActions.mandals(form.districtId).then(r => setMandals(r.payload)).catch(notify.error); }, [form.districtId, notify.error]);
-    useEffect(() => { if (form.mandalId) GeographyActions.villages(form.mandalId).then(r => setVillages(r.payload)).catch(notify.error); }, [form.mandalId, notify.error]);
-    const isFarmer = form.groupCode === "CS_FARMER";
-    const set = (k: keyof CreateUserReq) => (e: React.ChangeEvent<HTMLInputElement>) => setForm(f => ({ ...f, [k]: e.target.value || undefined }));
-    const submit = () => UserActions.create({ ...form, scopeLevel: isFarmer ? "VILLAGE" : form.scopeLevel })
-        .then(r => { notify.success(r.message); onClose(true); }).catch(notify.error);
-    return (
-        <Dialog open onClose={() => onClose(false)} fullWidth maxWidth="sm">
-            <DialogTitle>{t("newUser")}</DialogTitle>
-            <DialogContent>
-                <Stack spacing={2} sx={{ mt: 1 }}>
-                    <TextField select label={t("role")} value={form.groupCode} onChange={set("groupCode")}>
-                        {(dict.CS_PERMISSION_GROUP ?? []).map(g => <MenuItem key={g.code} value={g.code}>{label("CS_PERMISSION_GROUP", g.code)}</MenuItem>)}
-                    </TextField>
-                    <TextField label={t("fullName")} value={form.fullName} onChange={set("fullName")} required />
-                    <TextField label={`${t("fullName")} (తెలుగు)`} value={form.fullNameTe ?? ""} onChange={set("fullNameTe")} />
-                    <TextField label={t("phone")} value={form.phone ?? ""} onChange={set("phone")} required={isFarmer} placeholder="+919876543210" />
-                    {!isFarmer && <>
-                        <TextField label={t("username")} value={form.username ?? ""} onChange={set("username")} required />
-                        <TextField label={t("password")} type="password" value={form.password ?? ""} onChange={set("password")} required helperText="10+ characters with a letter and a digit" />
-                        <TextField select label={t("scope")} value={form.scopeLevel} onChange={set("scopeLevel")}>
-                            {["STATE", "DISTRICT", "MANDAL", "VILLAGE"].map(l => <MenuItem key={l} value={l}>{label("CS_GEO_LEVEL", l)}</MenuItem>)}
-                        </TextField>
-                    </>}
-                    {(isFarmer || form.scopeLevel !== "STATE") && (
-                        <TextField select label="District" value={form.districtId ?? ""} onChange={set("districtId")}>
-                            {districts.map(d => <MenuItem key={d.id} value={d.id}>{d.name}</MenuItem>)}
-                        </TextField>)}
-                    {(isFarmer || ["MANDAL", "VILLAGE"].includes(form.scopeLevel)) && (
-                        <TextField select label="Mandal" value={form.mandalId ?? ""} onChange={set("mandalId")} disabled={!form.districtId}>
-                            {mandals.map(d => <MenuItem key={d.id} value={d.id}>{d.name}</MenuItem>)}
-                        </TextField>)}
-                    {(isFarmer || form.scopeLevel === "VILLAGE") && (
-                        <TextField select label={t("village")} value={form.villageId ?? ""} onChange={set("villageId")} disabled={!form.mandalId}>
-                            {villages.map(d => <MenuItem key={d.id} value={d.id}>{d.name}</MenuItem>)}
-                        </TextField>)}
-                </Stack>
-            </DialogContent>
-            <DialogActions><Button onClick={() => onClose(false)}>{t("cancel")}</Button><Button variant="contained" onClick={submit}>{t("save")}</Button></DialogActions>
-        </Dialog>
-    );
-}
 
 export function RolesTile() {
     const { lang } = useApp();

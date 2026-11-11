@@ -25,6 +25,9 @@ object Dict {
   val JobStatus          = "dict_job_status"
   val ParcelSource       = "dict_parcel_source"
   val GeometryStatus     = "dict_geometry_status"
+  val Tenure             = "dict_tenure"
+  val Gender             = "dict_gender"
+  val SeasonType         = "dict_season_type"
 
   def id(table: String, code: String): DBIO[UUID] =
     sql"SELECT id FROM #$table WHERE code = $code AND active".as[UUID].headOption.flatMap {

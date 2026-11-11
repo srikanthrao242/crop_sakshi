@@ -54,6 +54,9 @@ object UserRoutes {
     Secure.post[SimpleRequest[ResetPasswordReq], SimpleResponse[Boolean]]("user/password/reset", Tag, CS_EDIT_USER)((s, r) =>
       repo.flatMap(_.resetPassword(s, r.payload)).map(SimpleResponse(_, "Password reset; user must sign in again")),
     ),
+    Secure.post[SimpleRequest[SetUserScopeReq], SimpleResponse[UserSummary]]("user/scope/set", Tag, CS_EDIT_USER)((s, r) =>
+      repo.flatMap(_.setScope(s, r.payload)).map(SimpleResponse(_, "Area updated")),
+    ),
     Secure.post[SimpleRequest[ChangeOwnPasswordReq], SimpleResponse[Boolean]]("user/password/change", Tag, CS_VIEW_DICTIONARY)((s, r) =>
       repo.flatMap(_.changeOwnPassword(s, r.payload)).map(SimpleResponse(_, "Password changed")),
     ),
@@ -216,6 +219,24 @@ object InsightRoutes {
     Secure.post[SimpleRequest[GeoImportReq], SimpleResponse[GeoImportResult]]("geography/import", "Geography", CS_EDIT_GEOGRAPHY)((s, r) =>
       repo.flatMap(_.importGeography(s, r.payload)).map(SimpleResponse(_, "Geography imported")),
     ),
+    Secure.post[SimpleRequest[GeoBoundaryRebuildReq], SimpleResponse[GeoBoundaryRebuildResult]]("geography/boundaries/rebuild", "Geography", CS_EDIT_GEOGRAPHY)(
+      (s, r) => repo.flatMap(_.rebuildBoundaries(s, r.payload)).map(SimpleResponse(_, "Mandal and district boundaries rebuilt")),
+    ),
+    Secure.post[SimpleRequest[GeoBrowseReq], SimpleResponse[GeoBrowseResult]]("geography/browse", "Geography", CS_VIEW_GEOGRAPHY)((s, r) =>
+      repo.flatMap(_.geographyBrowse(s, r.payload)).map(SimpleResponse(_)),
+    ),
+    Secure.post[SimpleRequest[GeoMapReq], SimpleResponse[Json]]("geography/map", "Geography", CS_VIEW_GEOGRAPHY)((s, r) =>
+      repo.flatMap(_.geographyMap(s, r.payload)).map(SimpleResponse(_)),
+    ),
+    Secure.post[SimpleRequest[GeoSearchReq], SimpleResponse[List[GeoSearchHit]]]("geography/search", "Geography", CS_VIEW_GEOGRAPHY)((s, r) =>
+      repo.flatMap(_.geographySearch(s, r.payload)).map(SimpleResponse(_)),
+    ),
+    Secure.post[SimpleRequest[GeoFileLog], SimpleResponse[Boolean]]("geography/import/log", "Geography", CS_EDIT_GEOGRAPHY)((s, r) =>
+      repo.flatMap(_.logGeographyFile(s, r.payload)).as(SimpleResponse(true)),
+    ),
+    Secure.post[SimpleRequest[Empty], SimpleResponse[List[GeoFileImport]]]("geography/import/history", "Geography", CS_EDIT_GEOGRAPHY)((s, _) =>
+      repo.flatMap(_.geographyImportHistory(s)).map(SimpleResponse(_)),
+    ),
     Secure.post[SimpleRequest[List[ParcelImportRow]], SimpleResponse[ParcelImportResult]]("parcel/import", "Parcels", CS_IMPORT_PARCEL)((s, r) =>
       repo.flatMap(_.importParcels(s, r.payload)).map(SimpleResponse(_, "Parcels imported")),
     ),
@@ -236,6 +257,61 @@ object InsightRoutes {
     ),
     Secure.post[SimpleRequest[ProcurementReq], SimpleResponse[List[ProcurementRow]]]("procurement/forecast", "Procurement", CS_VIEW_PROCUREMENT)(
       (s, r) => repo.flatMap(_.procurement(s, r.payload)).map(SimpleResponse(_)),
+    ),
+  )
+}
+
+/** Farmer registry (walkthrough step 4): Revenue file import, manual add/edit, holdings per survey number. */
+object FarmerRoutes {
+  private val Tag  = "Farmers"
+  private def repo = ZIO.service[FarmerRepository]
+
+  val routes = List(
+    Secure.post[PaginatedRequest[FarmerFilter], PaginatedResponse[FarmerSummary]]("farmer/list", Tag, CS_VIEW_FARMER)((s, r) =>
+      repo.flatMap(_.list(s, r.payload, r.limit, r.offset)).map((l, c) => PaginatedResponse(l, c, r.offset, r.limit)),
+    ),
+    Secure.post[SimpleRequest[UUID], SimpleResponse[FarmerSummary]]("farmer/get", Tag, CS_VIEW_FARMER)((s, r) =>
+      repo.flatMap(_.get(s, r.payload)).map(SimpleResponse(_)),
+    ),
+    Secure.post[SimpleRequest[FarmerImportReq], SimpleResponse[FarmerImportResult]]("farmer/import", Tag, CS_EDIT_FARMER)((s, r) =>
+      repo.flatMap(_.importRows(s, r.payload)).map(SimpleResponse(_, "Farmers imported")),
+    ),
+    Secure.post[SimpleRequest[FarmerSaveReq], SimpleResponse[FarmerSummary]]("farmer/save", Tag, CS_EDIT_FARMER)((s, r) =>
+      repo.flatMap(_.save(s, r.payload)).map(SimpleResponse(_, "Farmer saved")),
+    ),
+    Secure.post[SimpleRequest[FarmerLandSaveReq], SimpleResponse[FarmerSummary]]("farmer/land/save", Tag, CS_EDIT_FARMER_LINK)((s, r) =>
+      repo.flatMap(_.saveLand(s, r.payload)).map(SimpleResponse(_, "Land holding saved")),
+    ),
+    Secure.post[SimpleRequest[FarmerLandEndReq], SimpleResponse[FarmerSummary]]("farmer/land/end", Tag, CS_EDIT_FARMER_LINK)((s, r) =>
+      repo.flatMap(_.endLand(s, r.payload)).map(SimpleResponse(_, "Land holding ended")),
+    ),
+    Secure.post[SimpleRequest[GeoFileLog], SimpleResponse[Boolean]]("farmer/import/log", Tag, CS_EDIT_FARMER)((s, r) =>
+      repo.flatMap(_.logFile(s, r.payload)).as(SimpleResponse(true)),
+    ),
+    Secure.post[SimpleRequest[Empty], SimpleResponse[List[GeoFileImport]]]("farmer/import/history", Tag, CS_EDIT_FARMER)((s, _) =>
+      repo.flatMap(_.importHistory(s)).map(SimpleResponse(_)),
+    ),
+  )
+}
+
+/** Seasons (walkthrough step 5): create, change dates, open / close crop booking. */
+object SeasonRoutes {
+  private val Tag  = "Season"
+  private def repo = ZIO.service[SeasonRepository]
+  final case class SeasonAdminListReq(includeRetired: Option[Boolean])
+
+  val routes = List(
+    Secure.post[SimpleRequest[SeasonAdminListReq], SimpleResponse[List[SeasonDetail]]]("season/admin/list", Tag, CS_VIEW_SEASON)((s, r) =>
+      repo.flatMap(_.list(s, r.payload.includeRetired.getOrElse(false))).map(SimpleResponse(_)),
+    ),
+    Secure.post[SimpleRequest[SeasonCreateReq], SimpleResponse[SeasonDetail]]("season/create", Tag, CS_EDIT_SEASON)((s, r) =>
+      repo.flatMap(_.create(s, r.payload)).map(SimpleResponse(_, "Season created (booking is closed until you open it)")),
+    ),
+    Secure.post[SimpleRequest[SeasonUpdateReq], SimpleResponse[SeasonDetail]]("season/update", Tag, CS_EDIT_SEASON)((s, r) =>
+      repo.flatMap(_.update(s, r.payload)).map(SimpleResponse(_, "Season updated")),
+    ),
+    Secure.post[SimpleRequest[SeasonBookingReq], SimpleResponse[SeasonDetail]]("season/booking", Tag, CS_EDIT_SEASON)((s, r) =>
+      repo.flatMap(_.setBooking(s, r.payload)).map(d => SimpleResponse(d, if (d.bookingOpen) "Crop booking is open" else "Crop booking is closed")),
     ),
   )
 }

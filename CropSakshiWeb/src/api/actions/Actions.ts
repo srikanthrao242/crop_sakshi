@@ -28,6 +28,32 @@ export const GeographyActions = {
     seasons: (activeOnly = true): R<T.Season[]> => post("season/list", Payload({ activeOnly })),
 };
 
+export interface GeoImportReq {
+    districts: { code: string; name: string; nameTe: string | null; geojson: GeoJSON.Geometry | null }[];
+    mandals: { code: string; districtCode: string; name: string; nameTe: string | null; geojson: GeoJSON.Geometry | null }[];
+    villages: { code: string; mandalCode: string; name: string; nameTe: string | null; geojson: GeoJSON.Geometry | null }[];
+}
+
+export const GeoImportActions = {
+    importGeo: (req: GeoImportReq): R<{ districts: number; mandals: number; villages: number }> => post("geography/import", Payload(req)),
+    rebuildBoundaries: (districtCodes: string[], replaceExisting = false): R<{ mandals: number; districts: number }> =>
+        post("geography/boundaries/rebuild", Payload({ districtCodes, replaceExisting })),
+    browse: (districtId?: string, mandalId?: string, villageId?: string): R<T.GeoBrowseResult> => post("geography/browse", Payload({ districtId, mandalId, villageId })),
+    map: (districtId?: string, mandalId?: string, villageId?: string): R<GeoJSON.FeatureCollection> => post("geography/map", Payload({ districtId, mandalId, villageId })),
+    search: (query: string): R<T.GeoSearchHit[]> => post("geography/search", Payload({ query })),
+    logFile: (log: Omit<T.GeoFileImport, "occurredAt" | "username" | "fullName">): R<boolean> => post("geography/import/log", Payload(log)),
+    history: (): R<T.GeoFileImport[]> => post("geography/import/history", Payload({})),
+};
+
+export interface ParcelImportRow {
+    villageCode: string; surveyNumber: string; subdivision: string | null; geojson: GeoJSON.Geometry | null; sourceCode: string;
+    sourceReference: string; sourceVersion: string | null; recordedAreaHa: number | null;
+}
+export const ParcelImportActions = {
+    importParcels: (rows: ParcelImportRow[]): R<{ inserted: number; updated: number; outsideVillage: number; repairedGeometry: number; withoutBoundary: number;
+        parcelIds: Record<string, string>; skipped: { sourceReference: string; reason: string }[] }> => post("parcel/import", Payload(rows)),
+};
+
 export interface ParcelSearch { seasonId: string; villageId?: string; mandalId?: string; surveyNumber?: string }
 export interface ParcelFilter { registerStatus?: string; predictionStatusCode?: string; cropCode?: string }
 
@@ -67,6 +93,8 @@ export const UserActions = {
     update: (req: { id: string; fullName: string; fullNameTe?: string; phone?: string; email?: string; language: string; active: boolean }): R<T.UserSummary> =>
         post("user/update", Payload(req)),
     resetPassword: (id: string, newPassword: string): R<boolean> => post("user/password/reset", Payload({ id, newPassword })),
+    setScope: (req: { userId: string; scopeLevel: string; districtId?: string; mandalId?: string; villageIds?: string[] }): R<T.UserSummary> =>
+        post("user/scope/set", Payload(req)),
 };
 
 export const PermissionActions = {
@@ -88,4 +116,23 @@ export const InsightActions = {
     insurance: (seasonId: string, f: { cropCheck?: string; areaCheck?: string; villageId?: string }): R<T.InsuranceCheckResult> =>
         post("insurance/check", Payload({ seasonId, ...f })),
     procurement: (seasonId: string, cropCode?: string): R<T.ProcurementRow[]> => post("procurement/forecast", Payload({ seasonId, cropCode })),
+};
+
+export const FarmerActions = {
+    list: (filter: T.FarmerFilter, limit: number, offset: number): P<T.FarmerSummary> => post("farmer/list", Paginated(filter, limit, offset)),
+    get: (id: string): R<T.FarmerSummary> => post("farmer/get", Payload(id)),
+    importRows: (rows: T.FarmerImportRow[], sourceReference?: string | null): R<T.FarmerImportResult> =>
+        post("farmer/import", Payload({ rows, sourceReference: sourceReference ?? null })),
+    save: (req: T.FarmerSaveReq): R<T.FarmerSummary> => post("farmer/save", Payload(req)),
+    saveLand: (req: T.FarmerLandSaveReq): R<T.FarmerSummary> => post("farmer/land/save", Payload(req)),
+    endLand: (linkId: string): R<T.FarmerSummary> => post("farmer/land/end", Payload({ linkId })),
+    logFile: (log: Omit<T.GeoFileImport, "occurredAt" | "username" | "fullName">): R<boolean> => post("farmer/import/log", Payload(log)),
+    history: (): R<T.GeoFileImport[]> => post("farmer/import/history", Payload({})),
+};
+
+export const SeasonActions = {
+    list: (includeRetired = false): R<T.SeasonDetail[]> => post("season/admin/list", Payload({ includeRetired })),
+    create: (req: { seasonCode: string; agriYear: string; startDate: string; endDate: string }): R<T.SeasonDetail> => post("season/create", Payload(req)),
+    update: (req: { id: string; startDate: string; endDate: string; active: boolean }): R<T.SeasonDetail> => post("season/update", Payload(req)),
+    setBooking: (id: string, open: boolean): R<T.SeasonDetail> => post("season/booking", Payload({ id, open })),
 };

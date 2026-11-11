@@ -6,7 +6,7 @@ import { useAuth } from "./AuthContext";
 import { useNotify } from "./NotifyContext";
 
 const DICTIONARY_TYPES = ["CS_CROP", "CS_PREDICTION_STATUS", "CS_TASK_REASON", "CS_TASK_STATUS", "CS_ALERT_STATUS",
-    "CS_IRRIGATION", "CS_EVIDENCE_SOURCE", "CS_VERIFICATION_DECISION", "CS_PERMISSION_GROUP", "CS_GEO_LEVEL", "CS_PARCEL_SOURCE", "CS_JOB_TYPE", "CS_JOB_STATUS"];
+    "CS_IRRIGATION", "CS_EVIDENCE_SOURCE", "CS_VERIFICATION_DECISION", "CS_PERMISSION_GROUP", "CS_GEO_LEVEL", "CS_PARCEL_SOURCE", "CS_GEOMETRY_STATUS", "CS_JOB_TYPE", "CS_JOB_STATUS", "CS_TENURE", "CS_GENDER", "CS_LINK_SOURCE", "CS_SEASON_TYPE"];
 
 interface IAppContext {
     lang: Lang;
@@ -24,6 +24,8 @@ interface IAppContext {
     label: (typeCode: string, code?: string | null) => string;
     refreshKey: number;
     refresh: () => void;
+    /** Re-read the season list (after a season is created, changed or booking opened/closed). */
+    reloadSeasons: () => void;
 }
 
 const AppContext = React.createContext<IAppContext>(null as unknown as IAppContext);
@@ -44,6 +46,7 @@ export function AppProvider(props: PropsWithChildren) {
     const [selectedParcelId, selectParcel] = useState<string | null>(null);
     const [dict, setDict] = useState<Record<string, DictionaryEntry[]>>({});
     const [refreshKey, setRefreshKey] = useState(0);
+    const [seasonsVersion, setSeasonsVersion] = useState(0);
 
     useEffect(() => {
         if (!user) return;
@@ -60,6 +63,14 @@ export function AppProvider(props: PropsWithChildren) {
             })
             .catch(notify.error);
     }, [user, notify.error]);
+
+    useEffect(() => {
+        if (!user || seasonsVersion === 0) return;
+        GeographyActions.seasons().then(s => {
+            setSeasons(s.payload);
+            setSeasonId(prev => (prev && s.payload.some(x => x.id === prev) ? prev : s.payload[0]?.id ?? null));
+        }).catch(notify.error);
+    }, [user, seasonsVersion, notify.error]);
 
     const toggleLang = useCallback(() => setLang(l => {
         const next: Lang = l === "en" ? "te" : "en";
@@ -88,6 +99,7 @@ export function AppProvider(props: PropsWithChildren) {
         },
         refreshKey,
         refresh: () => setRefreshKey(k => k + 1),
+        reloadSeasons: () => setSeasonsVersion(v => v + 1),
     }), [lang, toggleLang, seasons, seasonId, villages, villageId, selectedParcelId, dict, refreshKey]);
 
     return <AppContext.Provider value={value}>{props.children}</AppContext.Provider>;

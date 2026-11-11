@@ -11,19 +11,67 @@ final case class GeoImportMandal(code: String, districtCode: String, name: Strin
 final case class GeoImportVillage(code: String, mandalCode: String, name: String, nameTe: Option[String], geojson: Option[Json])
 final case class GeoImportReq(districts: List[GeoImportDistrict], mandals: List[GeoImportMandal], villages: List[GeoImportVillage])
 final case class GeoImportResult(districts: Int, mandals: Int, villages: Int)
+/** Mandal and district outlines rebuilt as the union of their villages' boundaries. */
+final case class GeoBoundaryRebuildReq(districtCodes: List[String], replaceExisting: Option[Boolean])
+final case class GeoBoundaryRebuildResult(mandals: Int, districts: Int)
+/** A district, mandal or village with what is known about it. Counts: mandals (district only), villages (district, mandal). */
+final case class GeoNode(
+  id: UUID,
+  level: String,
+  code: Option[String],
+  name: String,
+  nameTe: Option[String],
+  areaHa: Option[BigDecimal],
+  hasBoundary: Boolean,
+  boundarySource: Option[String],
+  mandals: Option[Int],
+  villages: Option[Int],
+  villagesWithBoundary: Option[Int],
+  parcels: Option[Int],
+  createdAt: Instant,
+  updatedAt: Option[Instant],
+)
+/** Nothing: the districts. districtId: that district + its mandals. mandalId: that mandal + its villages. */
+final case class GeoBrowseReq(districtId: Option[UUID], mandalId: Option[UUID], villageId: Option[UUID])
+final case class GeoBrowseResult(parent: Option[GeoNode], children: List[GeoNode], parcels: List[ParcelNode])
+final case class GeoMapReq(districtId: Option[UUID], mandalId: Option[UUID], villageId: Option[UUID])
+final case class GeoSearchReq(query: String)
+/** path = parent names for display; districtId / mandalId = where to browse to. */
+final case class GeoSearchHit(level: String, id: UUID, code: Option[String], name: String, nameTe: Option[String], path: String,
+                              districtId: Option[UUID], mandalId: Option[UUID])
+/** What the import screen did with one file, kept in the audit log for the import history. */
+final case class GeoFileLog(level: String, fileName: String, format: String, rowsRead: Int, imported: Int, skipped: Int, withBoundary: Int,
+                            outcome: String, problems: List[String])
+final case class GeoFileImport(occurredAt: Instant, username: Option[String], fullName: Option[String], level: String, fileName: String,
+                               format: String, rowsRead: Int, imported: Int, skipped: Int, withBoundary: Int, outcome: String, problems: List[String])
 
 final case class ParcelImportRow(
   villageCode: String,
   surveyNumber: String,
   subdivision: Option[String],
-  geojson: Json,
+  geojson: Option[Json],
   sourceCode: String,
   sourceReference: String,
   sourceVersion: Option[String],
   recordedAreaHa: Option[BigDecimal],
 )
-/** parcelIds maps each row's sourceReference to the stored parcel id. */
-final case class ParcelImportResult(inserted: Int, updated: Int, outsideVillage: Int, repairedGeometry: Int, parcelIds: Map[String, UUID])
+/** parcelIds maps each row's sourceReference to the stored parcel id. skipped = rows not stored, with the reason. */
+final case class ParcelImportResult(inserted: Int, updated: Int, outsideVillage: Int, repairedGeometry: Int, withoutBoundary: Int,
+                                    parcelIds: Map[String, UUID], skipped: List[ParcelSkip])
+final case class ParcelSkip(sourceReference: String, reason: String)
+/** A survey-number parcel inside a village, for the geography browser. */
+final case class ParcelNode(
+  id: UUID,
+  surveyNumber: String,
+  subdivision: String,
+  areaHa: Option[BigDecimal],
+  recordedAreaHa: Option[BigDecimal],
+  sourceCode: String,
+  geometryStatus: String,
+  insideVillage: Option[Boolean],
+  sourceReference: Option[String],
+  updatedAt: Instant,
+)
 
 final case class OfficialAreaRow(
   seasonTypeCode: String,

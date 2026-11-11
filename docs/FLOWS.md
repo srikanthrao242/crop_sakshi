@@ -22,6 +22,7 @@ Contents
 14. [Procurement forecast](#14-procurement-forecast)
 15. [Datasets, licences and honesty labels](#15-datasets-licences-and-honesty-labels)
 16. [Glossary](#16-glossary)
+17. [Setting up a district from the web UI (steps 1–5)](#17-setting-up-a-district-from-the-web-ui)
 
 ---
 
@@ -424,3 +425,83 @@ Labels used across the system so nothing is mistaken for an official record:
 - **GroupKFold** — cross-validation where whole groups (villages) are held out together.
 - **Kharif / Rabi** — monsoon season (Jun–Nov) / winter season (Nov–Apr).
 - **PMFBY** — Pradhan Mantri Fasal Bima Yojana, the national crop-insurance scheme.
+
+---
+
+## 17. Setting up a district from the web UI
+
+What a real deployment does on day one, all from **Administration** in the web app, in this order (each step needs the
+one before it):
+
+| Step | Page | Who | What it creates |
+|---|---|---|---|
+| 1 | Geography → Import (levels 1–3) | State Admin | `district`, `mandal`, `village` (keyed by LGD code) |
+| 2 | Geography → Import (level 4) | State Admin / Revenue | `land_parcel` (survey number + boundary) |
+| 3 | Users | State Admin | officer accounts + their area (`user_geo_scope`) |
+| 4 | Farmers → Import | State Admin / Revenue | farmers + who holds which survey number |
+| 5 | Seasons | State Admin | a season (e.g. Kharif 2026-27); booking opened / closed |
+
+### 17.1 Officer areas (step 3)
+
+A role works at one level (`RoleLevels` in `UserRepository.scala`): district officer → a district, mandal officer → a
+mandal, field officer (AEO) → a cluster of villages. Every list in the app is filtered by
+`cs_user_village_ids(user)`, the villages inside that area. "Save area (transfer)" replaces the area and is audited
+(`USER_SCOPE_SET`).
+
+### 17.2 Farmer registry (step 4)
+
+**Problem it solves:** a crop booking, a satellite prediction and an insurance claim are all about a *survey number*.
+To ask the right farmer to confirm their crop, and to let them sign in, we need to know who holds each survey number,
+and how (owner, joint owner, tenant).
+
+**Where it comes from:** the Revenue land record (RoR-1B / pattadar passbook extract). One CSV row = one farmer holding
+one survey number. The phone number identifies the farmer and is their OTP login.
+
+```mermaid
+flowchart TD
+    CSV[Revenue CSV<br/>village_code, survey_number, name, phone, tenure, area] --> B[Browser checks<br/>columns, phone, tenure, Aadhaar last 4]
+    B -->|rows grouped by phone,<br/>batches of 200| API[farmer/import]
+    API --> C1{village loaded and<br/>in my area?}
+    C1 -->|no| SK[skipped, with reason]
+    C1 -->|yes| C2{survey number<br/>exists in village?}
+    C2 -->|no| SK
+    C2 -->|yes| C3{phone of an officer?<br/>passbook of another farmer?}
+    C3 -->|yes| SK
+    C3 -->|no| W[(one transaction)]
+    W --> P[person + user_role CS_FARMER<br/>farmer.&lt;phone&gt;, no password]
+    W --> L[farmer_land_link<br/>tenure, area held, share,<br/>source REVENUE_RECORD]
+    L --> CHK[warnings: owners hold more than the<br/>mapped field, shares above 100%]
+```
+
+Rules worth knowing:
+- **Matching:** a farmer is matched by phone; a holding by (farmer, survey number). Importing the same file again
+  updates instead of duplicating, and never blanks a value already recorded.
+- **Tenants:** a tenant cultivates the owner's land, so the owner and the tenant both get a row for the same survey
+  number. Only owners' areas and shares are added up in the integrity check.
+- **History:** "End" on a holding sets `valid_to`; the row is kept. A link added by hand is marked "Verified by officer".
+- **Privacy:** only the last 4 digits of Aadhaar are stored. Officers without `CS_EDIT_FARMER` see phone numbers partly hidden.
+- **Visibility:** an officer sees a farmer whose home village or any current holding is inside their area, and only
+  the holdings inside it.
+
+### 17.3 Seasons and the booking window (step 5)
+
+A season is created with booking **closed**. While booking is open, a farmer (or an officer on their behalf) can report
+the crop on each survey number; `CropRepository.book` refuses when it is closed, and the sowing date must fall inside
+the season's dates. Satellite runs, the crop register, verification and reports are all per season.
+
+```mermaid
+stateDiagram-v2
+    [*] --> Closed: season/create
+    Closed --> Open: Open booking (season active, not ended)
+    Open --> Closed: Close booking
+    Closed --> Retired: Change dates → not active
+    Retired --> Closed: make active again
+```
+
+Code (seasons): `SeasonRepository.scala`, `SeasonRoutes`, migration `V202611110002__season_admin.sql`, web `Tiles/SeasonTiles.tsx`.
+
+Code (farmers): `CropSakshiService/.../repository/FarmerRepository.scala`, routes `FarmerRoutes` (in `DomainRoutes.scala`),
+migration `V202611110001__farmer_registry.sql`, web `components/Tiles/FarmerTiles.tsx`. Sample files:
+`data/import-samples/farmers_sample_kokkirala.csv` (9 synthetic farmers, 12 holdings) and
+`farmers_sample_with_errors.csv` (one example of each rejection).
+

@@ -42,7 +42,11 @@ final case class CreateUserReq(
   districtId: Option[UUID],
   mandalId: Option[UUID],
   villageId: Option[UUID],
+  /** VILLAGE scope over several villages (an AEO cluster). Used instead of villageId when present. */
+  villageIds: Option[List[UUID]] = None,
 )
+/** Replace an officer's area (transfer / change of cluster). */
+final case class SetUserScopeReq(userId: UUID, scopeLevel: String, districtId: Option[UUID], mandalId: Option[UUID], villageIds: Option[List[UUID]])
 final case class UpdateUserReq(id: UUID, fullName: String, fullNameTe: Option[String], phone: Option[String], email: Option[String], language: String, active: Boolean)
 final case class ResetPasswordReq(id: UUID, newPassword: String)
 final case class ChangeOwnPasswordReq(currentPassword: String, newPassword: String)
