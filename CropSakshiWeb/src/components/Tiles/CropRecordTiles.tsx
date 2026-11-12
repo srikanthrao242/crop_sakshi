@@ -218,7 +218,7 @@ export function CropRecordsTile() {
                         )}
                         {problems.length > 0 && (
                             <Box>
-                                <Typography variant="body2" sx={{ fontWeight: 600, mb: 0.5 }}>Skipped rows are not imported; fix the file and import it again (safe to repeat). Warnings are imported but worth checking.</Typography>
+                                <Typography variant="body2" sx={{ fontWeight: 600, mb: 0.5 }}>{tr("Skipped rows are not imported; fix the file and import it again (safe to repeat). Warnings are imported but worth checking.")}</Typography>
                                 <DataGrid rows={problems.map((p, i) => ({ ...p, id: i }))} columns={problemCols} density="compact" hideFooter sx={{ height: 200 }} />
                             </Box>
                         )}

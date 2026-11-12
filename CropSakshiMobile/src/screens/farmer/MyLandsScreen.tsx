@@ -37,7 +37,7 @@ export default function MyLandsScreen() {
         id: p.id,
         children: (
           <Panel title={`${t('survey')} ${p.surveyNumber}${p.subdivision ? '/' + p.subdivision : ''}`} action={'›'} onAction={() => navigate({ name: 'parcel', parcelId: p.id })}>
-            <Text style={{ fontSize: 15, color: theme.inkSoft }}>{p.villageName} · {p.areaHa != null ? `${Number(p.areaHa).toFixed(2)} ha` : ''}</Text>
+            <Text style={{ fontSize: 15, color: theme.inkSoft }}>{p.villageName} · {p.areaHa != null ? `${Number(p.areaHa).toFixed(2)} ${t('ha')}` : ''}</Text>
             <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginTop: 12 }}>
               {(() => {
                 // An officer's or supervisor's decision is the official crop: show it first, with the farmer's own

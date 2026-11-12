@@ -288,3 +288,14 @@ user was told to rotate them. CropSakshi does not use them.
   Still English: long help paragraphs on admin import screens, model statusReason text, village names without name_te.
 - **Emulator gotcha:** host port 8081 belongs to another project, so the debug app fell back to the APK's packed bundle.
   The app's dev settings now point to 10.0.2.2:8088 (shared_prefs debug_http_host). Metro must run on 8088.
+
+### 2026-11-12 (uncommitted)
+- **Stress rule:** a field alerts when its NDVI *drop* stands out from the drops of same-crop fields on the same image
+  (z <= -2 and >= 0.10 above their median), not its level. Kokkirala weekly replay: R5 flagged on the 4 Sep image (fell 0.20,
+  peers 0.05); written via scratchpad replay with the real detector. Fixed writeStress (read is_demo from v_land_parcel).
+- **Procurement:** one combined forecast; each week split into verified (register) and not-yet-verified tonnes, with
+  "% verified" headline. Basis shown per table row.
+- **Telugu:** login page language toggle; remaining admin/dialog paragraphs via tr(); stress table columns readable.
+  Geography has no Telugu names (0 of 10,650 villages); the official source is the LGD directory (needs a download).
+- **Mobile:** emoji tab icons replaced by drawn line icons (src/components/Icons.tsx) with an active pill; "ha" -> "హె." in Telugu.
+- **Phone-width web** checked by rendering pages in 390 px iframes (window could not be resized); Insurance header now stacks.

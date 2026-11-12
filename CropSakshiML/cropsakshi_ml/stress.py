@@ -9,8 +9,10 @@ Rules (deliberately simple and explainable — every alert says what it compared
     30 days before the expected harvest (normal ripening looks like a drop) and never after an observed harvest;
   * only the clear optical images of the last LOOKBACK_DAYS before the cutoff;
   * DROP: NDVI fell >= MIN_DROP below the field's own best value in the previous BASELINE_DAYS;
-  * PEERS: when >= MIN_PEERS same-crop fields in the village were seen on that image, the field must also sit
-    >= Z_ALERT standard deviations below them (so a village-wide cloud edge or haze does not alert everyone);
+  * PEERS: when >= MIN_PEERS same-crop fields in the village were seen on that image, the field's DROP must stand out
+    from the drops of those fields: >= Z_ALERT standard deviations and >= MIN_EXCESS more than their median drop.
+    Comparing drops rather than greenness levels matters because same-crop fields differ a lot in level (sowing date,
+    variety, canopy), while a village-wide cloud edge or haze makes everyone drop together and so alerts no one;
     otherwise (too few peers) the drop must be at least MIN_DROP_ALONE.
 """
 from __future__ import annotations
@@ -28,6 +30,7 @@ MIN_DROP_ALONE = 0.25
 MIN_PEERS = 3
 Z_ALERT = -2.0
 MIN_PEER_STD = 0.05
+MIN_EXCESS = 0.10          # field drop minus the median drop of its peers
 GROWTH_START_AFTER_GREENUP = 20
 QUIET_BEFORE_HARVEST = 30
 
@@ -66,49 +69,52 @@ def growing(ctx: FieldContext, day: date) -> bool:
     return True
 
 
+def _drops(fields: list[FieldContext], pts: dict) -> dict[tuple[str, str, date], dict[str, tuple[float, float, float, str]]]:
+    """Per (village, crop, image date): parcel -> (drop below own recent best, NDVI now, own best, observation id),
+    for growing fields that have a baseline before that image."""
+    out: dict[tuple[str, str, date], dict[str, tuple[float, float, float, str]]] = defaultdict(dict)
+    for f in fields:
+        for d, v, obs in pts[f.parcel_id]:
+            if not growing(f, d):
+                continue
+            before = [x for dd, x, _ in pts[f.parcel_id] if d - timedelta(days=BASELINE_DAYS) <= dd < d]
+            if before:
+                out[(f.village_id, f.crop, d)][f.parcel_id] = (max(before) - v, v, max(before), obs)
+    return out
+
+
 def detect(fields: list[FieldContext], series_by_parcel: dict[str, list[dict]], season_id: str, cutoff: date) -> list[dict]:
     """Alert records for ml/stress/write (one per field at most: its most severe recent image)."""
     pts = {f.parcel_id: optical(series_by_parcel.get(f.parcel_id, [])) for f in fields}
-    ctx = {f.parcel_id: f for f in fields}
-    # NDVI of every growing field per (village, crop, image date) — the peer group for that image.
-    peers: dict[tuple[str, str, date], dict[str, float]] = defaultdict(dict)
-    for f in fields:
-        for d, v, _ in pts[f.parcel_id]:
-            if growing(f, d):
-                peers[(f.village_id, f.crop, d)][f.parcel_id] = v
-
+    groups = _drops(fields, pts)
     alerts: dict[str, dict] = {}
     since = cutoff - timedelta(days=LOOKBACK_DAYS)
-    for f in fields:
-        for d, v, obs in pts[f.parcel_id]:
-            if not (since < d <= cutoff) or not growing(f, d):
-                continue
-            before = [x for dd, x, _ in pts[f.parcel_id] if d - timedelta(days=BASELINE_DAYS) <= dd < d]
-            if not before:
-                continue
-            baseline = max(before)
-            drop = baseline - v
+    for (village, crop, d), members in groups.items():
+        if not (since < d <= cutoff):
+            continue
+        for pid, (drop, v, baseline, obs) in members.items():
             if drop < MIN_DROP:
                 continue
-            others = [x for pid, x in peers[(f.village_id, f.crop, d)].items() if pid != f.parcel_id]
+            others = [x[0] for p2, x in members.items() if p2 != pid]
             if len(others) >= MIN_PEERS:
-                mean, std = float(np.mean(others)), max(float(np.std(others)), MIN_PEER_STD)
-                z = (v - mean) / std
-                if z > Z_ALERT:
+                med, std = float(np.median(others)), max(float(np.std(others)), MIN_PEER_STD)
+                z = (med - drop) / std
+                if z > Z_ALERT or drop - med < MIN_EXCESS:
                     continue
-                basis = f"{len(others)} {f.crop.lower()} fields in the village on {d}: mean NDVI {mean:.2f}; own best {baseline:.2f} in the previous {BASELINE_DAYS} days"
-                expected = mean
+                basis = (f"NDVI fell {drop:.2f} below its own best ({baseline:.2f}) in the previous {BASELINE_DAYS} days; "
+                         f"{len(others)} other {crop.lower()} fields in the village fell {med:.2f} (median) on {d}")
+                expected = baseline - med
             else:
                 if drop < MIN_DROP_ALONE:
                     continue
                 z = None
                 basis = f"own best NDVI {baseline:.2f} in the previous {BASELINE_DAYS} days (fewer than {MIN_PEERS} same-crop fields to compare)"
                 expected = baseline
-            rec = {"parcelId": f.parcel_id, "seasonId": season_id, "observationId": obs, "metric": "NDVI_DROP",
+            rec = {"parcelId": pid, "seasonId": season_id, "observationId": obs, "metric": "NDVI_DROP",
                    "observedValue": round(v, 4), "expectedValue": round(expected, 4),
                    "zScore": None if z is None else round(z, 3), "comparisonBasis": basis[:300], "_drop": drop}
-            if f.parcel_id not in alerts or drop > alerts[f.parcel_id]["_drop"]:
-                alerts[f.parcel_id] = rec
+            if pid not in alerts or drop > alerts[pid]["_drop"]:
+                alerts[pid] = rec
     return [{k: v for k, v in a.items() if k != "_drop"} for a in alerts.values()]
 
 
@@ -125,14 +131,7 @@ def detect_area(fields: list[FieldContext], series_by_parcel: dict[str, list[dic
     """Area alerts for ml/stress/area/write: the most severe image per village + crop, over the season so far
     (a repeat of the same village, crop and image date is ignored by the backend)."""
     pts = {f.parcel_id: optical(series_by_parcel.get(f.parcel_id, [])) for f in fields}
-    groups: dict[tuple[str, str, date], list[tuple[float, float]]] = defaultdict(list)  # -> [(baseline, now)]
-    for f in fields:
-        for d, v, _ in pts[f.parcel_id]:
-            if d > cutoff or not growing(f, d):
-                continue
-            before = [x for dd, x, _ in pts[f.parcel_id] if d - timedelta(days=BASELINE_DAYS) <= dd < d]
-            if before:
-                groups[(f.village_id, f.crop, d)].append((max(before), v))
+    groups = {k: [(b, v) for _, v, b, _ in m.values()] for k, m in _drops(fields, pts).items() if k[2] <= cutoff}
 
     best: dict[tuple[str, str], dict] = {}
     for (village, crop, d), vals in groups.items():

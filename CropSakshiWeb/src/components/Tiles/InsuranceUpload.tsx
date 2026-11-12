@@ -100,8 +100,7 @@ export function InsuranceUploadDialog({ onClose }: { onClose: (changed: boolean)
             <DialogContent>
                 <Stack spacing={2} sx={{ mt: 1 }}>
                     <Typography variant="body2" sx={{ color: INK.secondary }}>
-                        The insurer's or scheme portal's list of policies: which crop and how much area each farmer insured on which survey number.
-                        Each declaration is then compared with the crop register and the mapped field. A mismatch is a reason to check, not proof of fraud.
+                        {tr("The insurer's or scheme portal's list of policies: which crop and how much area each farmer insured on which survey number. Each declaration is then compared with the crop register and the mapped field. A mismatch is a reason to check, not proof of fraud.")}
                     </Typography>
                     <Stack direction="row" sx={{ flexWrap: "wrap", gap: 0.5 }}>
                         {REQUIRED.map(c => <Chip key={c} size="small" label={c} sx={{ fontFamily: "monospace" }} />)}
@@ -111,10 +110,10 @@ export function InsuranceUploadDialog({ onClose }: { onClose: (changed: boolean)
                         <Button size="small" startIcon={<DownloadIcon />} onClick={() => download("insurance_SIMULATED_kokkirala.csv",
                             [["village_code", "survey_number", "subdivision", "scheme", "policy_ref", "insured_name", "crop", "insured_area_ha", "sum_insured", "declared_on"].join(","),
                                 ...SAMPLE.map(r => r.map(csvCell).join(","))].join("\n"), "text/csv")}>
-                            SIMULATED sample (Kokkirala Gouraram)
+                            {tr("SIMULATED sample (Kokkirala Gouraram)")}
                         </Button>
                         <Typography variant="caption" sx={{ color: INK.muted, ml: 1 }}>
-                            R2 insured as paddy (verified cotton), R6 at 0.45 ha (field 0.20 ha), R4 as paddy (satellite: cotton)
+                            {tr("R2 insured as paddy (verified cotton), R6 at 0.45 ha (field 0.20 ha), R4 as paddy (satellite: cotton)")}
                         </Typography>
                     </Box>
                     <Stack direction={{ xs: "column", sm: "row" }} spacing={2} alignItems={{ sm: "center" }}>
@@ -126,7 +125,7 @@ export function InsuranceUploadDialog({ onClose }: { onClose: (changed: boolean)
                     </Stack>
                     {file && <Typography variant="body2">{file.name} · {file.lines.length} row(s) · {ok.length} ready</Typography>}
                     {file?.error && <Alert severity="error">{file.error}</Alert>}
-                    {!simulated && <Alert severity="info">Real declarations: make sure the data agreement allows this use. Names are shown only to officers in the area.</Alert>}
+                    {!simulated && <Alert severity="info">{tr("Real declarations: make sure the data agreement allows this use. Names are shown only to officers in the area.")}</Alert>}
                     {result && <Alert severity="success">{result.text}</Alert>}
                     {result && result.problems.length > 0 && (
                         <DataGrid rows={result.problems.map((p, i) => ({ ...p, id: i }))} columns={cols} density="compact" hideFooter sx={{ height: 200 }} />

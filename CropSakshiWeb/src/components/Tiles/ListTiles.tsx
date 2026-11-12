@@ -1,4 +1,4 @@
-import { Alert, Box, Button, Chip, Dialog, DialogActions, DialogContent, DialogTitle, MenuItem, Paper, Stack, TextField, ToggleButton, ToggleButtonGroup, Typography } from "@mui/material";
+import { Alert, Box, Button, Chip, Dialog, DialogActions, DialogContent, DialogTitle, MenuItem, Paper, Stack, TextField, ToggleButton, ToggleButtonGroup, Tooltip, Typography } from "@mui/material";
 import { DataGrid, GridColDef, GridPaginationModel } from "@mui/x-data-grid";
 import { useState } from "react";
 import { ParcelActions, TaskActions } from "../../api/actions/Actions";
@@ -108,7 +108,7 @@ export function TaskQueueTile() {
 }
 
 export function StressTile() {
-    const { t, season, selectParcel, refreshKey, refresh, label } = useApp();
+    const { t, tx, season, selectParcel, refreshKey, refresh, label } = useApp();
     const { has } = useAuth();
     const notify = useNotify();
     const [assignFor, setAssignFor] = useState<StressAlert | null>(null);
@@ -116,13 +116,15 @@ export function StressTile() {
     const { data, loading } = useLoad(() => TaskActions.stress(season!.id).then(r => r.payload), [season?.id, refreshKey], !!season);
     const [dismissFor, setDismissFor] = useState<StressAlert | null>(null);
     const cols: GridColDef<StressAlert>[] = [
-        { field: "surveyNumber", headerName: t("survey"), width: 90 },
-        { field: "metric", headerName: tr("Metric"), width: 80 },
-        { field: "observedValue", headerName: tr("Observed"), width: 90 },
-        { field: "expectedValue", headerName: tr("Expected"), width: 90 },
-        { field: "zScore", headerName: "z", width: 70 },
-        { field: "statusCode", headerName: t("status"), width: 170, valueGetter: p => label("CS_ALERT_STATUS", p.value) },
-        { field: "isIllustrative", headerName: "", width: 130, renderCell: p => <IllustrativeChip show={p.value} /> },
+        { field: "surveyNumber", headerName: t("survey"), width: 80 },
+        { field: "metric", headerName: tx("Signal", "సూచన"), width: 150,
+            valueGetter: p => (p.value === "NDVI_DROP" ? tx("Greenness drop", "పచ్చదనం తగ్గుదల") : p.value) },
+        { field: "observedValue", headerName: t("greenness"), width: 130, sortable: false,
+            valueGetter: p => (p.row.observedValue != null ? `${Number(p.row.observedValue).toFixed(2)}${p.row.expectedValue != null ? ` (${tx("expected", "అంచనా")} ${Number(p.row.expectedValue).toFixed(2)})` : ""}` : "—") },
+        { field: "comparisonBasis", headerName: tx("Why flagged", "ఎందుకు సూచించబడింది"), flex: 1, minWidth: 240,
+            renderCell: p => <Tooltip title={p.value ?? ""}><span style={{ overflow: "hidden", textOverflow: "ellipsis" }}>{p.value}</span></Tooltip> },
+        { field: "statusCode", headerName: t("status"), width: 150, valueGetter: p => label("CS_ALERT_STATUS", p.value) },
+        { field: "isIllustrative", headerName: "", width: 110, renderCell: p => <IllustrativeChip show={p.value} /> },
         {
             field: "actions", headerName: t("actions"), width: 200, sortable: false, renderCell: p => p.row.statusCode !== "NEW" || !has("CS_EDIT_STRESS") ? null : (
                 <Stack direction="row" spacing={0.5} onClick={e => e.stopPropagation()}>

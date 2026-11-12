@@ -152,7 +152,7 @@ function TrainingReadinessCard({ r }: { r: TrainingReadiness }) {
                 {line(`${r.villages} of ${r.minVillages} villages verified (${r.villagesWithRecords} with records); the model is tested on villages it hasn't seen`, r.villages >= r.minVillages)}
             </Stack>
             {r.crops.length === 0
-                ? <Typography variant="caption" component="div" sx={{ color: INK.muted }}>No labelled crops yet. Labels come from AEO inspections, MAO resolutions, past crop records and farmer confirmations, never from satellite runs.</Typography>
+                ? <Typography variant="caption" component="div" sx={{ color: INK.muted }}>{tr("No labelled crops yet. Labels come from AEO inspections, MAO resolutions, past crop records and farmer confirmations, never from satellite runs.")}</Typography>
                 : r.crops.map(c => (
                     <Box key={c.cropCode} sx={{ mb: 0.75 }}>
                         <Stack direction="row" justifyContent="space-between">
@@ -165,8 +165,8 @@ function TrainingReadinessCard({ r }: { r: TrainingReadiness }) {
                     </Box>
                 ))}
             <Typography variant="caption" component="div" sx={{ color: INK.muted, mt: 1 }}>
-                Minimum to run training. Records and farmer reports help the model learn, but it is released only if, on officer-verified fields in
-                villages it hasn't seen, macro-F1 ≥ {r.releaseMacroF1} and every crop's recall ≥ {r.releaseMinRecall} (with ≥ 5 verified fields per crop).
+                {tr("Minimum to run training. Records and farmer reports help the model learn, but it is released only if, on officer-verified fields in villages it hasn't seen,")}
+                {" "}macro-F1 ≥ {r.releaseMacroF1} · recall ≥ {r.releaseMinRecall} ({tr("every crop, with ≥ 5 verified fields per crop")}).
             </Typography>
             <Divider sx={{ mt: 1.5 }} />
         </Box>

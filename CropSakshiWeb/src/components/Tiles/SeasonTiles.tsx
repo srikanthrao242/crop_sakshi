@@ -128,7 +128,7 @@ function SeasonDialog({ season, existing, onClose }: { season: SeasonDetail | nu
                             label={season.bookingOpen ? "Active (close booking before retiring)" : active ? "Active" : "Retired: hidden from season pickers"} />
                     )}
                     {duplicate && <Alert severity="warning">{label("CS_SEASON_TYPE", code)} {agriYear(year)} already exists.</Alert>}
-                    {!season && <Alert severity="info">The season is created with booking <b>closed</b>. Open booking when farmers should start reporting crops.</Alert>}
+                    {!season && <Alert severity="info">{tr("The season is created with booking closed. Open booking when farmers should start reporting crops.")}</Alert>}
                 </Stack>
             </DialogContent>
             <DialogActions>
@@ -154,8 +154,7 @@ export function SeasonsTile() {
             <Stack spacing={2} sx={{ p: 2 }}>
                 <Stack direction={{ xs: "column", sm: "row" }} spacing={2} sx={{ alignItems: { sm: "center" } }}>
                     <Typography variant="body2" sx={{ color: INK.secondary, flex: 1 }}>
-                        A season is what farmers book crops against and what satellite runs and reports are grouped by.
-                        Farmers can report a crop only while its booking is open.
+                        {tr("A season is what farmers book crops against and what satellite runs and reports are grouped by. Farmers can report a crop only while its booking is open.")}
                     </Typography>
                     <FormControlLabel control={<Switch size="small" checked={retired} onChange={e => setRetired(e.target.checked)} />} label={tr("Show retired")} />
                     {canEdit && <Button variant="contained" startIcon={<AddIcon />} onClick={() => setEditing("new")}>{tr("New season")}</Button>}

@@ -43,7 +43,7 @@ export default function ParcelScreen({ parcelId }: { parcelId: string }) {
 
   return (
     <ScrollView contentContainerStyle={{ padding: 18, paddingBottom: 110 }}>
-      <Text style={styles.muted}>{p.villageName} · {p.areaHa != null ? `${Number(p.areaHa).toFixed(2)} ha` : ''}</Text>
+      <Text style={styles.muted}>{p.villageName} · {p.areaHa != null ? `${Number(p.areaHa).toFixed(2)} ${t('ha')}` : ''}</Text>
       <Text style={[styles.big, { marginBottom: 8 }]}>{t('survey')} {p.surveyNumber}{p.subdivision ? '/' + p.subdivision : ''}</Text>
       <View style={{ marginBottom: 14 }}><StatusPill status={p.registerStatus} /></View>
       {p.isDemo && <Banner text={t('demo')} />}
@@ -78,7 +78,7 @@ export default function ParcelScreen({ parcelId }: { parcelId: string }) {
         onAction={() => navigate({ name: 'booking', parcelId, areaHa: p.areaHa })}>
         {booking ? booking.items.map(i => (
           <Text key={i.cropCode} style={{ fontSize: 18, color: theme.ink, marginBottom: 4 }}>
-            {label('CS_CROP', i.cropCode)} · {i.areaHa} ha{i.isIntercrop ? ' (+)' : ''}
+            {label('CS_CROP', i.cropCode)} · {i.areaHa} {t('ha')}{i.isIntercrop ? ' (+)' : ''}
           </Text>
         )) : <Button title={t('reportCrop')} onPress={() => navigate({ name: 'booking', parcelId, areaHa: p.areaHa })} />}
         {mine && <Text style={[styles.muted, { marginTop: 6 }]}>✓ {label('CS_CROP', mine.cropCode)}</Text>}

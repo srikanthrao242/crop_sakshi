@@ -598,7 +598,7 @@ function ImportPanel({ onImported }: { onImported: () => void }) {
                     )}
                     {problems.length > 0 && (
                         <Box>
-                            <Typography variant="body2" sx={{ fontWeight: 600, mb: 0.5 }}>Rows with problems are skipped (rows without a boundary are still imported). Fix the file and import again.</Typography>
+                            <Typography variant="body2" sx={{ fontWeight: 600, mb: 0.5 }}>{tr("Rows with problems are skipped (rows without a boundary are still imported). Fix the file and import again.")}</Typography>
                             <DataGrid rows={problems.map((p, i) => ({ ...p, id: i }))} columns={problemCols} density="compact" hideFooter sx={{ height: 170 }} />
                         </Box>
                     )}
@@ -620,7 +620,7 @@ function ImportPanel({ onImported }: { onImported: () => void }) {
                         <Button variant="contained" color="success" disabled={!has(level === "parcel" ? "CS_IMPORT_PARCEL" : "CS_EDIT_GEOGRAPHY") || (level === "parcel" && (!source || (source === "OFFICIAL" && !has("CS_EDIT_PARCEL")))) || rows.length === 0 || !!progress} onClick={runImport}>
                             Import {rows.length.toLocaleString("en-IN")} {rows.length === 1 ? level : `${level}s`}{level === "parcel" && source ? ` as ${sourceName(source)}` : ""}
                         </Button>
-                        {!has("CS_EDIT_GEOGRAPHY") && <Typography variant="caption" sx={{ ml: 1, color: INK.secondary }}>Your role cannot edit geography (CS_EDIT_GEOGRAPHY). Sign out and in again after a permission change.</Typography>}
+                        {!has("CS_EDIT_GEOGRAPHY") && <Typography variant="caption" sx={{ ml: 1, color: INK.secondary }}>{tr("Your role cannot edit geography (CS_EDIT_GEOGRAPHY). Sign out and in again after a permission change.")}</Typography>}
                     </Box>
                 </>
             )}
@@ -813,7 +813,7 @@ function BrowsePanel({ reload }: { reload: number }) {
                             <Button variant="outlined" size="small" disabled={!!building} onClick={buildMissing}>
                                 {building ? `Building outlines: district ${building.done} / ${building.total}` : `Build ${missingOutlines} missing outline${missingOutlines === 1 ? "" : "s"} from villages`}
                             </Button>
-                            <Typography variant="caption" sx={{ display: "block", color: INK.secondary }}>Districts without an outline, built from their villages. Uploaded outlines are not touched.</Typography>
+                            <Typography variant="caption" sx={{ display: "block", color: INK.secondary }}>{tr("Districts without an outline, built from their villages. Uploaded outlines are not touched.")}</Typography>
                         </Box>
                     )}
                 </Stack>
@@ -886,7 +886,7 @@ function HistoryPanel({ reload }: { reload: number }) {
     ];
     return (
         <Stack spacing={1.5} sx={{ p: 2 }}>
-            <Typography variant="body2" sx={{ color: INK.secondary }}>Every file imported from this screen, newest first. Click a row for the full result and the rows that were skipped.</Typography>
+            <Typography variant="body2" sx={{ color: INK.secondary }}>{tr("Every file imported from this screen, newest first. Click a row for the full result and the rows that were skipped.")}</Typography>
             {rows.length === 0 && !history.loading
                 ? <Alert severity="info">{tr("No files imported from this screen yet.")}</Alert>
                 : <DataGrid rows={rows} columns={cols} loading={history.loading} density="compact" sx={{ height: 480 }}

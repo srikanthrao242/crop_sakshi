@@ -170,7 +170,7 @@ final case class MlRepositoryImpl(db: Db, scope: ScopeRepository, audit: AuditRe
                      sqlu"""INSERT INTO crop_stress_alert (parcel_id, season_id, observation_id, metric, observed_value, expected_value,
                                                            z_score, comparison_basis, dict_alert_status_id, is_illustrative)
                             SELECT ${r.parcelId}, ${r.seasonId}, ${r.observationId}, ${r.metric}, ${r.observedValue}, ${r.expectedValue},
-                                   ${r.zScore}, $basis, $st, p.is_demo FROM land_parcel p WHERE p.id = ${r.parcelId}
+                                   ${r.zScore}, $basis, $st, p.is_demo FROM v_land_parcel p WHERE p.id = ${r.parcelId}
                             ON CONFLICT (parcel_id, season_id, observation_id, metric) WHERE observation_id IS NOT NULL DO NOTHING"""
                    })
            } yield ns.sum)

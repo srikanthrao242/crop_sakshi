@@ -178,9 +178,9 @@ export function InsuranceTile() {
     ];
     return (
         <Box sx={{ width: "100%", display: "flex", flexDirection: "column", p: 1 }}>
-            <Stack direction="row" spacing={1} alignItems="center" sx={{ mb: 1 }}>
+            <Stack direction={{ xs: "column-reverse", sm: "row" }} spacing={1} alignItems={{ xs: "stretch", sm: "center" }} sx={{ mb: 1 }}>
                 {(data?.rows.some(r => r.isSimulated) ?? false) && <Alert severity="warning" variant="outlined" sx={{ py: 0, flex: 1 }}>{t("simulatedData")}</Alert>}
-                <Box sx={{ flex: 1 }} />
+                <Box sx={{ flex: 1, display: { xs: "none", sm: "block" } }} />
                 {has("CS_IMPORT_DATA") && <Button size="small" variant="outlined" startIcon={<CloudUploadIcon />} onClick={() => setUpload(true)}>{tx("Upload declarations", "ప్రకటనలు అప్‌లోడ్ చేయండి")}</Button>}
             </Stack>
             {!loading && data && data.total === 0 && !cropCheck && !areaCheck && (
@@ -231,69 +231,106 @@ const PRODUCE_TE: Record<string, string> = { PADDY: "వడ్లు (ధాన�
 const fmtT = (v: number) => (v < 10 ? v.toFixed(1) : Math.round(v).toLocaleString("en-IN"));
 const weekLabel = (d?: string | null) => (d ? new Date(d).toLocaleDateString("en-IN", { day: "2-digit", month: "short" }) : "—");
 
-/** Small multiples: one panel per crop, weekly expected arrivals (tonnes) in a single hue; table view below. */
+/** Two-part bar: verified tonnes (solid) then unverified (lighter), with a 2px surface gap between them. */
+function SplitBar({ verified, unverified, max, tip, text }: { verified: number; unverified: number; max: number; tip: string; text: string }) {
+    const w = (v: number) => `${(v / max) * 78}%`;
+    return (
+        <Tooltip placement="right" title={tip}>
+            <Box sx={{ display: "flex", alignItems: "center", height: 16, my: "3px", cursor: "default" }}>
+                {verified > 0 && <Box sx={{ width: w(verified), minWidth: 3, height: 10, bgcolor: SERIES.register, borderRadius: unverified > 0 ? 0 : "0 4px 4px 0" }} />}
+                {verified > 0 && unverified > 0 && <Box sx={{ width: "2px", height: 10, bgcolor: "background.paper" }} />}
+                {unverified > 0 && <Box sx={{ width: w(unverified), minWidth: 3, height: 10, bgcolor: `${SERIES.model}99`, borderRadius: "0 4px 4px 0" }} />}
+                <Typography variant="caption" sx={{ ml: 0.75, color: INK.secondary, whiteSpace: "nowrap" }}>{text}</Typography>
+            </Box>
+        </Tooltip>
+    );
+}
+
+/** One forecast per crop: every field counts once (verified register if confirmed, else the model / mandal estimate),
+ *  so register + unverified is the whole expected harvest. Each weekly bar shows how much of it is verified. */
 export function ProcurementTile() {
     const { t, tx, lang, label, season, refreshKey, dict } = useApp();
     const [crop, setCrop] = useState("");
-    const [basis, setBasis] = useState<string>("");
     const { data, loading } = useLoad(() => InsightActions.procurement(season!.id, crop || undefined).then(r => r.payload),
         [season?.id, crop, refreshKey], !!season);
-    const bases = useMemo(() => Array.from(new Set((data ?? []).map(r => r.basis))), [data]);
-    const activeBasis = basis && bases.includes(basis as ProcurementRow["basis"]) ? basis : bases[0] ?? "";
-    const rows = (data ?? []).filter(r => r.basis === activeBasis);
+    const rows = data ?? [];
     const byCrop = useMemo(() => {
-        const m = new Map<string, Map<string, number>>();
+        const m = new Map<string, Map<string, { v: number; u: number }>>();
         rows.filter(r => r.harvestWeek).forEach(r => {
-            const w = m.get(r.cropCode) ?? new Map<string, number>();
-            w.set(r.harvestWeek!, (w.get(r.harvestWeek!) ?? 0) + Number(r.tonnes));
+            const w = m.get(r.cropCode) ?? new Map<string, { v: number; u: number }>();
+            const cur = w.get(r.harvestWeek!) ?? { v: 0, u: 0 };
+            if (r.basis === "REGISTER") cur.v += Number(r.tonnes); else cur.u += Number(r.tonnes);
+            w.set(r.harvestWeek!, cur);
             m.set(r.cropCode, w);
         });
         return Array.from(m.entries()).map(([c, w]) => ({ crop: c, weeks: Array.from(w.entries()).sort(([a], [b]) => a.localeCompare(b)) }));
     }, [rows]);
+    const total = rows.reduce((s, r) => s + Number(r.tonnes), 0);
+    const verified = rows.filter(r => r.basis === "REGISTER").reduce((s, r) => s + Number(r.tonnes), 0);
+    const share = total > 0 ? Math.round((verified / total) * 100) : 0;
     const cols: GridColDef<ProcurementRow & { id: string }>[] = [
-        { field: "mandalName", headerName: t("mandal"), width: 140 },
-        { field: "cropCode", headerName: t("crop"), width: 110, valueGetter: p => label("CS_CROP", p.value) },
+        { field: "mandalName", headerName: t("mandal"), width: 130 },
+        { field: "cropCode", headerName: t("crop"), width: 100, valueGetter: p => label("CS_CROP", p.value) },
+        { field: "basis", headerName: t("basis"), width: 170, renderCell: p => {
+            const b = BASIS[p.value as ProcurementRow["basis"]];
+            return (
+                <Tooltip title={lang === "te" ? b.hintTe : b.hint}>
+                    <Stack direction="row" spacing={0.75} alignItems="center">
+                        <Box sx={{ width: 10, height: 10, borderRadius: "2px", bgcolor: p.value === "REGISTER" ? SERIES.register : `${SERIES.model}99` }} />
+                        <span>{b[lang]}</span>
+                    </Stack>
+                </Tooltip>
+            );
+        } },
         { field: "produce", headerName: tx("Produce", "ఉత్పత్తి"), width: 150, valueGetter: p => (lang === "te" ? PRODUCE_TE[p.row.cropCode] ?? p.value : p.value) },
-        { field: "harvestWeek", headerName: t("harvestWeek"), width: 170, valueFormatter: p => weekLabel(p.value as string) },
+        { field: "harvestWeek", headerName: t("harvestWeek"), width: 150, valueFormatter: p => weekLabel(p.value as string) },
         { field: "calendarAreaHa", headerName: tx("Week from", "వారం ఆధారం"), width: 160, sortable: false,
             description: tx("Satellite: the field's own growth curve. Crop calendar: the satellite date was missing or impossible for this crop, so the crop's normal harvest week is used.",
                 "ఉపగ్రహం: పొలం స్వంత పెరుగుదల వక్రరేఖ. పంట క్యాలెండర్: ఉపగ్రహ తేదీ లేదు లేదా ఈ పంటకు అసాధ్యం, కాబట్టి సాధారణ కోత వారం వాడబడింది."),
             valueGetter: p => { const c = Number(p.row.calendarAreaHa), a = Number(p.row.areaHa);
                 return c <= 0 ? tx("Satellite", "ఉపగ్రహం") : c >= a ? tx("Crop calendar", "పంట క్యాలెండర్") : tx(`Mixed (${c.toFixed(2)} ha calendar)`, `మిశ్రమం (${c.toFixed(2)} హె క్యాలెండర్)`); } },
-        { field: "areaHa", headerName: t("area"), width: 110, type: "number", valueFormatter: p => Number(p.value).toFixed(1) },
-        { field: "yieldTPerHa", headerName: "t/ha*", width: 80, type: "number" },
-        { field: "tonnes", headerName: t("tonnes"), width: 110, type: "number", valueFormatter: p => fmtT(Number(p.value)) },
+        { field: "areaHa", headerName: t("area"), width: 90, type: "number", valueFormatter: p => Number(p.value).toFixed(2) },
+        { field: "yieldTPerHa", headerName: "t/ha*", width: 70, type: "number" },
+        { field: "tonnes", headerName: t("tonnes"), width: 90, type: "number", valueFormatter: p => fmtT(Number(p.value)) },
     ];
     if (loading && !data) return <LinearProgress sx={{ width: "100%" }} />;
     return (
         <Box sx={{ width: "100%", p: 1.5, display: "flex", flexDirection: "column", overflow: "auto" }}>
-            <Stack direction="row" spacing={1.5} sx={{ mb: 1 }} flexWrap="wrap" useFlexGap alignItems="center">
+            <Stack direction={{ xs: "column", sm: "row" }} spacing={1.5} sx={{ mb: 1.5 }} alignItems={{ sm: "center" }}>
                 <TextField select size="small" label={t("crop")} value={crop} onChange={e => setCrop(e.target.value)} sx={{ minWidth: 150 }}>
                     <MenuItem value="">{t("allCrops")}</MenuItem>
                     {(dict.CS_CROP ?? []).map(c => <MenuItem key={c.code} value={c.code}>{label("CS_CROP", c.code)}</MenuItem>)}
                 </TextField>
-                {bases.map(b => (
-                    <Tooltip key={b} title={lang === "te" ? BASIS[b].hintTe : BASIS[b].hint}>
-                        <Chip size="small" label={BASIS[b][lang]} variant={activeBasis === b ? "filled" : "outlined"} onClick={() => setBasis(b)} />
-                    </Tooltip>
-                ))}
+                {rows.length > 0 && (
+                    <Box>
+                        <Typography variant="h6" sx={{ lineHeight: 1.2, fontVariantNumeric: "tabular-nums" }}>{fmtT(total)} t</Typography>
+                        <Typography variant="caption" sx={{ color: INK.secondary }}>
+                            {tx(`expected this season · ${share}% verified`, `ఈ సీజన్ అంచనా · ${share}% ధృవీకరించినది`)}
+                        </Typography>
+                    </Box>
+                )}
+                <Box sx={{ flex: 1 }} />
+                <Legend items={[{ name: BASIS.REGISTER[lang], color: SERIES.register }, { name: tx("Not yet verified", "ఇంకా ధృవీకరించలేదు"), color: `${SERIES.model}99` }]} />
             </Stack>
-            {activeBasis && activeBasis !== "REGISTER" && <Alert severity="warning" variant="outlined" sx={{ py: 0, mb: 1 }}>{t("unverifiedBasis")}</Alert>}
+            {total > 0 && share < 50 && <Alert severity="warning" variant="outlined" sx={{ py: 0, mb: 1 }}>{t("unverifiedBasis")}</Alert>}
             <Typography variant="caption" sx={{ color: INK.muted, mb: 1 }}>* {t("yieldAssumption")} {tx("Harvest weeks come from each field's satellite curve; where that date is missing or impossible for the crop, the crop's normal harvest week is used (see \"Week from\").",
                 "కోత వారాలు ప్రతి పొలం ఉపగ్రహ వక్రరేఖ నుండి వస్తాయి; ఆ తేదీ లేకపోతే లేదా పంటకు అసాధ్యమైతే, పంట సాధారణ కోత వారం వాడబడుతుంది (\"వారం ఆధారం\" చూడండి).")}</Typography>
             {!rows.length && <Typography sx={{ color: INK.muted }}>{t("noData")}</Typography>}
-            <Box sx={{ display: "grid", gridTemplateColumns: { xs: "1fr", md: "repeat(auto-fit, minmax(260px, 1fr))" }, gap: 2, mb: 2 }}>
+            <Box sx={{ display: "grid", gridTemplateColumns: { xs: "1fr", md: "repeat(auto-fit, minmax(280px, 1fr))" }, gap: 2.5, mb: 2 }}>
                 {byCrop.map(({ crop: c, weeks }) => {
-                    const max = Math.max(1, ...weeks.map(([, v]) => v));
-                    const total = weeks.reduce((s, [, v]) => s + v, 0);
+                    const max = Math.max(0.0001, ...weeks.map(([, x]) => x.v + x.u));
+                    const tot = weeks.reduce((s, [, x]) => s + x.v + x.u, 0), ver = weeks.reduce((s, [, x]) => s + x.v, 0);
                     return (
                         <Box key={c}>
-                            <Typography variant="subtitle2">{label("CS_CROP", c)} · {fmtT(total)} t</Typography>
-                            {weeks.map(([w, v]) => (
+                            <Typography variant="subtitle2">{label("CS_CROP", c)} · {fmtT(tot)} t</Typography>
+                            <Typography variant="caption" component="div" sx={{ color: INK.secondary, mb: 0.5 }}>
+                                {tx(`${fmtT(ver)} t verified`, `${fmtT(ver)} టన్నులు ధృవీకరించినవి`)}
+                            </Typography>
+                            {weeks.map(([w, x]) => (
                                 <Box key={w} sx={{ display: "grid", gridTemplateColumns: "64px 1fr", alignItems: "center" }}>
                                     <Typography variant="caption" sx={{ color: INK.secondary }}>{weekLabel(w)}</Typography>
-                                    <HBar value={v} max={max} color={SERIES.farmer} text={`${fmtT(v)} t`}
-                                        tip={`${label("CS_CROP", c)} · ${tx("week of", "వారం")} ${weekLabel(w)}: ${fmtT(v)} t`} />
+                                    <SplitBar verified={x.v} unverified={x.u} max={max} text={`${fmtT(x.v + x.u)} t`}
+                                        tip={`${label("CS_CROP", c)} · ${tx("week of", "వారం")} ${weekLabel(w)}: ${fmtT(x.v + x.u)} t (${tx("verified", "ధృవీకరించినవి")} ${fmtT(x.v)} t, ${tx("not yet verified", "ఇంకా ధృవీకరించనివి")} ${fmtT(x.u)} t)`} />
                                 </Box>
                             ))}
                         </Box>

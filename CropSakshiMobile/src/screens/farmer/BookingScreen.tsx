@@ -28,7 +28,7 @@ export default function BookingScreen({ parcelId, areaHa }: { parcelId: string; 
       const res = await queue.submit('booking', {
         parcelId, seasonId: season.id, sowingDate: sowing || null, irrigationCode: irrigation ?? null, items, notes: null,
         idempotencyKey: key, capturedAt: new Date().toISOString(),
-      }, `${label('CS_CROP', main)} ${mainArea} ha`);
+      }, `${label('CS_CROP', main)} ${mainArea} ${t('ha')}`);
       Alert.alert(t('appName'), res === 'sent' ? t('saved') : t('queued'));
       back();
     } catch (e) {

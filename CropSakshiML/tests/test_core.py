@@ -374,3 +374,23 @@ def test_no_area_alert_when_only_one_field_drops():
     from cropsakshi_ml import stress
     fields, series, cutoff = _stress_fields(5, drop_last=0.30)
     assert stress.detect_area(fields, series, "s", cutoff) == []
+
+
+def test_stress_flags_a_drop_among_peers_with_very_different_greenness():
+    # Same-crop fields at 0.30 .. 0.75 (sowing date, variety): the level alone never stands out, the drop does.
+    from datetime import date, timedelta
+    from cropsakshi_ml import stress
+    start = date(2026, 6, 1)
+    dates = [start + timedelta(days=d) for d in (60, 75, 90, 105)]
+    levels = [0.30, 0.45, 0.60, 0.75, 0.40]
+    fields, series = [], {}
+    for i, lvl in enumerate(levels):
+        pid = f"p{i}"
+        fields.append(stress.FieldContext(pid, "v1", "COTTON", start + timedelta(days=30), start + timedelta(days=200), False))
+        vals = [lvl - 0.05, lvl, lvl + 0.02, lvl + 0.01]
+        if i == 4:
+            vals[-1] = vals[-2] - 0.22
+        series[pid] = [_stress_series({"at": d.isoformat(), "ndvi": v}, f"o{j}") for j, (d, v) in enumerate(zip(dates, vals))]
+    alerts = stress.detect(fields, series, "s", dates[-1])
+    assert [a["parcelId"] for a in alerts] == ["p4"]
+    assert "other cotton fields" in alerts[0]["comparisonBasis"]

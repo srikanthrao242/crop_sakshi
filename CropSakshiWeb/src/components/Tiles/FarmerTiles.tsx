@@ -289,7 +289,7 @@ function Holdings({ farmer, canLink, onChange }: { farmer: FarmerSummary; canLin
                                 inputProps={{ inputMode: "decimal" }} onChange={e => setAdd({ ...add, share: e.target.value })} />
                             <Box><Button variant="outlined" disabled={!add.parcelId || !areaOk || !shareOk} onClick={saveLand}>{held.has(add.parcelId) ? "Update" : "Add"}</Button></Box>
                         </Stack>
-                        <Typography variant="caption" sx={{ color: INK.secondary }}>Saved by hand = "Verified by officer". End a holding when the land is sold or the tenancy stops; the history is kept.</Typography>
+                        <Typography variant="caption" sx={{ color: INK.secondary }}>{tr("Saved by hand = \"Verified by officer\". End a holding when the land is sold or the tenancy stops; the history is kept.")}</Typography>
                     </Stack>
                 </Box>
             )}
@@ -456,9 +456,7 @@ function ImportPanel({ onImported }: { onImported: () => void }) {
             <Box>
                 <Typography variant="subtitle1" sx={{ fontWeight: 600 }}>{tr("Farmer registry file (CSV): one row per farmer per survey number")}</Typography>
                 <Typography variant="body2" sx={{ color: INK.secondary, mb: 1 }}>
-                    From the Revenue land record (RoR-1B / pattadar passbook extract). A farmer holding three survey numbers has three rows with the same phone.
-                    Owners and tenants of the same survey number each get a row. Villages and survey numbers must already be loaded under Geography.
-                    The phone becomes the farmer's OTP login. Give only the <b>last 4 digits</b> of Aadhaar, never the full number.
+                    {tr("From the Revenue land record (RoR-1B / pattadar passbook extract). A farmer holding three survey numbers has three rows with the same phone. Owners and tenants of the same survey number each get a row. Villages and survey numbers must already be loaded under Geography. The phone becomes the farmer's OTP login. Give only the last 4 digits of Aadhaar, never the full number.")}
                 </Typography>
                 <Stack direction="row" sx={{ flexWrap: "wrap", gap: 0.5, mb: 1 }}>
                     {REQUIRED.map(c => <Chip key={c} size="small" label={c} sx={{ fontFamily: "monospace" }} />)}
@@ -493,7 +491,7 @@ function ImportPanel({ onImported }: { onImported: () => void }) {
                     </Stack>
                     {problems.length > 0 && (
                         <Box>
-                            <Typography variant="body2" sx={{ fontWeight: 600, mb: 0.5 }}>Skipped rows are not imported; fix the file and import it again (it is safe to repeat). Warnings are imported but worth checking.</Typography>
+                            <Typography variant="body2" sx={{ fontWeight: 600, mb: 0.5 }}>{tr("Skipped rows are not imported; fix the file and import it again (safe to repeat). Warnings are imported but worth checking.")}</Typography>
                             <DataGrid rows={problems.map((p, i) => ({ ...p, id: i }))} columns={problemCols} density="compact" hideFooter sx={{ height: 200 }} />
                         </Box>
                     )}
@@ -530,7 +528,7 @@ function HistoryPanel({ reload }: { reload: number }) {
     ];
     return (
         <Stack spacing={1.5} sx={{ p: 2 }}>
-            <Typography variant="body2" sx={{ color: INK.secondary }}>Every farmer file imported from this screen, newest first. Click a row for the skipped rows and warnings.</Typography>
+            <Typography variant="body2" sx={{ color: INK.secondary }}>{tr("Every farmer file imported from this screen, newest first. Click a row for the skipped rows and warnings.")}</Typography>
             {rows.length === 0 && !history.loading
                 ? <Alert severity="info">{tr("No farmer files imported yet.")}</Alert>
                 : <DataGrid rows={rows} columns={cols} loading={history.loading} density="compact" sx={{ height: 480 }} onRowClick={p => setOpen(p.row)}
