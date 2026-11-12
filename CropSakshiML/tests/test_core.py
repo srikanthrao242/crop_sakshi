@@ -1,4 +1,4 @@
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 
 import httpx
 import numpy as np
@@ -7,7 +7,7 @@ from rasterio.transform import from_origin
 
 from cropsakshi_ml import classify, indices, phenology, stac, train
 from cropsakshi_ml.client import ApiError, CropSakshiClient
-from cropsakshi_ml.extract import ParcelGeom, SceneStack, parcel_masks, parcel_stats
+from cropsakshi_ml.extract import MIN_VALID_PIXELS, ParcelGeom, SceneStack, parcel_masks, parcel_stats
 from tests.synthetic import END, START, curve
 
 
@@ -70,11 +70,55 @@ def test_parcel_stats_interior_and_ndvi():
     assert s["qualityOk"] and s["ndviMedian"] == pytest.approx(0.8, abs=1e-3) and s["cloudFraction"] == 0
 
 
+def test_small_parcel_sliver_falls_back_to_full_outline():
+    st = _stack()
+    # 3x3 px field: shrinking one pixel each side leaves a 1-pixel sliver -> must use the whole field (9 px)
+    (mask, full), = parcel_masks([_square_parcel(st, 2, 2, 3)], st.crs, st.transform, st.scl.shape)
+    assert full and mask.sum() >= MIN_VALID_PIXELS and parcel_stats(st, mask)["qualityOk"]
+    # 4x4 px field: interior is 2x2 = 4 px, enough -> keep the interior
+    (mask, full), = parcel_masks([_square_parcel(st, 2, 2, 4)], st.crs, st.transform, st.scl.shape)
+    assert not full and mask.sum() == MIN_VALID_PIXELS
+
+
 def test_parcel_stats_cloudy_is_not_quality_ok():
     st = _stack(scl_value=9)
     (mask, _), = parcel_masks([_square_parcel(st, 2, 2, 10)], st.crs, st.transform, st.scl.shape)
     s = parcel_stats(st, mask)
     assert s["validPixels"] == 0 and not s["qualityOk"] and s["ndviMedian"] is None
+
+
+def test_radar_backscatter_per_parcel_in_db():
+    from cropsakshi_ml import s1
+    st = _stack()
+    masks = parcel_masks([_square_parcel(st, 2, 2, 10), _square_parcel(st, 15, 15, 2)], st.crs, st.transform, st.scl.shape)
+    vv = np.full(st.scl.shape, 0.01, np.float32)            # 0.01 linear = -20 dB (flooded paddy territory)
+    vh = np.full(st.scl.shape, 0.001, np.float32)           # -30 dB
+    vv[0:12, 0:12][:, :2] = np.nan                           # a no-data strip must be ignored, not averaged
+    big, small = s1.parcel_backscatter(vv, vh, masks)
+    assert big["vvMeanDb"] == pytest.approx(-20.0, abs=1e-3) and big["vhMeanDb"] == pytest.approx(-30.0, abs=1e-3)
+    assert big["qualityOk"] and big["cloudFraction"] == 0
+    assert small["extra"] == {"edgeBufferSkipped": True} and small["validPixels"] == 4
+    nothing = s1.parcel_backscatter(np.full(st.scl.shape, np.nan, np.float32), vh, masks[:1])
+    assert nothing == [None]
+
+
+def test_site_grid_is_10m_utm_covering_the_box():
+    from cropsakshi_ml import s1
+    transform, crs, (h, w) = s1.site_grid((79.20, 17.05, 79.21, 17.06))  # ~1 km box in Nalgonda
+    assert crs == "EPSG:32644" and transform.a == 10 and 100 <= w <= 130 and 100 <= h <= 130
+
+
+def test_radar_flood_features_from_series():
+    start, end = date(2026, 6, 1), date(2026, 11, 30)
+    s2 = curve("paddy")
+    radar = [{"sourceCode": "S1_RTC", "acquiredAt": f"2026-{m:02d}-{d:02d}T00:30:00Z", "vvMeanDb": v, "qualityOk": True}
+             for (m, d), v in zip([(6, 10), (6, 22), (7, 4), (7, 16), (7, 28), (8, 9), (8, 21), (9, 2)],
+                                  [-12, -19.5, -18, -14, -11, -9, -8.5, -8])]
+    noisy = {"sourceCode": "S1_RTC", "acquiredAt": "2026-06-16T00:30:00Z", "vvMeanDb": -40, "qualityOk": False}
+    ph = phenology.compute(s2 + radar + [noisy], start, end)
+    f = ph.features
+    assert f["s1_obs"] == 8 and f["s1_min_vv_db"] == pytest.approx(-19.5)   # the noisy -40 dB reading is ignored
+    assert f["s1_vv_rise_db"] >= 10
 
 
 # ---------------------------------------------------------------- scenes
@@ -178,6 +222,49 @@ def test_training_reports_grouped_metrics(tmp_path):
     assert classify.decide(model, ph, parcel_id="p", season_id="s", cutoff=END, is_illustrative=False)["cropCode"] == "MAIZE"
 
 
+def test_records_train_but_never_release_a_model_on_their_own():
+    labels, series = _labels_and_series()
+    for lab in labels:
+        lab["source"] = "RECORD"
+    est, meta, metrics = train.train(train.build_training_set(labels, series, {"s": (START, END)}))
+    assert metrics["macroF1"] > 0.8                       # learns fine from records...
+    assert meta.experimental                               # ...but is not released: nothing verified to grade it on
+    assert "officer-verified" in metrics["release"]["blockedBecause"][0]
+    assert metrics["bySource"]["RECORD"]["n"] == len(labels)
+
+
+def test_release_is_graded_on_verified_fields_only():
+    labels, series = _labels_and_series()
+    for i, lab in enumerate(labels):
+        lab["source"] = "FIELD_OFFICER" if i % 3 == 0 else "RECORD"   # 6 of 18 per crop verified
+    _, meta, metrics = train.train(train.build_training_set(labels, series, {"s": (START, END)}))
+    assert metrics["release"]["basis"].startswith(f"{sum(l['source'] == 'FIELD_OFFICER' for l in labels)} ")
+    assert not meta.experimental and metrics["release"]["blockedBecause"] == []
+    assert set(metrics["bySource"]) == {"FIELD_OFFICER", "RECORD"}
+
+
+def _saved(tmp_path, est, meta, metrics, version, experimental, mtime):
+    import dataclasses, os
+    m = dataclasses.replace(meta, version=version, experimental=experimental)
+    path = train.save(est, m, metrics, tmp_path)
+    os.utime(path, (mtime, mtime))
+    return path
+
+
+def test_load_model_prefers_newest_released_over_newer_experimental(tmp_path):
+    labels, series = _labels_and_series()
+    est, meta, metrics = train.train(train.build_training_set(labels, series, {"s": (START, END)}))
+    assert isinstance(classify.load_model(tmp_path), classify.RulesModel)            # no files -> rules model
+    _saved(tmp_path, est, meta, metrics, "1-exp", True, 1_000)
+    assert classify.load_model(tmp_path).meta.version == "1-exp"                       # only experimental -> newest trained
+    _saved(tmp_path, est, meta, metrics, "2-released", False, 2_000)
+    _saved(tmp_path, est, meta, metrics, "3-weaker-retrain", True, 3_000)
+    assert classify.load_model(tmp_path).meta.version == "2-released"                  # released beats a newer weak retrain
+    assert classify.load_model(tmp_path, meta.name).meta.version == "2-released"       # name filter matches <name>-<version>
+    (tmp_path / "zz-broken.joblib").write_bytes(b"not a model")
+    assert classify.load_model(tmp_path).meta.version == "2-released"                  # unreadable file skipped
+
+
 # ---------------------------------------------------------------- client
 def test_client_logs_in_and_refreshes_on_401():
     calls = []
@@ -203,3 +290,87 @@ def test_client_raises_api_error():
         else httpx.Response(400, json={"message": "bad"})))
     with pytest.raises(ApiError, match="bad"):
         c.parcels()
+
+
+# ---------------------------------------------------------------- stress alerts
+def _stress_series(values: dict[str, float], obs: str) -> dict:
+    return {"acquiredAt": values["at"], "ndviMedian": values["ndvi"], "qualityOk": True, "sourceCode": "S2_L2A", "observationId": obs}
+
+
+def _stress_fields(n: int, drop_last: float | None):
+    from datetime import date, timedelta
+    from cropsakshi_ml import stress
+    start = date(2026, 6, 1)
+    fields, series = [], {}
+    dates = [start + timedelta(days=d) for d in (60, 75, 90, 105)]
+    for i in range(n):
+        pid = f"p{i}"
+        fields.append(stress.FieldContext(pid, "v1", "COTTON", start + timedelta(days=30), start + timedelta(days=200), False))
+        vals = [0.55, 0.65, 0.72, 0.74]
+        if i == 0 and drop_last is not None:
+            vals[-1] = vals[-2] - drop_last
+        series[pid] = [_stress_series({"at": d.isoformat(), "ndvi": v + 0.01 * i}, f"o{j}") for j, (d, v) in enumerate(zip(dates, vals))]
+    return fields, series, dates[-1]
+
+
+def test_stress_flags_a_field_that_drops_below_its_peers():
+    from cropsakshi_ml import stress
+    fields, series, cutoff = _stress_fields(5, drop_last=0.30)
+    alerts = stress.detect(fields, series, "s", cutoff)
+    assert [a["parcelId"] for a in alerts] == ["p0"]
+    assert alerts[0]["zScore"] <= stress.Z_ALERT and "same" not in alerts[0]["comparisonBasis"]
+    assert alerts[0]["observationId"] == "o3"
+
+
+def test_stress_quiet_for_normal_growth_ripening_and_village_wide_dips():
+    from cropsakshi_ml import stress
+    fields, series, cutoff = _stress_fields(5, drop_last=None)
+    assert stress.detect(fields, series, "s", cutoff) == []                       # normal growth
+    for f in fields:                                                               # everyone dips together (haze)
+        series[f.parcel_id][-1]["ndviMedian"] -= 0.3
+    assert stress.detect(fields, series, "s", cutoff) == []
+    fields, series, cutoff = _stress_fields(5, drop_last=0.30)
+    import dataclasses
+    from datetime import timedelta
+    fields = [dataclasses.replace(f, harvest=cutoff + timedelta(days=10)) for f in fields]
+    assert stress.detect(fields, series, "s", cutoff) == []                       # inside the ripening window
+
+
+# ---------------------------------------------------------------- harvest date vs crop calendar
+def _ph(points):
+    pts = [phenology.Point(day=d, ndvi=v, lswi=None, water=None, evi=None) for d, v in points]
+    return phenology.Phenology(start=date(2026, 6, 1), features={}, n_obs=len(pts), window_counts=(0, 0, 0),
+                               valid_pixels=100, sufficient=True, points=pts)
+
+
+def test_early_dip_is_not_a_cotton_harvest():
+    # weed flush peaks in late June, drops in July (before cotton can be picked), crop greens up again
+    ph = _ph([(10, 0.30), (25, 0.55), (55, 0.20), (90, 0.45), (130, 0.50), (150, 0.48)])
+    harvest, observed = phenology.harvest_date(ph, "COTTON")
+    assert harvest >= date(2026, 6, 1) + timedelta(days=phenology.EARLIEST_HARVEST_DAY["COTTON"])
+    assert not observed
+
+
+def test_real_paddy_harvest_is_still_observed():
+    ph = _ph([(20, 0.25), (60, 0.55), (100, 0.75), (140, 0.70), (160, 0.25)])
+    harvest, observed = phenology.harvest_date(ph, "PADDY")
+    assert observed and harvest == date(2026, 6, 1) + timedelta(days=150)
+
+
+def test_area_alert_when_the_whole_village_dips_together():
+    from cropsakshi_ml import stress
+    fields, series, cutoff = _stress_fields(5, drop_last=None)
+    assert stress.detect_area(fields, series, "s", cutoff) == []                  # normal growth
+    assert stress.detect(fields, series, "s", cutoff) == []
+    for f in fields:
+        series[f.parcel_id][-1]["ndviMedian"] -= 0.3
+    area = stress.detect_area(fields, series, "s", cutoff)
+    assert len(area) == 1 and area[0]["cropCode"] == "COTTON" and area[0]["fieldsDropped"] == 5
+    assert area[0]["observedOn"] == cutoff.isoformat() and area[0]["medianNow"] < area[0]["medianBefore"]
+    assert stress.detect(fields, series, "s", cutoff) == []                       # still no single-field alert
+
+
+def test_no_area_alert_when_only_one_field_drops():
+    from cropsakshi_ml import stress
+    fields, series, cutoff = _stress_fields(5, drop_last=0.30)
+    assert stress.detect_area(fields, series, "s", cutoff) == []

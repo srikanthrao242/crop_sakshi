@@ -22,6 +22,7 @@ Contents
 14. [Procurement forecast](#14-procurement-forecast)
 15. [Datasets, licences and honesty labels](#15-datasets-licences-and-honesty-labels)
 16. [Glossary](#16-glossary)
+17. [Setting up a district from the web UI (steps 1–5)](#17-setting-up-a-district-from-the-web-ui)
 
 ---
 
@@ -246,6 +247,20 @@ Two bugs worth remembering:
 
 Code: `CropSakshiML/cropsakshi_ml/` — `stac.py`, `extract.py`, `indices.py`, `s1.py`, `phenology.py`, `classify.py`, `pipeline.py`.
 
+### 8.3 Radar in the field-level run, and small fields (2026-11-11)
+
+- **Radar per field.** `ingest` now also searches Sentinel-1 RTC (Planetary Computer) for every site, keeps one relative
+  orbit, resamples VV/VH onto a 10 m UTM grid (`s1.site_grid`), and stores the parcel mean — averaged in linear power,
+  then converted to dB — as `parcel_feature.vv_mean_db / vh_mean_db` on an `S1_RTC` observation. `phenology` turns
+  that into `s1_min_vv_db` (darkest date in days 0–110 = flooding) and `s1_vv_rise_db` (canopy growth after it).
+  Kokkirala Gouraram, Kharif 2026: 14 radar dates every 12 days, two of them inside the 43-day monsoon gap where
+  Sentinel-2 had no clear image. `CS_ML_RADAR=0` turns it off. Radar rows never appear in the NDVI chart.
+- **Small fields.** A field is shrunk one pixel inwards so neighbours don't leak in. If that leaves fewer than 4 pixels
+  (an empty interior *or* a 1–3 pixel sliver), the whole outline is used and the row is marked `edgeBufferSkipped`.
+  Before, only an empty interior fell back, so R3/R7/R8/R9 (0.10–0.18 ha) kept 1–3 pixels and never had a clear date.
+- **Stale tasks.** When a field that had `INSUFFICIENT_DATA` gets a real prediction, its OPEN/ASSIGNED
+  "insufficient data" inspection task is cancelled automatically (with a note); an inspected one is left alone.
+
 ## 9. Training a real model
 
 The bundled rules model is a starting point, not a measured model. A real model needs **field-verified labels**.
@@ -265,11 +280,140 @@ flowchart LR
 score is inflated. Holding whole villages out measures how the model does in a village it has never seen — which is
 the real deployment situation.
 
+**Who is experimental.** The flag lives on each model, not in one place. `RulesModel` hard-codes `experimental=True`
+(it is never measured). A `TrainedModel` reads the flag from its own `.joblib` file, where `train.py` wrote it from the
+score. Models are never edited: each training run is a new file and a new `model_version` row.
+
+**Which model a prediction run uses** (`classify.load_model`):
+
+| Files in `CropSakshiML/models/` | Model used | Results |
+|---|---|---|
+| none | rules model | PROVISIONAL |
+| only experimental trained models | newest of them | PROVISIONAL |
+| at least one released model | **newest released**, even if a newer experimental one exists | PREDICTED / NEEDS_REVIEW |
+
+The last row matters: a weaker retrain must not silently replace a model that passed its check. Unreadable files or
+files trained on a different feature set are skipped with a warning.
+
+**Where labels come from — and they never grow by themselves.** A label is the latest, most trusted human decision for
+a parcel and season: supervisor resolution > AEO inspection (GPS ≤ 100 m) > farmer CONFIRMED (only with
+`--include-farmer-confirmed`). Satellite runs add **zero** labels; only fieldwork does (dispute / low-confidence /
+insurance tasks, plus MAO random audits so confident fields get checked too). The **Training readiness** card on
+Processing jobs (`ml/training/readiness`, same counting as `ml/labels`) shows verified fields per crop and village
+against the thresholds. A realistic first model: 200–300 verified fields across 5+ villages.
+
+### 9.1 Past crop records as extra labels
+
+Fieldwork grows labels slowly. The department already knows what grew on many survey numbers in **earlier** seasons
+(its crop booking / pahani crop entries). Administration → **Past crop records** (`admin/crop-records`,
+permission `CS_IMPORT_CROP_RECORD`: SYS / State Admin) imports them into their own table, `crop_record`.
+
+**File format** (CSV, one row per survey number × season × crop; template on the page):
+
+| column | required | example | notes |
+|---|---|---|---|
+| `season` | yes | KHARIF | CS_SEASON_TYPE code |
+| `agri_year` | yes | 2025-26 | season must exist under Seasons **and have ended** |
+| `village_code` | yes | 577184 | LGD code, village loaded under Geography |
+| `survey_number` / `subdivision` | yes / no | R3 | must be a mapped parcel in the importer's area |
+| `crop` | yes | COTTON / Cotton / పత్తి | code, English or Telugu name from CS_CROP |
+| `area_ha` | no | 0.30 | needed when a field has 2+ crops |
+| `sowing_date` | no | 2025-06-18 | inside the season (−30 days allowed) |
+| `recorded_by` | no | AEO | who made the original entry |
+
+Plus a required "where these records come from" text (letter / file reference), kept on every row.
+
+**What happens on upload** (`ml/records/import`, `CropRecordRepository`):
+
+```mermaid
+flowchart LR
+    F[CSV] --> B[browser checks<br/>columns, formats]
+    B --> S[server checks<br/>season ended? parcel mapped & in area?<br/>crop known? sowing in season?]
+    S -- bad row --> K[skipped, with reason]
+    S --> U[upsert crop_record<br/>key: parcel + season + crop<br/>one batch_id per file]
+    U --> W[warnings: crops > mapped area,<br/>mixed field (no crop ≥ 75%)]
+```
+
+Why each rule:
+- **Season must have ended** — this season's crops come from booking and inspections. Importing them as labels
+  would let the model be trained and graded on the same thing.
+- **Re-import updates, never duplicates** (key parcel + season + crop) — the same file can be imported again safely.
+- **Mixed fields are stored but not used** — if no crop covers ≥ 75% of the recorded area the satellite signal is a
+  blend; it would teach the model nonsense.
+- **Withdraw** removes a whole upload (`ml/records/withdraw`, by `batch_id`) when a file turns out wrong. Models
+  already trained are not changed; the next training won't see those records.
+- Nothing here creates bookings, verifications or predictions; the register and accuracy numbers are untouched.
+
+**How records become labels** (`ml/labels` with `includeRecords`): one label per parcel and season, by trust —
+supervisor > AEO > **record** > farmer-confirmed. So an AEO inspection of the same field and season always wins.
+
+**"Do we just train and leave?" — no. The lifecycle:**
+
+1. **Import** the records and fix skipped rows.
+2. **Get imagery for that past season:** `python -m cropsakshi_ml ingest --season <past season id> --village <id>`
+   (or `run`). Training needs each labelled field's NDVI/radar curve; a record with no imagery is dropped
+   ("insufficient imagery").
+3. **Train:** `python -m cropsakshi_ml train --include-records` (add `--season` to pick seasons). The readiness card
+   shows three tiers: verified only → + records → + farmer confirmations.
+4. **Release is judged on verified fields only.** Cross-validation (grouped by village) predicts every labelled field,
+   but `train.py` grades the release thresholds only on the officer/supervisor-verified ones, and needs ≥ 5 of them per
+   crop. Records-only models stay *experimental* (PROVISIONAL results) however good they look — they could simply
+   have learned the record-keeping's mistakes. `metrics.bySource` shows accuracy per label source;
+   `metrics.release.blockedBecause` says why a model was not released.
+5. **Use:** weekly prediction runs pick the newest released model (§9 table).
+6. **Keep checking:** AEO inspections of doubtful fields + MAO random audits every season. These are the fresh,
+   independent test set.
+7. **Monitor** live accuracy = predictions vs. later inspections (not built yet).
+8. **Retrain at season end** with the new inspections (and that season's records once it has ended); each run is a
+   new versioned model, and a weaker retrain never replaces a released model.
+
+**Plantations later (plan, not built):** the season features separate *plantation vs seasonal crop* well
+(high `ndvi_early`/`ndvi_min`, `greenup_day` 0, small amplitude) but not banana vs mango vs sweet orange. If the trained
+model confuses them it fails the per-crop recall check and stays provisional; then train on one grouped
+"plantation" class (crop → group mapping in `train.py`) while the register keeps the exact crop from the AEO.
+
+**When training runs:** only when someone starts it — `python -m cropsakshi_ml train` or `POST /runs/train` on the ML
+service. Nothing schedules it yet; the natural moment is season end, after inspections, before the next season's runs.
+
 ## 10. Processing jobs
 
 Every ingest/predict/train/pilot run is a row in `processing_job` (`ml/job/start` → `ml/job/finish` with a result
 or error). The web page **Administration → Processing jobs** shows them with the registered model versions. Failed runs
 stay visible; nothing is deleted (append-only), a later run simply supersedes an earlier one.
+
+### 10.1 Starting runs from the web
+
+Day-to-day, nobody needs the command line. **Administration → Processing jobs** has two buttons:
+
+| Button | Permission | Who has it | What it does |
+|---|---|---|---|
+| Run satellite update | `CS_RUN_SATELLITE` | SYS / State Admin, DAO | new optical + radar images for the season → field readings → predictions (+ inspection tasks). For an **ended** season it stops after the readings (training data only). |
+| Train model | `CS_TRAIN_MODEL` | SYS / State Admin | `train` with the ticked label sources (past records, farmer-confirmed) |
+
+```mermaid
+sequenceDiagram
+    participant W as Browser
+    participant B as Backend :9100
+    participant M as ML service :9200
+    W->>B: ml/service/run-season (session token)
+    B->>B: permission + area check, audit ML_RUN_STARTED
+    B->>M: POST /runs/season (X-ML-TOKEN)
+    M-->>B: run id, RUNNING
+    M->>B: works as ml.operator: scenes, features, predictions, processing_job
+    loop every 5 s
+      W->>B: ml/service/run (id)
+      B->>M: GET /runs/{id}
+    end
+    M-->>W: SUCCEEDED / FAILED + summary
+```
+
+- The **token never reaches the browser**: only the backend and the ML service share `CS_ML_SERVICE_TOKEN`.
+- **Where** = the village selected in the app bar, or every village in the officer's area that has mapped fields (max 200).
+- **One job at a time**: a second press while a job runs gets "Another … job is still running".
+- Leaving the page is fine; the job continues and appears in the list (that list is the durable record — the ML
+  service's own progress is in memory and lost if it restarts).
+- If the service is down or the token is missing, the page says so instead of failing silently.
+- The CLI still works and is what a scheduler (cron) would call; the weekly schedule is not built yet.
 
 ## 11. Importing real geography and parcels
 
@@ -378,6 +522,17 @@ A satellite-only mismatch is **a reason to inspect, never proof** — the office
 errors (12% wrong crop, 8% inflated area, every FALLOW parcel declared as a crop), stored with `is_simulated = true`;
 the page shows a SIMULATED banner. Code: view `v_insurance_check`, `InsightRepository.insuranceCheck`, `InsuranceTile`.
 
+### 13.1 Uploading declarations (web)
+
+Insurance page → **Upload declarations** (`insurance/upload`, `CS_IMPORT_DATA`: SYS / State Admin). CSV, one row per
+policy: `village_code, survey_number, [subdivision], scheme, policy_ref, [insured_name], crop, insured_area_ha,
+[sum_insured], declared_on`, for the season chosen in the app bar. The policy reference is the key (a re-upload updates).
+Rows are skipped with a reason (unmapped survey number, unknown crop, repeated policy, date far outside the season);
+warnings point at insured area > mapped field +10% and several policies on one survey number. Tick "Simulated" for test
+files: they keep the SIMULATED banner. The dialog offers a SIMULATED Kokkirala sample with deliberate mismatches
+(R2 insured as paddy but verified cotton, R6 insured at 0.45 ha on a 0.20 ha field, R4 paddy vs satellite cotton).
+A flagged row is a reason to send an AEO (button on the row), never proof of fraud.
+
 ## 14. Procurement forecast
 
 Civil Supplies / CCI / markets need to know **how much produce arrives, where and which week**.
@@ -395,6 +550,25 @@ flowchart LR
 The yields (paddy 5.0, maize 4.5, cotton 1.3 t/ha kapas) are **assumptions** flagged `is_assumption`; replace them with
 official crop-cutting-experiment yields per district before real planning. The basis is always shown, so a planner
 knows whether a number rests on verified records or on a model.
+
+## 14.1 Crop stress alerts (decision support)
+
+Every prediction run also looks for **growing fields whose greenness fell abnormally** on a recent image
+(`CropSakshiML/cropsakshi_ml/stress.py`, written via `ml/stress/write`, shown on **Crop stress**):
+
+1. Only fields with a crop, from 20 days after green-up until 30 days before the expected harvest (ripening looks like
+   a drop) and never after an observed harvest; only clear images of the last 21 days.
+2. NDVI must have fallen ≥ 0.15 below the field's own best value in the previous 35 days, **and**
+3. if ≥ 3 same-crop fields in the village were seen on that image, the field must sit ≥ 2 standard deviations below
+   them, so a village-wide dip (haze, cloud edge, weather affecting everyone) does not alert every field;
+   with fewer peers the drop must be ≥ 0.25.
+
+The alert says what it compared (`comparison_basis`). The officer assigns an AEO inspection or dismisses it; the
+system never names a cause. Repeated runs don't duplicate an alert (unique field + image + metric).
+
+Kokkirala Kharif 2026 replay (every 2 weeks, Jul–Nov): **no field-specific alert**. The biggest drops (R5 0.51→0.31,
+R2 0.55→0.37 around 4 Sep) happened in all fields at once, so the peer rule held them back. A village-wide dip is
+itself a signal for decision makers; reporting it as an area alert is a possible next step.
 
 ## 15. Datasets, licences and honesty labels
 
@@ -424,3 +598,117 @@ Labels used across the system so nothing is mistaken for an official record:
 - **GroupKFold** — cross-validation where whole groups (villages) are held out together.
 - **Kharif / Rabi** — monsoon season (Jun–Nov) / winter season (Nov–Apr).
 - **PMFBY** — Pradhan Mantri Fasal Bima Yojana, the national crop-insurance scheme.
+
+---
+
+## 17. Setting up a district from the web UI
+
+What a real deployment does on day one, all from **Administration** in the web app, in this order (each step needs the
+one before it):
+
+| Step | Page | Who | What it creates |
+|---|---|---|---|
+| 1 | Geography → Import (levels 1–3) | State Admin | `district`, `mandal`, `village` (keyed by LGD code) |
+| 2 | Geography → Import (level 4) | State Admin / Revenue | `land_parcel` (survey number + boundary) |
+| 3 | Users | State Admin | officer accounts + their area (`user_geo_scope`) |
+| 4 | Farmers → Import | State Admin / Revenue | farmers + who holds which survey number |
+| 5 | Seasons | State Admin | a season (e.g. Kharif 2026-27); booking opened / closed |
+
+### 17.1 Officer areas (step 3)
+
+A role works at one level (`RoleLevels` in `UserRepository.scala`): district officer → a district, mandal officer → a
+mandal, field officer (AEO) → a cluster of villages. Every list in the app is filtered by
+`cs_user_village_ids(user)`, the villages inside that area. "Save area (transfer)" replaces the area and is audited
+(`USER_SCOPE_SET`).
+
+### 17.2 Farmer registry (step 4)
+
+**Problem it solves:** a crop booking, a satellite prediction and an insurance claim are all about a *survey number*.
+To ask the right farmer to confirm their crop, and to let them sign in, we need to know who holds each survey number,
+and how (owner, joint owner, tenant).
+
+**Where it comes from:** the Revenue land record (RoR-1B / pattadar passbook extract). One CSV row = one farmer holding
+one survey number. The phone number identifies the farmer and is their OTP login.
+
+```mermaid
+flowchart TD
+    CSV[Revenue CSV<br/>village_code, survey_number, name, phone, tenure, area] --> B[Browser checks<br/>columns, phone, tenure, Aadhaar last 4]
+    B -->|rows grouped by phone,<br/>batches of 200| API[farmer/import]
+    API --> C1{village loaded and<br/>in my area?}
+    C1 -->|no| SK[skipped, with reason]
+    C1 -->|yes| C2{survey number<br/>exists in village?}
+    C2 -->|no| SK
+    C2 -->|yes| C3{phone of an officer?<br/>passbook of another farmer?}
+    C3 -->|yes| SK
+    C3 -->|no| W[(one transaction)]
+    W --> P[person + user_role CS_FARMER<br/>farmer.&lt;phone&gt;, no password]
+    W --> L[farmer_land_link<br/>tenure, area held, share,<br/>source REVENUE_RECORD]
+    L --> CHK[warnings: owners hold more than the<br/>mapped field, shares above 100%]
+```
+
+Rules worth knowing:
+- **Matching:** a farmer is matched by phone; a holding by (farmer, survey number). Importing the same file again
+  updates instead of duplicating, and never blanks a value already recorded.
+- **Tenants:** a tenant cultivates the owner's land, so the owner and the tenant both get a row for the same survey
+  number. Only owners' areas and shares are added up in the integrity check.
+- **History:** "End" on a holding sets `valid_to`; the row is kept. A link added by hand is marked "Verified by officer".
+- **Privacy:** only the last 4 digits of Aadhaar are stored. Officers without `CS_EDIT_FARMER` see phone numbers partly hidden.
+- **Visibility:** an officer sees a farmer whose home village or any current holding is inside their area, and only
+  the holdings inside it.
+
+### 17.3 Seasons and the booking window (step 5)
+
+A season is created with booking **closed**. While booking is open, a farmer (or an officer on their behalf) can report
+the crop on each survey number; `CropRepository.book` refuses when it is closed, and the sowing date must fall inside
+the season's dates. Satellite runs, the crop register, verification and reports are all per season.
+
+```mermaid
+stateDiagram-v2
+    [*] --> Closed: season/create
+    Closed --> Open: Open booking (season active, not ended)
+    Open --> Closed: Close booking
+    Closed --> Retired: Change dates → not active
+    Retired --> Closed: make active again
+```
+
+Code (seasons): `SeasonRepository.scala`, `SeasonRoutes`, migration `V202611110002__season_admin.sql`, web `Tiles/SeasonTiles.tsx`.
+
+Code (farmers): `CropSakshiService/.../repository/FarmerRepository.scala`, routes `FarmerRoutes` (in `DomainRoutes.scala`),
+migration `V202611110001__farmer_registry.sql`, web `components/Tiles/FarmerTiles.tsx`. Sample files:
+`data/import-samples/farmers_sample_kokkirala.csv` (9 synthetic farmers, 12 holdings) and
+`farmers_sample_with_errors.csv` (one example of each rejection).
+
+
+### 17.4 Farmer crop booking on the new data (step 6)
+
+Two ways in, one endpoint (`booking/create`, `CropRepository.createBooking`):
+
+| Who | Where | Whose crop it is |
+|---|---|---|
+| Farmer | mobile app → My lands → Report crop (OTP login) | always the signed-in farmer (`session.farmerId`) |
+| AEO / MAO | web → Parcels → select survey number → **Book crop** (`Tiles/BookingDialog.tsx`) | the holder the officer picks |
+
+```mermaid
+flowchart TD
+    A[booking/create] --> K{idempotencyKey seen?}
+    K -- yes --> R[return earlier booking]
+    K -- no --> S{farmer login?}
+    S -- yes --> F1[farmer = session.farmerId<br/>must currently hold the parcel]
+    S -- no --> H[current holders of the parcel]
+    H --> C{farmerId given?}
+    C -- yes, a holder --> OK
+    C -- yes, not a holder --> E1[422 does not hold the survey number]
+    C -- no, 0 holders --> N[booking with no farmer]
+    C -- no, 1 holder --> OK[that holder]
+    C -- no, several --> E2[422 choose who is reporting]
+    F1 --> V
+    OK --> V
+    N --> V[season active + booking open, crops valid,<br/>total ≤ 110% of mapped area, sowing date window]
+    V --> W[insert crop_booking + items<br/>mark previous booking superseded · audit BOOKING_CREATE]
+```
+
+Why: the first version credited "the first linked farmer", which is wrong on survey numbers with a tenant and an owner
+(R5) or joint owners (R6). The web dialog defaults to the **tenant** — the person actually cultivating.
+
+Not done (future work, not in the challenge brief): a "cultivator rule" so an owner's booking can't replace a tenant's —
+today a new booking for the same parcel and season replaces the previous one whoever made it; history keeps both.

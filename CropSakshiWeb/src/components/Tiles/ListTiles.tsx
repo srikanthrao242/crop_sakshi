@@ -1,14 +1,16 @@
-import { Box, Button, MenuItem, Stack, TextField, ToggleButton, ToggleButtonGroup } from "@mui/material";
+import { Alert, Box, Button, Chip, Dialog, DialogActions, DialogContent, DialogTitle, MenuItem, Paper, Stack, TextField, ToggleButton, ToggleButtonGroup, Typography } from "@mui/material";
 import { DataGrid, GridColDef, GridPaginationModel } from "@mui/x-data-grid";
 import { useState } from "react";
 import { ParcelActions, TaskActions } from "../../api/actions/Actions";
-import { ParcelSummary, StressAlert, TaskDto } from "../../api/Types";
+import { AreaStressAlert, ParcelSummary, StressAlert, TaskDto } from "../../api/Types";
+import { INK, STATUS } from "../Common/viz";
 import { useApp } from "../../context/AppContext";
 import { useAuth } from "../../context/AuthContext";
 import { useNotify } from "../../context/NotifyContext";
 import { CropChip, dt, IllustrativeChip, pct, RegisterStatusChip } from "../Common/Chips";
 import { useLoad } from "../Common/useLoad";
 import { AssignDialog, ResolveDialog } from "./TaskDialogs";
+import { tr } from "../../i18n/tr";
 
 const gridSx = { border: 0, width: "100%", "& .MuiDataGrid-row": { cursor: "pointer" } };
 
@@ -74,7 +76,7 @@ export function TaskQueueTile() {
         { field: "assignedToName", headerName: t("assignee"), width: 160 },
         { field: "dueDate", headerName: t("due"), width: 110, valueFormatter: p => dt(p.value as string) },
         {
-            field: "actions", headerName: t("actions"), width: 190, sortable: false, renderCell: p => p.row.statusCode === "RESOLVED" ? null : (
+            field: "actions", headerName: t("actions"), width: 190, sortable: false, renderCell: p => p.row.statusCode === "RESOLVED" || p.row.statusCode === "CANCELLED" ? null : (
                 <Stack direction="row" spacing={0.5} onClick={e => e.stopPropagation()}>
                     {has("CS_ASSIGN_TASK") && <Button size="small" onClick={() => setDialog({ kind: "assign", task: p.row })}>{t("assign")}</Button>}
                     {has("CS_RESOLVE_DISPUTE") && <Button size="small" variant="contained" onClick={() => setDialog({ kind: "resolve", task: p.row })}>{t("resolve")}</Button>}
@@ -112,15 +114,12 @@ export function StressTile() {
     const [assignFor, setAssignFor] = useState<StressAlert | null>(null);
     const [assignee, setAssignee] = useState<string>("");
     const { data, loading } = useLoad(() => TaskActions.stress(season!.id).then(r => r.payload), [season?.id, refreshKey], !!season);
-    const dismiss = (a: StressAlert) => {
-        const note = window.prompt("Reason for dismissing this alert");
-        if (note) TaskActions.stressDismiss(a.id, note).then(r => { notify.success(r.message); refresh(); }).catch(notify.error);
-    };
+    const [dismissFor, setDismissFor] = useState<StressAlert | null>(null);
     const cols: GridColDef<StressAlert>[] = [
         { field: "surveyNumber", headerName: t("survey"), width: 90 },
-        { field: "metric", headerName: "Metric", width: 80 },
-        { field: "observedValue", headerName: "Observed", width: 90 },
-        { field: "expectedValue", headerName: "Expected", width: 90 },
+        { field: "metric", headerName: tr("Metric"), width: 80 },
+        { field: "observedValue", headerName: tr("Observed"), width: 90 },
+        { field: "expectedValue", headerName: tr("Expected"), width: 90 },
         { field: "zScore", headerName: "z", width: 70 },
         { field: "statusCode", headerName: t("status"), width: 170, valueGetter: p => label("CS_ALERT_STATUS", p.value) },
         { field: "isIllustrative", headerName: "", width: 130, renderCell: p => <IllustrativeChip show={p.value} /> },
@@ -128,18 +127,28 @@ export function StressTile() {
             field: "actions", headerName: t("actions"), width: 200, sortable: false, renderCell: p => p.row.statusCode !== "NEW" || !has("CS_EDIT_STRESS") ? null : (
                 <Stack direction="row" spacing={0.5} onClick={e => e.stopPropagation()}>
                     <Button size="small" onClick={() => setAssignFor(p.row)}>{t("assign")}</Button>
-                    <Button size="small" color="inherit" onClick={() => dismiss(p.row)}>{t("dismiss")}</Button>
+                    <Button size="small" color="inherit" onClick={() => setDismissFor(p.row)}>{t("dismiss")}</Button>
                 </Stack>
             ),
         },
     ];
     return (
-        <Box sx={{ width: "100%", display: "flex", flexDirection: "column" }}>
-            <Box sx={{ px: 1.5, pt: 1, fontSize: 13, color: "text.secondary" }}>
-                Vegetation anomaly flags for field inspection — not a disease diagnosis.
+        <Box sx={{ width: "100%", display: "flex", flexDirection: "column", overflow: "auto" }}>
+            <AreaDrops />
+            <Box sx={{ px: 1.5, pt: 1.5 }}>
+                <Typography variant="subtitle2">{t("fieldAlerts")}</Typography>
+                <Typography variant="caption" sx={{ color: INK.secondary }}>{t("fieldAlertsHint")}</Typography>
             </Box>
-            <DataGrid sx={gridSx} rows={data ?? []} columns={cols} loading={loading} density="compact" hideFooter
-                onRowClick={p => selectParcel(p.row.parcelId)} disableRowSelectionOnClick />
+            {!loading && !(data ?? []).length && <Typography variant="body2" sx={{ px: 1.5, py: 1, color: INK.muted }}>{t("noFieldAlerts")}</Typography>}
+            {(loading || (data ?? []).length > 0) && (
+                <DataGrid sx={{ ...gridSx, minHeight: 180 }} rows={data ?? []} columns={cols} loading={loading} density="compact" hideFooter
+                    onRowClick={p => selectParcel(p.row.parcelId)} disableRowSelectionOnClick />
+            )}
+            {dismissFor && (
+                <NoteDialog title={`${t("dismiss")} · ${t("survey")} ${dismissFor.surveyNumber}`} onClose={() => setDismissFor(null)}
+                    actions={[{ label: t("dismiss"), run: note => TaskActions.stressDismiss(dismissFor.id, note) }]}
+                    onDone={() => { setDismissFor(null); refresh(); }} />
+            )}
             {assignFor && (
                 <StressAssign alert={assignFor} assignee={assignee} setAssignee={setAssignee}
                     onClose={changed => { setAssignFor(null); if (changed) refresh(); }} />
@@ -157,8 +166,95 @@ function StressAssign({ alert, assignee, setAssignee, onClose }: { alert: Stress
                 {(data ?? []).map(a => <MenuItem key={a.id} value={a.id}>{a.name}</MenuItem>)}
             </TextField>
             <Button variant="contained" size="small" disabled={!assignee}
-                onClick={() => TaskActions.stressAssign(alert.id, assignee).then(r => { notify.success(r.message); onClose(true); }).catch(notify.error)}>OK</Button>
-            <Button size="small" onClick={() => onClose(false)}>Cancel</Button>
+                onClick={() => TaskActions.stressAssign(alert.id, assignee).then(r => { notify.success(r.message); onClose(true); }).catch(notify.error)}>{tr("OK")}</Button>
+            <Button size="small" onClick={() => onClose(false)}>{tr("Cancel")}</Button>
         </Stack>
+    );
+}
+
+/** A note is required for every decision on an alert (it is audited); replaces the browser prompt. */
+function NoteDialog({ title, actions, onClose, onDone }: {
+    title: string; actions: { label: string; color?: "primary" | "inherit"; run: (note: string) => Promise<{ message: string }> }[];
+    onClose: () => void; onDone: () => void;
+}) {
+    const { t } = useApp();
+    const notify = useNotify();
+    const [note, setNote] = useState("");
+    const [busy, setBusy] = useState(false);
+    const go = (run: (n: string) => Promise<{ message: string }>) => {
+        setBusy(true);
+        run(note.trim()).then(r => { notify.success(r.message); onDone(); }).catch(notify.error).finally(() => setBusy(false));
+    };
+    return (
+        <Dialog open onClose={onClose} fullWidth maxWidth="sm">
+            <DialogTitle>{title}</DialogTitle>
+            <DialogContent>
+                <TextField autoFocus fullWidth multiline minRows={3} sx={{ mt: 1 }} label={t("whatFound")} value={note} onChange={e => setNote(e.target.value)} />
+            </DialogContent>
+            <DialogActions>
+                <Button onClick={onClose}>{t("cancel")}</Button>
+                {actions.map(a => (
+                    <Button key={a.label} variant={a.color === "inherit" ? "text" : "contained"} color={a.color ?? "primary"}
+                        disabled={busy || note.trim().length < 3} onClick={() => go(a.run)}>{a.label}</Button>
+                ))}
+            </DialogActions>
+        </Dialog>
+    );
+}
+
+/** Area-wide drops: most same-crop fields of a village losing greenness on one image (crop_area_alert). */
+function AreaDrops() {
+    const { t, season, refreshKey, label, villageId } = useApp();
+    const { has } = useAuth();
+    const [bump, setBump] = useState(0);
+    const [actFor, setActFor] = useState<AreaStressAlert | null>(null);
+    const { data, loading } = useLoad(() => TaskActions.areaStress(season!.id).then(r => r.payload), [season?.id, refreshKey, bump], !!season);
+    const rows = (data ?? []).filter(a => !villageId || a.villageId === villageId);
+    const tone = (s: string) => (s === "NEW" ? STATUS.warning : s === "CONFIRMED_ISSUE" ? STATUS.critical : STATUS.neutral);
+    const date = (d: string) => new Date(d).toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric" });
+    return (
+        <Box sx={{ px: 1.5, pt: 1.5 }}>
+            <Typography variant="subtitle2">{t("areaDrops")}</Typography>
+            <Typography variant="caption" component="div" sx={{ color: INK.secondary, mb: 1 }}>{t("areaDropsHint")}</Typography>
+            {!loading && !rows.length && <Typography variant="body2" sx={{ color: INK.muted }}>{t("noAreaDrops")}</Typography>}
+            <Box sx={{ display: "grid", gridTemplateColumns: { xs: "1fr", sm: "repeat(auto-fill, minmax(300px, 1fr))" }, gap: 1.5 }}>
+                {rows.map(a => {
+                    const before = a.medianBefore != null ? Number(a.medianBefore) : null, now = a.medianNow != null ? Number(a.medianNow) : null;
+                    return (
+                        <Paper key={a.id} variant="outlined" sx={{ p: 1.5, borderLeft: `4px solid ${tone(a.statusCode)}` }}>
+                            <Stack direction="row" justifyContent="space-between" alignItems="flex-start" spacing={1}>
+                                <Box>
+                                    <Typography variant="body2" sx={{ fontWeight: 600 }}>{label("CS_CROP", a.cropCode)} · {a.villageName}</Typography>
+                                    <Typography variant="caption" sx={{ color: INK.secondary }}>{a.mandalName} · {date(a.observedOn)}</Typography>
+                                </Box>
+                                <Chip size="small" variant="outlined" label={label("CS_ALERT_STATUS", a.statusCode)} />
+                            </Stack>
+                            <Typography variant="h6" sx={{ mt: 1, fontVariantNumeric: "tabular-nums" }}>
+                                {a.fieldsDropped} / {a.fieldsSeen} <Typography component="span" variant="body2" sx={{ color: INK.secondary }}>{t("fieldsDropped")}</Typography>
+                            </Typography>
+                            {before != null && now != null && (
+                                <Typography variant="body2" sx={{ color: INK.secondary }}>
+                                    {t("greenness")}: {before.toFixed(2)} → <b style={{ color: INK.primary }}>{now.toFixed(2)}</b> ({Math.round((now / before - 1) * 100)}%)
+                                </Typography>
+                            )}
+                            {a.note && <Alert severity="info" icon={false} sx={{ mt: 1, py: 0 }}>{a.note}{a.actionedBy ? ` — ${a.actionedBy}` : ""}</Alert>}
+                            {a.statusCode === "NEW" && has("CS_EDIT_STRESS") && (
+                                <Stack direction="row" spacing={1} sx={{ mt: 1 }}>
+                                    <Button size="small" variant="outlined" onClick={() => setActFor(a)}>{t("markNoted")}</Button>
+                                </Stack>
+                            )}
+                        </Paper>
+                    );
+                })}
+            </Box>
+            {actFor && (
+                <NoteDialog title={`${label("CS_CROP", actFor.cropCode)} · ${actFor.villageName} · ${date(actFor.observedOn)}`}
+                    onClose={() => setActFor(null)} onDone={() => { setActFor(null); setBump(x => x + 1); }}
+                    actions={[
+                        { label: t("dismiss"), color: "inherit", run: n => TaskActions.areaStressAction(actFor.id, "DISMISSED", n) },
+                        { label: t("markNoted"), run: n => TaskActions.areaStressAction(actFor.id, "NOTED", n) },
+                    ]} />
+            )}
+        </Box>
     );
 }

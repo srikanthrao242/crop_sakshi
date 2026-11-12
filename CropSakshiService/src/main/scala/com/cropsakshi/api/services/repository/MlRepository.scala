@@ -22,7 +22,10 @@ trait MlRepository {
   def upsertObservation(session: CSSession, req: ObservationUpsert): Task[UUID]
   def writeFeatures(session: CSSession, rows: List[FeatureWrite]): Task[FeatureWriteResult]
   def series(session: CSSession, req: FeatureSeriesReq): Task[List[FeaturePoint]]
+  def writeStress(session: CSSession, rows: List[StressWrite]): Task[Int]
+  def writeAreaStress(session: CSSession, rows: List[AreaStressWrite]): Task[Int]
   def labels(session: CSSession, req: LabelReq): Task[List[TrainingLabel]]
+  def readiness(session: CSSession, req: LabelReq): Task[TrainingReadiness]
   def registerModel(session: CSSession, req: ModelRegister): Task[ModelVersionDto]
   def startJob(session: CSSession, req: JobStart): Task[JobDto]
   def finishJob(session: CSSession, req: JobFinish): Task[JobDto]
@@ -34,6 +37,12 @@ object MlRepository {
 
   val MaxFeatureBatch = 5000
   val MaxSeriesParcels = 2000
+
+  // Mirror of train.py (MIN_PER_CLASS, MIN_VILLAGES, RELEASE_MACRO_F1, RELEASE_MIN_RECALL).
+  val MinPerCrop       = 15
+  val MinVillages      = 3
+  val ReleaseMacroF1   = BigDecimal("0.80")
+  val ReleaseMinRecall = BigDecimal("0.60")
 }
 
 final case class MlRepositoryImpl(db: Db, scope: ScopeRepository, audit: AuditRepository) extends MlRepository {
@@ -87,20 +96,24 @@ final case class MlRepositoryImpl(db: Db, scope: ScopeRepository, audit: AuditRe
              val idx = List(f.ndviMean, f.ndviMedian, f.ndviP10, f.ndviP90, f.ndwiMean, f.eviMean).flatten
              ZIO.fail(CSError.Validation("validPixels must be >= 0", Some("validPixels"))).when(f.validPixels < 0) *>
                ZIO.fail(CSError.Validation("Index values must be within [-1, 1]", Some("ndvi"))).when(idx.exists(v => v < -1 || v > 1)) *>
-               ZIO.fail(CSError.Validation("cloudFraction must be within [0, 1]", Some("cloudFraction"))).when(f.cloudFraction.exists(c => c < 0 || c > 1))
+               ZIO.fail(CSError.Validation("cloudFraction must be within [0, 1]", Some("cloudFraction"))).when(f.cloudFraction.exists(c => c < 0 || c > 1)) *>
+               ZIO.fail(CSError.Validation("Backscatter must be within [-60, 20] dB", Some("vvMeanDb")))
+                 .when(List(f.vvMeanDb, f.vhMeanDb).flatten.exists(v => v < -60 || v > 20))
            }
       _ <- requireParcels(session, rows.map(_.parcelId).toSet)
       n <- db.tx(DBIO.sequence(rows.map { f =>
              val extra = f.extra.map(_.noSpaces)
              sqlu"""INSERT INTO parcel_feature (parcel_id, observation_id, valid_pixels, interior_pixels, cloud_fraction, ndvi_mean, ndvi_median,
-                                                ndvi_p10, ndvi_p90, ndvi_std, ndwi_mean, evi_mean, extra, quality_ok)
+                                                ndvi_p10, ndvi_p90, ndvi_std, ndwi_mean, evi_mean, extra, quality_ok, vv_mean_db, vh_mean_db)
                     VALUES (${f.parcelId}, ${f.observationId}, ${f.validPixels}, ${f.interiorPixels}, ${f.cloudFraction}, ${f.ndviMean},
-                            ${f.ndviMedian}, ${f.ndviP10}, ${f.ndviP90}, ${f.ndviStd}, ${f.ndwiMean}, ${f.eviMean}, $extra::jsonb, ${f.qualityOk})
+                            ${f.ndviMedian}, ${f.ndviP10}, ${f.ndviP90}, ${f.ndviStd}, ${f.ndwiMean}, ${f.eviMean}, $extra::jsonb, ${f.qualityOk},
+                            ${f.vvMeanDb}, ${f.vhMeanDb})
                     ON CONFLICT (parcel_id, observation_id) DO UPDATE SET
                       valid_pixels = excluded.valid_pixels, interior_pixels = excluded.interior_pixels, cloud_fraction = excluded.cloud_fraction,
                       ndvi_mean = excluded.ndvi_mean, ndvi_median = excluded.ndvi_median, ndvi_p10 = excluded.ndvi_p10,
                       ndvi_p90 = excluded.ndvi_p90, ndvi_std = excluded.ndvi_std, ndwi_mean = excluded.ndwi_mean,
-                      evi_mean = excluded.evi_mean, extra = excluded.extra, quality_ok = excluded.quality_ok"""
+                      evi_mean = excluded.evi_mean, extra = excluded.extra, quality_ok = excluded.quality_ok,
+                      vv_mean_db = excluded.vv_mean_db, vh_mean_db = excluded.vh_mean_db"""
            }))
     } yield FeatureWriteResult(n.sum)
 
@@ -120,6 +133,8 @@ final case class MlRepositoryImpl(db: Db, scope: ScopeRepository, audit: AuditRe
       eviMean = r.nextBigDecimalOption(),
       extra = json(r.nextStringOption()),
       qualityOk = r.nextBoolean(),
+      vvMeanDb = r.nextBigDecimalOption(),
+      vhMeanDb = r.nextBigDecimalOption(),
     )
   }
 
@@ -130,7 +145,8 @@ final case class MlRepositoryImpl(db: Db, scope: ScopeRepository, audit: AuditRe
       _    <- requireParcels(session, req.parcelIds.toSet)
       rows <- db.run(
                 sql"""SELECT f.parcel_id, f.observation_id, o.scene_id, o.acquired_at, src.code, f.valid_pixels, f.interior_pixels,
-                             f.cloud_fraction, f.ndvi_median, f.ndvi_mean, f.ndwi_mean, f.evi_mean, f.extra::text, f.quality_ok
+                             f.cloud_fraction, f.ndvi_median, f.ndvi_mean, f.ndwi_mean, f.evi_mean, f.extra::text, f.quality_ok,
+                             f.vv_mean_db, f.vh_mean_db
                       FROM parcel_feature f
                       JOIN satellite_observation o ON o.id = f.observation_id
                       JOIN dict_satellite_source src ON src.id = o.dict_satellite_source_id
@@ -141,24 +157,106 @@ final case class MlRepositoryImpl(db: Db, scope: ScopeRepository, audit: AuditRe
               )
     } yield rows.toList
 
+  /** New alerts start as NEW on the Crop stress page; a repeat of the same field, image and metric is ignored. */
+  override def writeStress(session: CSSession, rows: List[StressWrite]): Task[Int] =
+    for {
+      _ <- ZIO.fail(CSError.Validation(s"At most ${MlRepository.MaxFeatureBatch} alerts per call")).when(rows.size > MlRepository.MaxFeatureBatch)
+      _ <- ZIO.fail(CSError.Validation("metric must be 1-40 characters")).when(rows.exists(r => r.metric.isBlank || r.metric.length > 40))
+      _ <- requireParcels(session, rows.map(_.parcelId).toSet)
+      n <- db.tx(for {
+             st <- Dict.id(Dict.AlertStatus, "NEW")
+             ns <- DBIO.sequence(rows.map { r =>
+                     val basis = r.comparisonBasis.map(_.take(300))
+                     sqlu"""INSERT INTO crop_stress_alert (parcel_id, season_id, observation_id, metric, observed_value, expected_value,
+                                                           z_score, comparison_basis, dict_alert_status_id, is_illustrative)
+                            SELECT ${r.parcelId}, ${r.seasonId}, ${r.observationId}, ${r.metric}, ${r.observedValue}, ${r.expectedValue},
+                                   ${r.zScore}, $basis, $st, p.is_demo FROM land_parcel p WHERE p.id = ${r.parcelId}
+                            ON CONFLICT (parcel_id, season_id, observation_id, metric) WHERE observation_id IS NOT NULL DO NOTHING"""
+                   })
+           } yield ns.sum)
+    } yield n
+
+  /** Area-wide drops start as NEW; a repeat of the same village, crop and image date is ignored. */
+  override def writeAreaStress(session: CSSession, rows: List[AreaStressWrite]): Task[Int] =
+    for {
+      _       <- ZIO.fail(CSError.Validation(s"At most ${MlRepository.MaxFeatureBatch} alerts per call")).when(rows.size > MlRepository.MaxFeatureBatch)
+      _       <- ZIO.fail(CSError.Validation("observedOn must be yyyy-mm-dd")).when(rows.exists(r => !r.observedOn.matches("\\d{4}-\\d{2}-\\d{2}")))
+      _       <- ZIO.fail(CSError.Validation("fieldsDropped must be between 0 and fieldsSeen"))
+                   .when(rows.exists(r => r.fieldsSeen <= 0 || r.fieldsDropped < 0 || r.fieldsDropped > r.fieldsSeen))
+      mine    <- scope.villageIds(session)
+      _       <- ZIO.fail(CSError.OutOfScope("Village")).when(rows.exists(r => !mine.contains(r.villageId)))
+      n       <- db.tx(for {
+                   st <- Dict.id(Dict.AlertStatus, "NEW")
+                   ns <- DBIO.sequence(rows.map { r =>
+                           val basis = r.comparisonBasis.map(_.take(300))
+                           sqlu"""INSERT INTO crop_area_alert (village_id, season_id, dict_crop_id, observed_on, fields_seen, fields_dropped,
+                                                               median_before, median_now, comparison_basis, dict_alert_status_id)
+                                  SELECT ${r.villageId}, ${r.seasonId}, c.id, ${r.observedOn}::date, ${r.fieldsSeen}, ${r.fieldsDropped},
+                                         ${r.medianBefore}, ${r.medianNow}, $basis, $st FROM dict_crop c WHERE c.code = ${r.cropCode}
+                                  ON CONFLICT (village_id, season_id, dict_crop_id, observed_on) DO NOTHING"""
+                         })
+                 } yield ns.sum)
+    } yield n
+
   override def labels(session: CSSession, req: LabelReq): Task[List[TrainingLabel]] =
     scope.villageIds(session).flatMap { villages =>
-      val seasons = req.seasonIds.fold("TRUE")(ids => s"cv.season_id = ANY(${uuidArray(ids)})")
+      val seasons = req.seasonIds.fold("TRUE")(ids => s"ev.season_id = ANY(${uuidArray(ids)})")
       val sources = if (req.includeFarmerConfirmed.getOrElse(false)) "('SUPERVISOR','FIELD_OFFICER','FARMER')" else "('SUPERVISOR','FIELD_OFFICER')"
-      // Latest decision per parcel/season, preferring supervisor > officer > farmer; farmer evidence only when CONFIRMED.
+      // Past-season records: one main crop per field, and only when it covers >= 75% of the recorded area (else mixed).
+      val records =
+        if (!req.includeRecords.getOrElse(false)) ""
+        else s"""UNION ALL
+                 SELECT parcel_id, season_id, crop, 'RECORD', created_at, 2 FROM (
+                   SELECT r.parcel_id, r.season_id, c.code AS crop, r.created_at, r.sown_area_ha,
+                          row_number() OVER (PARTITION BY r.parcel_id, r.season_id ORDER BY r.sown_area_ha DESC NULLS LAST, c.code) AS rn,
+                          count(*) OVER w AS n, count(r.sown_area_ha) OVER w AS n_area, sum(r.sown_area_ha) OVER w AS total
+                   FROM crop_record r JOIN dict_crop c ON c.id = r.dict_crop_id
+                   WINDOW w AS (PARTITION BY r.parcel_id, r.season_id)
+                 ) x WHERE rn = 1 AND (n = 1 OR (n_area = n AND sown_area_ha >= ${CropRecordRepository.MixedShare} * total))"""
+      // Latest decision per parcel/season, preferring supervisor > officer > record > farmer; farmer evidence only when CONFIRMED.
       db.run(
-        sql"""SELECT DISTINCT ON (cv.parcel_id, cv.season_id) cv.parcel_id, p.village_id, cv.season_id, c.code, es.code
-              FROM crop_verification cv
-              JOIN dict_evidence_source es ON es.id = cv.dict_evidence_source_id
-              JOIN dict_verification_decision dd ON dd.id = cv.dict_verification_decision_id
-              JOIN dict_crop c ON c.id = cv.dict_crop_id
-              JOIN land_parcel p ON p.id = cv.parcel_id AND p.active
+        sql"""WITH ev AS (
+                SELECT cv.parcel_id, cv.season_id, c.code AS crop, es.code AS src, cv.created_at,
+                       CASE es.code WHEN 'SUPERVISOR' THEN 0 WHEN 'FIELD_OFFICER' THEN 1 ELSE 3 END AS rank
+                FROM crop_verification cv
+                JOIN dict_evidence_source es ON es.id = cv.dict_evidence_source_id
+                JOIN dict_verification_decision dd ON dd.id = cv.dict_verification_decision_id
+                JOIN dict_crop c ON c.id = cv.dict_crop_id
+                WHERE es.code IN #$sources AND (es.code <> 'FARMER' OR dd.code = 'CONFIRMED')
+                #$records
+              )
+              SELECT DISTINCT ON (ev.parcel_id, ev.season_id) ev.parcel_id, p.village_id, ev.season_id, ev.crop, ev.src
+              FROM ev JOIN land_parcel p ON p.id = ev.parcel_id AND p.active
               WHERE p.village_id = ANY(#${uuidArray(villages)}) AND #$seasons
-                AND es.code IN #$sources AND (es.code <> 'FARMER' OR dd.code = 'CONFIRMED')
-              ORDER BY cv.parcel_id, cv.season_id,
-                       CASE es.code WHEN 'SUPERVISOR' THEN 0 WHEN 'FIELD_OFFICER' THEN 1 ELSE 2 END, cv.created_at DESC"""
+              ORDER BY ev.parcel_id, ev.season_id, ev.rank, ev.created_at DESC"""
           .as[(UUID, UUID, UUID, String, String)],
       ).map(_.toList.map(TrainingLabel.apply))
+    }
+
+  override def readiness(session: CSSession, req: LabelReq): Task[TrainingReadiness] =
+    labels(session, req.copy(includeFarmerConfirmed = Some(true), includeRecords = Some(true))).map { all =>
+      import MlRepository.*
+      // Three tiers, each including the one before: officer/supervisor -> + past records -> + farmer-confirmed.
+      def isOfficer(l: TrainingLabel) = l.source == "SUPERVISOR" || l.source == "FIELD_OFFICER"
+      val officer     = all.filter(isOfficer)
+      val withRecords = all.filter(l => isOfficer(l) || l.source == "RECORD")
+      val crops = all.groupBy(_.cropCode).toList.map { case (crop, ls) =>
+        val off = ls.filter(isOfficer)
+        val rec = ls.filter(l => isOfficer(l) || l.source == "RECORD")
+        CropReadiness(crop, off.size, rec.size - off.size, ls.size - rec.size, off.map(_.villageId).distinct.size,
+          rec.map(_.villageId).distinct.size, ls.map(_.villageId).distinct.size)
+      }.sortBy(c => (-c.officerVerified, -c.fromRecords, -c.farmerConfirmed, c.cropCode))
+      val ready     = crops.count(_.officerVerified >= MinPerCrop)
+      val readyRec  = crops.count(c => c.officerVerified + c.fromRecords >= MinPerCrop)
+      val readyFarm = crops.count(c => c.officerVerified + c.fromRecords + c.farmerConfirmed >= MinPerCrop)
+      val villages  = officer.map(_.villageId).distinct.size
+      val villagesR = withRecords.map(_.villageId).distinct.size
+      val villagesF = all.map(_.villageId).distinct.size
+      TrainingReadiness(
+        MinPerCrop, MinVillages, ReleaseMacroF1, ReleaseMinRecall, officer.size, withRecords.size - officer.size,
+        all.size - withRecords.size, villages, villagesR, villagesF, ready, readyRec, readyFarm,
+        ready >= 2 && villages >= MinVillages, readyRec >= 2 && villagesR >= MinVillages, readyFarm >= 2 && villagesF >= MinVillages, crops,
+      )
     }
 
   override def registerModel(session: CSSession, r: ModelRegister): Task[ModelVersionDto] =

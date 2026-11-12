@@ -9,6 +9,7 @@ Two kinds of model:
 """
 from __future__ import annotations
 
+import logging
 import math
 from dataclasses import dataclass
 from pathlib import Path
@@ -16,6 +17,8 @@ from pathlib import Path
 import numpy as np
 
 from .phenology import FEATURE_NAMES, Phenology, harvest_date
+
+log = logging.getLogger(__name__)
 
 PREDICT_MIN_CONFIDENCE = 0.60
 PREDICT_MIN_MARGIN = 0.15
@@ -129,9 +132,24 @@ def decide(model, ph: Phenology, *, parcel_id: str, season_id: str, cutoff, is_i
 
 
 def load_model(model_dir: Path, name: str | None = None):
-    """Latest trained model in model_dir (optionally by name), else the rules model."""
+    """Which model a prediction run uses, best first:
+
+    1. the newest trained model that passed its release check (experimental=False) - may emit PREDICTED;
+    2. else the newest trained model (still experimental - learned from local labels, results stay PROVISIONAL);
+    3. else the rules model (always experimental).
+
+    Picking simply "the newest file" let a weaker retrain silently replace a released model. Files trained with a
+    different feature set are skipped, not fatal.
+    """
+    trained: list[TrainedModel] = []
     if model_dir.is_dir():
-        candidates = sorted(model_dir.glob(f"{name or '*'}.joblib"), key=lambda p: p.stat().st_mtime, reverse=True)
-        if candidates:
-            return TrainedModel(candidates[0])
-    return RulesModel()
+        for path in sorted(model_dir.glob(f"{name or '*'}*.joblib"), key=lambda p: p.stat().st_mtime, reverse=True):
+            try:
+                m = TrainedModel(path)
+            except Exception as e:  # noqa: BLE001 - an unreadable or outdated file must not stop the run
+                log.warning("skipping model %s: %s", path.name, e)
+                continue
+            if not m.meta.experimental:
+                return m
+            trained.append(m)
+    return trained[0] if trained else RulesModel()

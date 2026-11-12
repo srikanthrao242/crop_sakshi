@@ -4,6 +4,7 @@ import com.cropsakshi.api.data.entity.*
 import com.cropsakshi.api.data.error.CSError
 import com.cropsakshi.api.services.persistence.Db
 import com.cropsakshi.api.services.persistence.MyPostgresDriver.api.*
+import com.cropsakshi.api.services.persistence.PlainSql.{ given, * }
 import com.cropsakshi.api.table.Tables
 import com.cropsakshi.api.util.Time.*
 import io.circe.Json
@@ -72,8 +73,7 @@ final case class CropRepositoryImpl(db: Db, scope: ScopeRepository, audit: Audit
           total   = req.items.map(_.areaHa).sum
           _      <- ZIO.fail(CSError.Validation(f"Total crop area $total%.2f ha exceeds parcel area ${area.getOrElse(BigDecimal(0))}%.2f ha", Some("items")))
                       .when(area.exists(a => total > a * BigDecimal("1.10")))
-          farmer <- if (session.isFarmer) ZIO.succeed(session.farmerId)
-                    else db.run(Tables.FarmerLandLink.filter(l => l.parcelId === req.parcelId && l.validTo.isEmpty).map(_.farmerId).result.headOption)
+          farmer <- bookingFarmer(session, req)
           id      = UUID.randomUUID()
           _      <- db.tx(for {
                       irr      <- Dict.idOpt(Dict.Irrigation, req.irrigationCode)
@@ -97,6 +97,29 @@ final case class CropRepositoryImpl(db: Db, scope: ScopeRepository, audit: Audit
         } yield dto
     }
 
+  /** Whose crop is being reported. A farmer reports for themself. An officer booking on a farmer's behalf names one of
+    * the parcel's current holders; with a single holder it is that person, with none the booking has no farmer.
+    * (Picking "the first link" silently credited the wrong person on tenant / joint-owner survey numbers.) */
+  private def bookingFarmer(session: CSSession, req: CreateBookingReq): Task[Option[UUID]] =
+    if (session.isFarmer) ZIO.succeed(session.farmerId)
+    else
+      db.run(sql"""SELECT DISTINCT farmer_id FROM farmer_land_link
+                  WHERE parcel_id = ${req.parcelId} AND (valid_to IS NULL OR valid_to >= current_date)""".as[UUID])
+        .flatMap { holders =>
+          req.farmerId match {
+            case Some(f) if holders.contains(f) => ZIO.some(f)
+            case Some(_)                        => ZIO.fail(CSError.Validation("This farmer does not hold the survey number", Some("farmerId")))
+            case None if holders.isEmpty        => ZIO.none
+            case None if holders.size == 1     => ZIO.some(holders.head)
+            case None                           =>
+              ZIO.fail(CSError.Validation("Several farmers hold this survey number: choose who is reporting", Some("farmerId")))
+          }
+        }
+
+  private def farmerName(id: Option[UUID]): Task[Option[String]] =
+    ZIO.foreach(id)(f => db.run(sql"SELECT p.full_name FROM farmer f JOIN person p ON p.id = f.person_id WHERE f.id = $f".as[String].headOption))
+      .map(_.flatten)
+
   private def bookingDto(id: UUID): Task[BookingDto] =
     db.run(for {
       row   <- Tables.CropBooking.filter(_.id === id)
@@ -110,10 +133,10 @@ final case class CropRepositoryImpl(db: Db, scope: ScopeRepository, audit: Audit
     } yield {
       val ((b, u), irr) = row
       BookingDto(
-        b.id, b.parcelId, b.seasonId, b.reportedBy, u.flatMap(_.fullName), b.sowingDate.map(_.toLocalDate), irr.map(_.code),
-        b.notes, b.supersededBy.isDefined, items.map(BookingItemDto.apply.tupled).toList, b.createdAt.instant,
+        b.id, b.parcelId, b.seasonId, b.reportedBy, u.flatMap(_.fullName), b.farmerId, None, b.sowingDate.map(_.toLocalDate),
+        irr.map(_.code), b.notes, b.supersededBy.isDefined, items.map(BookingItemDto.apply.tupled).toList, b.createdAt.instant,
       )
-    })
+    }).flatMap(dto => farmerName(dto.farmerId).map(n => dto.copy(farmerName = n)))
 
   // ---------------------------------------------------------------- verification
 
@@ -252,6 +275,16 @@ final case class CropRepositoryImpl(db: Db, scope: ScopeRepository, audit: Audit
                      task   <- if (review) TaskRepository.openTask(p.parcelId, p.seasonId, "LOW_CONFIDENCE", Some(id), None, None, None, 2)
                                else if (p.statusCode == "INSUFFICIENT_DATA") TaskRepository.openTask(p.parcelId, p.seasonId, "INSUFFICIENT_DATA", Some(id), None, None, None, 3)
                                else DBIO.successful(None)
+                     // The satellite can now see this field: an "insufficient data" visit nobody has made yet is no longer
+                     // needed. Only OPEN / ASSIGNED tasks are cancelled; one already inspected stays for the supervisor.
+                     _      <- if (p.statusCode == "INSUFFICIENT_DATA") DBIO.successful(0)
+                               else sqlu"""UPDATE inspection_task t
+                                           SET dict_task_status_id = (SELECT id FROM dict_task_status WHERE code = 'CANCELLED'),
+                                               resolved_at = now(), updated_at = now(),
+                                               resolution_note = 'Cancelled automatically: satellite data became available (prediction ' || ${id.toString} || ')'
+                                           WHERE t.parcel_id = ${p.parcelId} AND t.season_id = ${p.seasonId} AND t.resolved_at IS NULL
+                                             AND t.dict_task_reason_id = (SELECT id FROM dict_task_reason WHERE code = 'INSUFFICIENT_DATA')
+                                             AND t.dict_task_status_id IN (SELECT id FROM dict_task_status WHERE code IN ('OPEN', 'ASSIGNED'))"""
                    } yield task
                  }).flatMap(tasks => audit.action(session, "PREDICTIONS_WRITE", "crop_prediction", None, Json.fromInt(preds.size)).map(_ => tasks)))
     } yield PredictionWriteResult(preds.size, created.count(_.isDefined))

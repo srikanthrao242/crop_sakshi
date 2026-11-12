@@ -5,7 +5,12 @@ import { Layout } from "react-grid-layout";
 import { useApp } from "../context/AppContext";
 import { useLayout } from "../context/LayoutContext";
 import { StringKey } from "../i18n/strings";
-import { AuditTile, DictionaryTile, JobsTile, RolesTile, UsersTile } from "./Tiles/AdminTiles";
+import { AuditTile, DictionaryTile, JobsTile, RolesTile } from "./Tiles/AdminTiles";
+import { UsersTile } from "./Tiles/UserTiles";
+import { GeographyTile } from "./Tiles/GeographyTiles";
+import { FarmersTile } from "./Tiles/FarmerTiles";
+import { SeasonsTile } from "./Tiles/SeasonTiles";
+import { CropRecordsTile } from "./Tiles/CropRecordTiles";
 import { CropAreaTile, KpiTile, RegisterStatusTile } from "./Tiles/DashboardTiles";
 import { AreaComparisonTile, InsuranceTile, ProcurementTile } from "./Tiles/InsightTiles";
 import { ParcelListTile, StressTile, TaskQueueTile } from "./Tiles/ListTiles";
@@ -23,11 +28,15 @@ export const ComponentLibrary: Record<string, { title?: StringKey; render: () =>
     ParcelListTile: { title: "parcels", render: () => <ParcelListTile /> },
     TaskQueueTile: { title: "verification", render: () => <TaskQueueTile /> },
     StressTile: { title: "stress", render: () => <StressTile /> },
+    GeographyTile: { title: "geography", render: () => <GeographyTile /> },
+    SeasonsTile: { title: "seasons", render: () => <SeasonsTile /> },
+    FarmersTile: { title: "farmers", render: () => <FarmersTile /> },
     UsersTile: { title: "users", render: () => <UsersTile /> },
     RolesTile: { title: "roles", render: () => <RolesTile /> },
     DictionaryTile: { title: "dictionaries", render: () => <DictionaryTile /> },
     AuditTile: { title: "audit", render: () => <AuditTile /> },
     JobsTile: { title: "jobs", render: () => <JobsTile /> },
+    CropRecordsTile: { title: "cropRecords", render: () => <CropRecordsTile /> },
     AreaComparisonTile: { title: "areaVsOfficial", render: () => <AreaComparisonTile /> },
     InsuranceTile: { title: "insurance", render: () => <InsuranceTile /> },
     ProcurementTile: { title: "procurement", render: () => <ProcurementTile /> },

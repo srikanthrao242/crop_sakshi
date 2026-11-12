@@ -4,6 +4,7 @@ import com.cropsakshi.api.data.entity.*
 import com.cropsakshi.api.data.error.CSError
 import com.cropsakshi.api.services.persistence.Db
 import com.cropsakshi.api.services.persistence.MyPostgresDriver.api.*
+import com.cropsakshi.api.services.persistence.PlainSql.{ given, * }
 import com.cropsakshi.api.table.Tables
 import com.cropsakshi.api.util.Time.*
 import io.circe.Json
@@ -141,6 +142,12 @@ final case class ParcelRepositoryImpl(db: Db, scope: ScopeRepository, tasks: Tas
                                 .sortBy(_._1._1.createdAt.desc).result
                 } yield (farmers, bookings, items, preds, verifs))
       (farmers, bookings, items, preds, verifs) = data
+      // Tenure and booking-farmer names via plain SQL: Tables.scala predates the tenure column (see HANDOFF gotchas).
+      tenure   <- db.run(sql"""SELECT l.farmer_id, t.code FROM farmer_land_link l LEFT JOIN dict_tenure t ON t.id = l.dict_tenure_id
+                             WHERE l.parcel_id = ${req.parcelId} AND l.valid_to IS NULL""".as[(UUID, Option[String])]).map(_.toMap)
+      names    <- db.run(sql"""SELECT f.id, p.full_name FROM farmer f JOIN person p ON p.id = f.person_id
+                             WHERE f.id IN (SELECT farmer_id FROM crop_booking WHERE parcel_id = ${req.parcelId} AND season_id = ${req.seasonId})"""
+                    .as[(UUID, String)]).map(_.toMap)
       taskList <- tasks.forParcel(req.parcelId, req.seasonId)
       alerts   <- tasks.stressForParcel(req.parcelId, req.seasonId)
       sourceCode <- ZIO.succeed(p.sourceCode.getOrElse(""))
@@ -150,12 +157,12 @@ final case class ParcelRepositoryImpl(db: Db, scope: ScopeRepository, tasks: Tas
       geometryStatusCode = p.geometryStatusCode.getOrElse(""),
       geojson = p.geojson.flatMap(g => parse(g).toOption),
       farmers = farmers.map { case (id, name, nameTe, phone, src, share) =>
-        ParcelFarmer(id, name, nameTe, if (session.isFarmer) phone else maskPhone(phone), src, share)
+        ParcelFarmer(id, name, nameTe, if (session.isFarmer) phone else maskPhone(phone), src, share, tenure.get(id).flatten)
       }.toList,
       bookings = bookings.map { case ((b, u), irr) =>
         BookingDto(
-          b.id, b.parcelId, b.seasonId, b.reportedBy, u.flatMap(_.fullName), b.sowingDate.map(_.toLocalDate), irr.map(_.code),
-          b.notes, b.supersededBy.isDefined,
+          b.id, b.parcelId, b.seasonId, b.reportedBy, u.flatMap(_.fullName), b.farmerId, b.farmerId.flatMap(names.get),
+          b.sowingDate.map(_.toLocalDate), irr.map(_.code), b.notes, b.supersededBy.isDefined,
           items.filter(_._1 == b.id).map { case (_, c, a, ic) => BookingItemDto(c, a, ic) }.toList,
           b.createdAt.instant,
         )

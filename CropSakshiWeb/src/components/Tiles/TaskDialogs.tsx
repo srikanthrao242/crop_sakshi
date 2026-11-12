@@ -6,13 +6,13 @@ import { useApp } from "../../context/AppContext";
 import { useNotify } from "../../context/NotifyContext";
 
 function AssigneeSelect({ value, onChange, villageId }: { value: string; onChange: (v: string) => void; villageId?: string }) {
-    const { t } = useApp();
+    const { t, tx } = useApp();
     const [list, setList] = useState<Assignee[]>([]);
     useEffect(() => { TaskActions.assignees(villageId).then(r => setList(r.payload)).catch(() => setList([])); }, [villageId]);
     return (
         <TextField select label={t("assignee")} value={value} onChange={e => onChange(e.target.value)} fullWidth>
             <MenuItem value="">—</MenuItem>
-            {list.map(a => <MenuItem key={a.id} value={a.id}>{a.name} ({a.openTasks} open)</MenuItem>)}
+            {list.map(a => <MenuItem key={a.id} value={a.id}>{a.name} ({a.openTasks} {tx("open", "తెరిచి ఉన్నవి")})</MenuItem>)}
         </TextField>
     );
 }
@@ -65,7 +65,7 @@ export function AssignDialog({ taskId, villageId, open, onClose }: { taskId: str
 }
 
 export function ResolveDialog({ taskId, suggestedCrop, open, onClose }: { taskId: string; suggestedCrop?: string; open: boolean; onClose: (changed: boolean) => void }) {
-    const { t, dict, label } = useApp();
+    const { t, tx, dict, label } = useApp();
     const notify = useNotify();
     const [crop, setCrop] = useState(suggestedCrop ?? "");
     const [note, setNote] = useState("");
@@ -80,7 +80,7 @@ export function ResolveDialog({ taskId, suggestedCrop, open, onClose }: { taskId
                         {(dict.CS_CROP ?? []).map(c => <MenuItem key={c.code} value={c.code}>{label("CS_CROP", c.code)}</MenuItem>)}
                     </TextField>
                     <TextField label={t("note")} value={note} onChange={e => setNote(e.target.value)} multiline minRows={2} required
-                        helperText="Recorded in the audit trail with your name" />
+                        helperText={tx("Recorded in the audit trail with your name", "మీ పేరుతో ఆడిట్ రికార్డులో నమోదు అవుతుంది")} />
                 </Stack>
             </DialogContent>
             <DialogActions><Button onClick={() => onClose(false)}>{t("cancel")}</Button><Button variant="contained" disabled={!crop || !note.trim()} onClick={submit}>{t("resolve")}</Button></DialogActions>

@@ -1,4 +1,5 @@
 import CheckCircleOutlineIcon from "@mui/icons-material/CheckCircleOutline";
+import CloudUploadIcon from "@mui/icons-material/CloudUploadOutlined";
 import ErrorOutlineIcon from "@mui/icons-material/ErrorOutline";
 import HelpOutlineIcon from "@mui/icons-material/HelpOutline";
 import WarningAmberIcon from "@mui/icons-material/WarningAmber";
@@ -11,6 +12,7 @@ import { useApp } from "../../context/AppContext";
 import { useAuth } from "../../context/AuthContext";
 import { useNotify } from "../../context/NotifyContext";
 import { useLoad } from "../Common/useLoad";
+import { InsuranceUploadDialog } from "./InsuranceUpload";
 import { INK, SERIES, STATUS } from "../Common/viz";
 
 // ================================================================ shared bits
@@ -104,23 +106,23 @@ const TONE_ICON: Record<Tone, React.ReactElement> = {
     critical: <ErrorOutlineIcon fontSize="small" />, warning: <WarningAmberIcon fontSize="small" />,
     good: <CheckCircleOutlineIcon fontSize="small" />, neutral: <HelpOutlineIcon fontSize="small" />,
 };
-const CHECKS: Record<string, { tone: Tone; en: string; te: string; hint: string }> = {
-    VERIFIED_MISMATCH: { tone: "critical", en: "Differs from verified register", te: "రిజిస్టర్‌తో తేడా", hint: "Declared crop differs from the officer/farmer-verified crop." },
-    NO_CROP_SIGNAL: { tone: "critical", en: "No crop seen", te: "పంట కనిపించలేదు", hint: "Satellite shows fallow land but a crop was insured." },
-    SATELLITE_MISMATCH: { tone: "warning", en: "Differs from satellite", te: "ఉపగ్రహంతో తేడా", hint: "Declared crop differs from the model prediction (not yet verified)." },
-    EXCEEDS_PARCEL: { tone: "warning", en: "Area exceeds parcel", te: "విస్తీర్ణం ఎక్కువ", hint: "Insured area is larger than the parcel's mapped area." },
-    CONSISTENT: { tone: "good", en: "Matches register", te: "రిజిస్టర్‌తో సరిపోలింది", hint: "Matches the verified crop register." },
-    SATELLITE_CONSISTENT: { tone: "good", en: "Matches satellite", te: "ఉపగ్రహంతో సరిపోలింది", hint: "Matches the model prediction (not yet verified)." },
-    OK: { tone: "good", en: "Area OK", te: "విస్తీర్ణం సరి", hint: "Insured area within the parcel area." },
-    UNVERIFIED: { tone: "neutral", en: "No evidence yet", te: "సాక్ష్యం లేదు", hint: "No verified crop and no usable prediction." },
-    NO_GEOMETRY: { tone: "neutral", en: "No parcel area", te: "విస్తీర్ణం లేదు", hint: "Parcel has no mapped area to compare." },
+const CHECKS: Record<string, { tone: Tone; en: string; te: string; hint: string; hintTe?: string }> = {
+    VERIFIED_MISMATCH: { tone: "critical", en: "Differs from verified register", te: "రిజిస్టర్‌తో తేడా", hint: "Declared crop differs from the officer/farmer-verified crop.", hintTe: "ప్రకటించిన పంట అధికారి/రైతు ధృవీకరించిన పంటకు భిన్నంగా ఉంది." },
+    NO_CROP_SIGNAL: { tone: "critical", en: "No crop seen", te: "పంట కనిపించలేదు", hint: "Satellite shows fallow land but a crop was insured.", hintTe: "ఉపగ్రహం బీడు భూమి చూపుతోంది, కానీ పంటకు బీమా చేశారు." },
+    SATELLITE_MISMATCH: { tone: "warning", en: "Differs from satellite", te: "ఉపగ్రహంతో తేడా", hint: "Declared crop differs from the model prediction (not yet verified).", hintTe: "ప్రకటించిన పంట మోడల్ అంచనాకు భిన్నంగా ఉంది (ఇంకా ధృవీకరించలేదు)." },
+    EXCEEDS_PARCEL: { tone: "warning", en: "Area exceeds parcel", te: "విస్తీర్ణం ఎక్కువ", hint: "Insured area is larger than the parcel's mapped area.", hintTe: "బీమా విస్తీర్ణం భూమి కొలిచిన విస్తీర్ణం కంటే ఎక్కువ." },
+    CONSISTENT: { tone: "good", en: "Matches register", te: "రిజిస్టర్‌తో సరిపోలింది", hint: "Matches the verified crop register.", hintTe: "ధృవీకరించిన పంట రిజిస్టర్‌తో సరిపోలింది." },
+    SATELLITE_CONSISTENT: { tone: "good", en: "Matches satellite", te: "ఉపగ్రహంతో సరిపోలింది", hint: "Matches the model prediction (not yet verified).", hintTe: "మోడల్ అంచనాతో సరిపోలింది (ఇంకా ధృవీకరించలేదు)." },
+    OK: { tone: "good", en: "Area OK", te: "విస్తీర్ణం సరి", hint: "Insured area within the parcel area.", hintTe: "బీమా విస్తీర్ణం భూమి విస్తీర్ణంలోపే ఉంది." },
+    UNVERIFIED: { tone: "neutral", en: "No evidence yet", te: "సాక్ష్యం లేదు", hint: "No verified crop and no usable prediction.", hintTe: "ధృవీకరించిన పంట లేదా ఉపయోగపడే అంచనా లేదు." },
+    NO_GEOMETRY: { tone: "neutral", en: "No parcel area", te: "విస్తీర్ణం లేదు", hint: "Parcel has no mapped area to compare.", hintTe: "పోల్చడానికి భూమి విస్తీర్ణం లేదు." },
 };
 
 function CheckChip({ code, onClick, selected }: { code: string; onClick?: () => void; selected?: boolean }) {
     const { lang } = useApp();
-    const c = CHECKS[code] ?? { tone: "neutral" as Tone, en: code, te: code, hint: "" };
+    const c = CHECKS[code] ?? { tone: "neutral" as Tone, en: code, te: code, hint: "", hintTe: "" };
     return (
-        <Tooltip title={c.hint}>
+        <Tooltip title={lang === "te" ? (c.hintTe ?? c.hint) : c.hint}>
             <Chip size="small" variant={selected ? "filled" : "outlined"} onClick={onClick} icon={TONE_ICON[c.tone]} label={lang === "te" ? c.te : c.en}
                 sx={{ borderColor: TONE_COLOR[c.tone], color: INK.primary, "& .MuiChip-icon": { color: TONE_COLOR[c.tone] },
                     bgcolor: selected ? `${TONE_COLOR[c.tone]}22` : undefined }} />
@@ -129,15 +131,17 @@ function CheckChip({ code, onClick, selected }: { code: string; onClick?: () => 
 }
 
 export function InsuranceTile() {
-    const { t, label, season, villageId, refreshKey, selectParcel } = useApp();
+    const { t, tx, lang, label, season, villageId, refreshKey, selectParcel } = useApp();
     const { has } = useAuth();
     const notify = useNotify();
     const [cropCheck, setCropCheck] = useState<string | undefined>();
     const [areaCheck, setAreaCheck] = useState<string | undefined>();
     const [requested, setRequested] = useState<Set<string>>(new Set());
+    const [upload, setUpload] = useState(false);
+    const [bump, setBump] = useState(0);
     const { data, loading } = useLoad(
         () => InsightActions.insurance(season!.id, { cropCheck, areaCheck, villageId: villageId ?? undefined }).then(r => r.payload),
-        [season?.id, villageId, cropCheck, areaCheck, refreshKey], !!season);
+        [season?.id, villageId, cropCheck, areaCheck, refreshKey, bump], !!season);
     const flagged = (k: Record<string, number> | undefined, codes: string[]) => codes.reduce((s, c) => s + (k?.[c] ?? 0), 0);
     const request = (r: InsuranceCheckRow) =>
         TaskActions.create({ parcelId: r.parcelId, seasonId: season!.id, reasonCode: "INSURANCE_CHECK", priority: 2 })
@@ -166,15 +170,29 @@ export function InsuranceTile() {
     const bc = data?.byCropCheck, ba = data?.byAreaCheck;
     const stats = [
         { k: t("declarations"), v: data?.total ?? 0, tone: "neutral" as Tone },
-        { k: CHECKS.VERIFIED_MISMATCH.en, v: flagged(bc, ["VERIFIED_MISMATCH"]), tone: "critical" as Tone },
-        { k: CHECKS.NO_CROP_SIGNAL.en, v: flagged(bc, ["NO_CROP_SIGNAL"]), tone: "critical" as Tone },
-        { k: CHECKS.SATELLITE_MISMATCH.en, v: flagged(bc, ["SATELLITE_MISMATCH"]), tone: "warning" as Tone },
-        { k: CHECKS.EXCEEDS_PARCEL.en, v: flagged(ba, ["EXCEEDS_PARCEL"]), tone: "warning" as Tone },
+        { k: CHECKS.VERIFIED_MISMATCH[lang], v: flagged(bc, ["VERIFIED_MISMATCH"]), tone: "critical" as Tone },
+        { k: CHECKS.NO_CROP_SIGNAL[lang], v: flagged(bc, ["NO_CROP_SIGNAL"]), tone: "critical" as Tone },
+        { k: CHECKS.SATELLITE_MISMATCH[lang], v: flagged(bc, ["SATELLITE_MISMATCH"]), tone: "warning" as Tone },
+        { k: CHECKS.EXCEEDS_PARCEL[lang], v: flagged(ba, ["EXCEEDS_PARCEL"]), tone: "warning" as Tone },
         { k: t("consistent"), v: flagged(bc, ["CONSISTENT", "SATELLITE_CONSISTENT"]), tone: "good" as Tone },
     ];
     return (
         <Box sx={{ width: "100%", display: "flex", flexDirection: "column", p: 1 }}>
-            {(data?.rows.some(r => r.isSimulated) ?? false) && <Alert severity="warning" variant="outlined" sx={{ py: 0, mb: 1 }}>{t("simulatedData")}</Alert>}
+            <Stack direction="row" spacing={1} alignItems="center" sx={{ mb: 1 }}>
+                {(data?.rows.some(r => r.isSimulated) ?? false) && <Alert severity="warning" variant="outlined" sx={{ py: 0, flex: 1 }}>{t("simulatedData")}</Alert>}
+                <Box sx={{ flex: 1 }} />
+                {has("CS_IMPORT_DATA") && <Button size="small" variant="outlined" startIcon={<CloudUploadIcon />} onClick={() => setUpload(true)}>{tx("Upload declarations", "ప్రకటనలు అప్‌లోడ్ చేయండి")}</Button>}
+            </Stack>
+            {!loading && data && data.total === 0 && !cropCheck && !areaCheck && (
+                <Alert severity="info" sx={{ mb: 1 }}>
+                    {tx(`No insurance declarations for this season${villageId ? " in this village" : ""} yet. They come from the insurer or scheme portal`,
+                        `ఈ సీజన్‌కు${villageId ? " ఈ గ్రామంలో" : ""} ఇంకా బీమా ప్రకటనలు లేవు. ఇవి బీమా సంస్థ లేదా పథకం పోర్టల్ నుండి వస్తాయి`)}
+                    {has("CS_IMPORT_DATA")
+                        ? tx(": use Upload declarations (a SIMULATED sample file is offered there).", ": ప్రకటనలు అప్‌లోడ్ చేయండి (అక్కడ SIMULATED నమూనా ఫైల్ ఉంది).")
+                        : tx("; the State Admin uploads them.", "; రాష్ట్ర అడ్మిన్ వాటిని అప్‌లోడ్ చేస్తారు.")}
+                </Alert>
+            )}
+            {upload && <InsuranceUploadDialog onClose={c => { setUpload(false); if (c) setBump(x => x + 1); }} />}
             <Stack direction="row" flexWrap="wrap" divider={<Box sx={{ borderLeft: `1px solid ${INK.grid}` }} />} sx={{ mb: 1 }}>
                 {stats.map(s => (
                     <Box key={s.k} sx={{ flex: "1 1 120px", px: 1.5, py: 0.5 }}>
@@ -203,16 +221,19 @@ export function InsuranceTile() {
 }
 
 // ================================================================ 3. procurement forecast
-const BASIS: Record<ProcurementRow["basis"], { en: string; hint: string }> = {
-    AREA_ESTIMATE: { en: "Satellite area estimate", hint: "Wall-to-wall mandal estimate from satellite cells." },
-    REGISTER: { en: "Verified register", hint: "Parcels with a farmer- or officer-verified crop." },
-    MODEL: { en: "Model prediction", hint: "Parcels with an unverified model prediction." },
+const BASIS: Record<ProcurementRow["basis"], { en: string; te: string; hint: string; hintTe: string }> = {
+    AREA_ESTIMATE: { en: "Satellite area estimate", te: "ఉపగ్రహ విస్తీర్ణ అంచనా", hint: "Wall-to-wall mandal estimate from satellite cells.", hintTe: "ఉపగ్రహ కణాల నుండి మొత్తం మండల అంచనా." },
+    REGISTER: { en: "Verified register", te: "ధృవీకరించిన రిజిస్టర్", hint: "Parcels with a farmer- or officer-verified crop.", hintTe: "రైతు లేదా అధికారి ధృవీకరించిన పంట ఉన్న భూములు." },
+    MODEL: { en: "Model prediction", te: "మోడల్ అంచనా", hint: "Parcels with an unverified model prediction.", hintTe: "ధృవీకరించని మోడల్ అంచనా ఉన్న భూములు." },
 };
+// Telugu name of the marketed produce (the yield table stores the English name).
+const PRODUCE_TE: Record<string, string> = { PADDY: "వడ్లు (ధాన్యం)", MAIZE: "మొక్కజొన్న (గింజలు)", COTTON: "పత్తి (కపాస్)" };
+const fmtT = (v: number) => (v < 10 ? v.toFixed(1) : Math.round(v).toLocaleString("en-IN"));
 const weekLabel = (d?: string | null) => (d ? new Date(d).toLocaleDateString("en-IN", { day: "2-digit", month: "short" }) : "—");
 
 /** Small multiples: one panel per crop, weekly expected arrivals (tonnes) in a single hue; table view below. */
 export function ProcurementTile() {
-    const { t, label, season, refreshKey, dict } = useApp();
+    const { t, tx, lang, label, season, refreshKey, dict } = useApp();
     const [crop, setCrop] = useState("");
     const [basis, setBasis] = useState<string>("");
     const { data, loading } = useLoad(() => InsightActions.procurement(season!.id, crop || undefined).then(r => r.payload),
@@ -232,11 +253,16 @@ export function ProcurementTile() {
     const cols: GridColDef<ProcurementRow & { id: string }>[] = [
         { field: "mandalName", headerName: t("mandal"), width: 140 },
         { field: "cropCode", headerName: t("crop"), width: 110, valueGetter: p => label("CS_CROP", p.value) },
-        { field: "produce", headerName: "Produce", width: 140 },
+        { field: "produce", headerName: tx("Produce", "ఉత్పత్తి"), width: 150, valueGetter: p => (lang === "te" ? PRODUCE_TE[p.row.cropCode] ?? p.value : p.value) },
         { field: "harvestWeek", headerName: t("harvestWeek"), width: 170, valueFormatter: p => weekLabel(p.value as string) },
+        { field: "calendarAreaHa", headerName: tx("Week from", "వారం ఆధారం"), width: 160, sortable: false,
+            description: tx("Satellite: the field's own growth curve. Crop calendar: the satellite date was missing or impossible for this crop, so the crop's normal harvest week is used.",
+                "ఉపగ్రహం: పొలం స్వంత పెరుగుదల వక్రరేఖ. పంట క్యాలెండర్: ఉపగ్రహ తేదీ లేదు లేదా ఈ పంటకు అసాధ్యం, కాబట్టి సాధారణ కోత వారం వాడబడింది."),
+            valueGetter: p => { const c = Number(p.row.calendarAreaHa), a = Number(p.row.areaHa);
+                return c <= 0 ? tx("Satellite", "ఉపగ్రహం") : c >= a ? tx("Crop calendar", "పంట క్యాలెండర్") : tx(`Mixed (${c.toFixed(2)} ha calendar)`, `మిశ్రమం (${c.toFixed(2)} హె క్యాలెండర్)`); } },
         { field: "areaHa", headerName: t("area"), width: 110, type: "number", valueFormatter: p => Number(p.value).toFixed(1) },
         { field: "yieldTPerHa", headerName: "t/ha*", width: 80, type: "number" },
-        { field: "tonnes", headerName: t("tonnes"), width: 110, type: "number", valueFormatter: p => Math.round(Number(p.value)).toLocaleString("en-IN") },
+        { field: "tonnes", headerName: t("tonnes"), width: 110, type: "number", valueFormatter: p => fmtT(Number(p.value)) },
     ];
     if (loading && !data) return <LinearProgress sx={{ width: "100%" }} />;
     return (
@@ -247,13 +273,14 @@ export function ProcurementTile() {
                     {(dict.CS_CROP ?? []).map(c => <MenuItem key={c.code} value={c.code}>{label("CS_CROP", c.code)}</MenuItem>)}
                 </TextField>
                 {bases.map(b => (
-                    <Tooltip key={b} title={BASIS[b].hint}>
-                        <Chip size="small" label={BASIS[b].en} variant={activeBasis === b ? "filled" : "outlined"} onClick={() => setBasis(b)} />
+                    <Tooltip key={b} title={lang === "te" ? BASIS[b].hintTe : BASIS[b].hint}>
+                        <Chip size="small" label={BASIS[b][lang]} variant={activeBasis === b ? "filled" : "outlined"} onClick={() => setBasis(b)} />
                     </Tooltip>
                 ))}
             </Stack>
             {activeBasis && activeBasis !== "REGISTER" && <Alert severity="warning" variant="outlined" sx={{ py: 0, mb: 1 }}>{t("unverifiedBasis")}</Alert>}
-            <Typography variant="caption" sx={{ color: INK.muted, mb: 1 }}>* {t("yieldAssumption")}</Typography>
+            <Typography variant="caption" sx={{ color: INK.muted, mb: 1 }}>* {t("yieldAssumption")} {tx("Harvest weeks come from each field's satellite curve; where that date is missing or impossible for the crop, the crop's normal harvest week is used (see \"Week from\").",
+                "కోత వారాలు ప్రతి పొలం ఉపగ్రహ వక్రరేఖ నుండి వస్తాయి; ఆ తేదీ లేకపోతే లేదా పంటకు అసాధ్యమైతే, పంట సాధారణ కోత వారం వాడబడుతుంది (\"వారం ఆధారం\" చూడండి).")}</Typography>
             {!rows.length && <Typography sx={{ color: INK.muted }}>{t("noData")}</Typography>}
             <Box sx={{ display: "grid", gridTemplateColumns: { xs: "1fr", md: "repeat(auto-fit, minmax(260px, 1fr))" }, gap: 2, mb: 2 }}>
                 {byCrop.map(({ crop: c, weeks }) => {
@@ -261,12 +288,12 @@ export function ProcurementTile() {
                     const total = weeks.reduce((s, [, v]) => s + v, 0);
                     return (
                         <Box key={c}>
-                            <Typography variant="subtitle2">{label("CS_CROP", c)} · {Math.round(total).toLocaleString("en-IN")} t</Typography>
+                            <Typography variant="subtitle2">{label("CS_CROP", c)} · {fmtT(total)} t</Typography>
                             {weeks.map(([w, v]) => (
                                 <Box key={w} sx={{ display: "grid", gridTemplateColumns: "64px 1fr", alignItems: "center" }}>
                                     <Typography variant="caption" sx={{ color: INK.secondary }}>{weekLabel(w)}</Typography>
-                                    <HBar value={v} max={max} color={SERIES.farmer} text={`${Math.round(v).toLocaleString("en-IN")} t`}
-                                        tip={`${label("CS_CROP", c)} · week of ${weekLabel(w)}: ${Math.round(v).toLocaleString("en-IN")} t`} />
+                                    <HBar value={v} max={max} color={SERIES.farmer} text={`${fmtT(v)} t`}
+                                        tip={`${label("CS_CROP", c)} · ${tx("week of", "వారం")} ${weekLabel(w)}: ${fmtT(v)} t`} />
                                 </Box>
                             ))}
                         </Box>

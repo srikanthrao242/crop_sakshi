@@ -16,7 +16,23 @@ export interface DictionaryEntry {
 }
 export interface DictionaryTypeDto { id: string; code: string; displayName?: string; displayNameTe?: string; tableName: string; systemGenerated: boolean }
 
-export interface GeoUnit { id: string; name: string; nameTe?: string; lgdCode?: string; parentId?: string; isDemo: boolean }
+export type GeoLevel = "district" | "mandal" | "village";
+export interface GeoNode {
+    id: string; level: GeoLevel; code?: string | null; name: string; nameTe?: string | null; areaHa?: number | null;
+    hasBoundary: boolean; boundarySource?: "UPLOADED" | "DERIVED" | null;
+    mandals?: number | null; villages?: number | null; villagesWithBoundary?: number | null; parcels?: number | null; createdAt: string; updatedAt?: string | null;
+}
+export interface ParcelNode {
+    id: string; surveyNumber: string; subdivision: string; areaHa?: number | null; recordedAreaHa?: number | null; sourceCode: string;
+    geometryStatus: string; insideVillage?: boolean | null; sourceReference?: string | null; updatedAt: string;
+}
+export interface GeoBrowseResult { parent?: GeoNode | null; children: GeoNode[]; parcels: ParcelNode[] }
+export interface GeoSearchHit { level: GeoLevel; id: string; code?: string | null; name: string; nameTe?: string | null; path: string; districtId?: string | null; mandalId?: string | null }
+export interface GeoFileImport {
+    occurredAt: string; username?: string | null; fullName?: string | null; level: string; fileName: string; format: string;
+    rowsRead: number; imported: number; skipped: number; withBoundary: number; outcome: string; problems: string[];
+}
+export interface GeoUnit { id: string; name: string; nameTe?: string; lgdCode?: string; parentId?: string; isDemo: boolean; parcels?: number }
 export interface Season {
     id: string; seasonCode: string; seasonName: string; seasonNameTe?: string; agriYear: string;
     startDate: string; endDate: string; bookingOpen: boolean; active: boolean;
@@ -31,11 +47,15 @@ export interface ParcelSummary {
     farmerVerifiedCropCode?: string; officerCropCode?: string; registerCropCode?: string;
     registerStatus: RegisterStatus; openTaskCount: number; centroidLat?: number; centroidLon?: number;
 }
-export interface ParcelFarmer { farmerId: string; name: string; nameTe?: string; phoneMasked?: string; linkSource: string; shareFraction?: number }
+export interface ParcelFarmer { farmerId: string; name: string; nameTe?: string; phoneMasked?: string; linkSource: string; shareFraction?: number; tenureCode?: string }
 export interface BookingItem { cropCode: string; areaHa: number; isIntercrop: boolean }
 export interface Booking {
-    id: string; parcelId: string; seasonId: string; reportedBy: string; reportedByName?: string; sowingDate?: string;
+    id: string; parcelId: string; seasonId: string; reportedBy: string; reportedByName?: string; farmerId?: string; farmerName?: string; sowingDate?: string;
     irrigationCode?: string; notes?: string; superseded: boolean; items: BookingItem[]; createdAt: string;
+}
+export interface CreateBookingReq {
+    parcelId: string; seasonId: string; sowingDate: string | null; irrigationCode: string | null; items: BookingItem[];
+    notes: string | null; idempotencyKey: string; capturedAt: string | null; farmerId: string | null;
 }
 export interface Prediction {
     id: string; cropCode?: string; confidence?: number; probabilities?: Record<string, number>; statusCode: string;
@@ -57,6 +77,11 @@ export interface StressAlert {
     id: string; parcelId: string; surveyNumber: string; subdivision: string; villageName: string; metric: string;
     observedValue?: number; expectedValue?: number; zScore?: number; comparisonBasis?: string; statusCode: string;
     taskId?: string; isIllustrative: boolean; createdAt: string;
+}
+export interface AreaStressAlert {
+    id: string; villageId: string; villageName: string; mandalName: string; cropCode: string; observedOn: string;
+    fieldsSeen: number; fieldsDropped: number; medianBefore?: number | null; medianNow?: number | null; comparisonBasis?: string | null;
+    statusCode: string; note?: string | null; actionedBy?: string | null; actionedAt?: string | null;
 }
 export interface ParcelDetail {
     summary: ParcelSummary; sourceCode: string; geometryStatusCode: string; geojson?: GeoJSON.Geometry;
@@ -81,7 +106,7 @@ export interface UserSummary {
 }
 export interface CreateUserReq {
     username?: string; fullName: string; fullNameTe?: string; phone?: string; email?: string; groupCode: string;
-    password?: string; language?: string; scopeLevel: string; districtId?: string; mandalId?: string; villageId?: string;
+    password?: string; language?: string; scopeLevel: string; districtId?: string; mandalId?: string; villageId?: string; villageIds?: string[];
 }
 export interface PermissionGroup { id: string; code: string; displayName: string; displayNameTe?: string; description: string }
 export interface PermissionInfo { id: string; code: string; displayName: string; description: string }
@@ -96,6 +121,7 @@ export interface FeaturePoint {
     parcelId: string; observationId: string; sceneId: string; acquiredAt: string; sourceCode: string;
     validPixels: number; interiorPixels?: number; cloudFraction?: number; ndviMedian?: number; ndviMean?: number;
     ndwiMean?: number; eviMean?: number; extra?: { lswiMean?: number; waterFraction?: number }; qualityOk: boolean;
+    vvMeanDb?: number; vhMeanDb?: number; // Sentinel-1 rows (sourceCode S1_RTC)
 }
 export interface JobDto {
     id: string; typeCode: string; statusCode: string; params?: Record<string, unknown>; result?: Record<string, unknown>;
@@ -121,4 +147,68 @@ export interface InsuranceCheckResult { rows: InsuranceCheckRow[]; byCropCheck: 
 export interface ProcurementRow {
     basis: "AREA_ESTIMATE" | "REGISTER" | "MODEL"; districtName: string; mandalId: string; mandalName: string; cropCode: string;
     produce: string; harvestWeek?: string | null; areaHa: number; tonnes: number; yieldTPerHa: number; yieldIsAssumption: boolean;
+    calendarAreaHa: number; // part of areaHa whose harvest week comes from the crop calendar, not the satellite
 }
+
+// ---------------------------------------------------------------- farmer registry (walkthrough step 4)
+export interface FarmerImportRow {
+    rowNo: number; villageCode: string; surveyNumber: string; subdivision?: string | null; fullName: string; fullNameTe?: string | null;
+    phone: string; passbookNumber?: string | null; aadhaarLast4?: string | null; genderCode?: string | null; tenureCode: string;
+    areaHeldHa?: number | null; shareFraction?: number | null; sourceReference?: string | null;
+}
+export interface FarmerProblem { rowNo: number; message: string }
+export interface FarmerImportResult {
+    farmersCreated: number; farmersUpdated: number; landsLinked: number; landsUpdated: number; skipped: FarmerProblem[]; warnings: FarmerProblem[];
+}
+export interface FarmerFilter { districtId?: string | null; mandalId?: string | null; villageId?: string | null; search?: string | null }
+export interface FarmerLand {
+    linkId: string; parcelId: string; villageId: string; villageName: string; surveyNumber: string; subdivision?: string | null;
+    tenureCode?: string | null; areaHeldHa?: number | null; shareFraction?: number | null; mapAreaHa?: number | null; linkSourceCode: string; validFrom: string;
+}
+export interface FarmerSummary {
+    id: string; userRoleId?: string | null; fullName: string; fullNameTe?: string | null; phone?: string | null; passbookNumber?: string | null;
+    aadhaarLast4?: string | null; genderCode?: string | null; language: string; villageId?: string | null; villageName?: string | null;
+    mandalName?: string | null; districtName?: string | null; mandalId?: string | null; districtId?: string | null; active: boolean; lastLoginAt?: string | null; sourceReference?: string | null; lands: FarmerLand[];
+}
+export interface FarmerSaveReq {
+    id?: string | null; fullName: string; fullNameTe?: string | null; phone: string; passbookNumber?: string | null; aadhaarLast4?: string | null;
+    genderCode?: string | null; language?: string | null; villageId: string; active?: boolean | null;
+}
+export interface FarmerLandSaveReq { farmerId: string; parcelId: string; tenureCode: string; areaHeldHa?: number | null; shareFraction?: number | null }
+
+// ---------------------------------------------------------------- seasons (walkthrough step 5)
+export interface SeasonDetail {
+    id: string; seasonCode: string; seasonName: string; seasonNameTe?: string | null; agriYear: string; startDate: string; endDate: string;
+    bookingOpen: boolean; active: boolean; bookingOpenedAt?: string | null; bookingClosedAt?: string | null;
+    parcelsInArea: number; parcelsBooked: number; farmersBooked: number; parcelsPredicted: number;
+}
+
+/** ml/training/readiness: verified labels vs what train.py needs (same counting rule as ml/labels). */
+export interface CropReadiness {
+    cropCode: string; officerVerified: number; fromRecords: number; farmerConfirmed: number; villages: number; villagesWithRecords: number; villagesWithFarmer: number;
+}
+/** Three tiers, each including the one before: officer/supervisor -> + past records -> + farmer-confirmed. */
+export interface TrainingReadiness {
+    minPerCrop: number; minVillages: number; releaseMacroF1: number; releaseMinRecall: number;
+    officerVerified: number; fromRecords: number; farmerConfirmed: number; villages: number; villagesWithRecords: number; villagesWithFarmer: number;
+    cropsReady: number; cropsReadyWithRecords: number; cropsReadyWithFarmer: number;
+    ready: boolean; readyWithRecords: boolean; readyWithFarmer: boolean; crops: CropReadiness[];
+}
+export interface CropRecordRow {
+    rowNo: number; seasonCode: string; agriYear: string; villageCode: string; surveyNumber: string; subdivision: string | null;
+    crop: string; areaHa: number | null; sowingDate: string | null; recordedByRole: string | null;
+}
+export interface CropRecordImportResult { batchId: string; recordsAdded: number; recordsUpdated: number; skipped: FarmerProblem[]; warnings: FarmerProblem[] }
+export interface CropRecordBatch {
+    batchId: string; sourceReference: string; seasons: string[]; records: number; surveyNumbers: number; villages: number;
+    importedBy: string | null; importedAt: string;
+}
+
+export interface MlServiceStatus { configured: boolean; reachable: boolean; busy: boolean; message: string }
+export interface MlRun { id: string; kind: string; state: "RUNNING" | "SUCCEEDED" | "FAILED" | string; startedAt?: string; finishedAt?: string; error?: string; result?: any }
+
+export interface InsuranceFileRow {
+    rowNo: number; villageCode: string; surveyNumber: string; subdivision: string | null; scheme: string; policyRef: string;
+    insuredName: string | null; crop: string; insuredAreaHa: number; sumInsured: number | null; declaredOn: string;
+}
+export interface InsuranceFileResult { added: number; updated: number; skipped: FarmerProblem[]; warnings: FarmerProblem[] }

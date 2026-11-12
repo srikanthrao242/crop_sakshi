@@ -67,7 +67,7 @@ def compute(series: list[dict], start: date, end: date, cutoff: date | None = No
     pixels = 0
     for s in series:
         if s.get("sourceCode") == "S1_RTC":
-            if s.get("vvMeanDb") is not None:
+            if s.get("vvMeanDb") is not None and s.get("qualityOk", True):  # too few pixels -> noise
                 day = _day(s["acquiredAt"], start)
                 if day <= (cutoff - start).days:
                     radar.append((day, float(s["vvMeanDb"])))
@@ -135,6 +135,9 @@ def compute(series: list[dict], start: date, end: date, cutoff: date | None = No
 # Typical days from NDVI peak to harvest when the drop has not been observed yet (planning defaults, Telangana Kharif).
 DAYS_PEAK_TO_HARVEST = {"PADDY": 35, "MAIZE": 40, "COTTON": 60, "REDGRAM": 60}
 DEFAULT_PEAK_TO_HARVEST = 40
+# Earliest plausible harvest, in days after the season start (Kharif starts 1 June). A fall in greenness before this is
+# not a harvest (weeding, a pre-sowing weed flush, cloud edge); same numbers as crop_yield_norm.harvest_earliest_day.
+EARLIEST_HARVEST_DAY = {"PADDY": 110, "MAIZE": 85, "COTTON": 120}
 
 
 def harvest_date(ph: Phenology, crop: str | None) -> tuple[date | None, bool]:
@@ -151,7 +154,9 @@ def harvest_date(ph: Phenology, crop: str | None) -> tuple[date | None, bool]:
     peak = pts[i_peak].ndvi
     base = min([p.ndvi for p in pts[:i_peak + 1]] or [peak])
     threshold = peak - 0.5 * max(peak - base, 0.2)
+    earliest = EARLIEST_HARVEST_DAY.get(crop, 0)
     for prev, cur in zip(pts[i_peak:], pts[i_peak + 1:]):
-        if cur.ndvi < threshold:
+        if cur.ndvi < threshold and (prev.day + cur.day) // 2 >= earliest:
             return ph.start + timedelta(days=(prev.day + cur.day) // 2), True
-    return ph.start + timedelta(days=pts[i_peak].day + DAYS_PEAK_TO_HARVEST.get(crop, DEFAULT_PEAK_TO_HARVEST)), False
+    expected = max(pts[i_peak].day + DAYS_PEAK_TO_HARVEST.get(crop, DEFAULT_PEAK_TO_HARVEST), earliest)
+    return ph.start + timedelta(days=expected), False

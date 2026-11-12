@@ -20,6 +20,7 @@ trait UserRepository {
   def create(session: CSSession, req: CreateUserReq): Task[UserSummary]
   def update(session: CSSession, req: UpdateUserReq): Task[UserSummary]
   def resetPassword(session: CSSession, req: ResetPasswordReq): Task[Boolean]
+  def setScope(session: CSSession, req: SetUserScopeReq): Task[UserSummary]
   def changeOwnPassword(session: CSSession, req: ChangeOwnPasswordReq): Task[Boolean]
   def linkFarmerParcel(session: CSSession, req: FarmerLinkReq): Task[Boolean]
 }
@@ -30,6 +31,15 @@ object UserRepository {
 
   /** Groups only a system admin may grant. */
   val PrivilegedGroups = Set("CS_SYS_ADMIN", "CS_STATE_ADMIN", "CS_SYS_OPERATOR")
+  /** Which area level each role works at. Roles not listed may have any level. */
+  val RoleLevels: Map[String, Set[String]] = Map(
+    "CS_DISTRICT_OFFICER" -> Set("DISTRICT"),
+    "CS_MANDAL_OFFICER"   -> Set("MANDAL"),
+    "CS_FIELD_OFFICER"    -> Set("VILLAGE"),
+    "CS_REVENUE_OFFICER"  -> Set("MANDAL", "VILLAGE"),
+    "CS_FARMER"           -> Set("VILLAGE"),
+  )
+  val MaxVillagesPerUser = 200
 }
 
 final case class UserRepositoryImpl(db: Db, scope: ScopeRepository, audit: AuditRepository) extends UserRepository {
@@ -41,13 +51,15 @@ final case class UserRepositoryImpl(db: Db, scope: ScopeRepository, audit: Audit
       .unless(pw.length >= 10 && pw.exists(_.isLetter) && pw.exists(_.isDigit)).unit
 
   private def scopesOf(ids: Seq[UUID]): DBIO[Map[UUID, List[ScopeDto]]] =
-    sql"""SELECT s.user_role_id, l.code, s.district_id, s.mandal_id, s.village_id,
+    // Village rows store only village_id and mandal rows only mandal_id; fill in the parents so the edit form can
+    // show district -> mandal -> villages.
+    sql"""SELECT s.user_role_id, l.code, d.id, m.id, v.id,
                  coalesce(v.name, m.name, d.name, CASE WHEN l.code = 'STATE' THEN 'Telangana' END)
           FROM user_geo_scope s
           JOIN dict_geo_level l ON l.id = s.dict_geo_level_id
-          LEFT JOIN district d ON d.id = s.district_id
-          LEFT JOIN mandal m ON m.id = s.mandal_id
           LEFT JOIN village v ON v.id = s.village_id
+          LEFT JOIN mandal m ON m.id = coalesce(s.mandal_id, v.mandal_id)
+          LEFT JOIN district d ON d.id = coalesce(s.district_id, m.district_id)
           WHERE s.user_role_id = ANY(#${uuidArray(ids)})"""
       .as[(UUID, String, Option[String], Option[String], Option[String], Option[String])]
       .map(_.groupBy(_._1).view.mapValues(_.map { case (_, level, d, m, v, name) =>
@@ -111,29 +123,67 @@ final case class UserRepositoryImpl(db: Db, scope: ScopeRepository, audit: Audit
       user <- ZIO.fromOption(rows.headOption).orElseFail(CSError.NotFound("User"))
     } yield user
 
-  private def validateScope(session: CSSession, req: CreateUserReq): Task[Unit] = {
+  /** The villages of a VILLAGE scope: the list when given, else the single villageId. */
+  private def villagesOf(villageId: Option[UUID], villageIds: Option[List[UUID]]): List[UUID] =
+    villageIds.filter(_.nonEmpty).getOrElse(villageId.toList).distinct
+
+  private def validateScope(session: CSSession, groupCode: String, level: String, districtId: Option[UUID], mandalId: Option[UUID],
+                            villages: List[UUID]): Task[Unit] = {
     def need(o: Option[UUID], name: String) = ZIO.fromOption(o).orElseFail(CSError.Validation(s"$name is required for this scope", Some(name)))
-    scope.villageIds(session).flatMap { mine =>
-      req.scopeLevel match {
-        case "STATE"    =>
-          ZIO.fail(CSError.Forbidden("Only a system administrator can grant state-wide access"))
-            .unless(session.groupCode == "CS_SYS_ADMIN").unit
-        case "DISTRICT" =>
-          need(req.districtId, "districtId").flatMap(d =>
-            db.run(sql"SELECT v.id FROM village v JOIN mandal m ON m.id = v.mandal_id WHERE m.district_id = $d".as[UUID])
-              .flatMap(vs => ZIO.fail(CSError.OutOfScope("District")).unless(vs.nonEmpty && vs.forall(mine.contains)).unit),
-          )
-        case "MANDAL"   =>
-          need(req.mandalId, "mandalId").flatMap(m =>
-            db.run(Tables.Village.filter(_.mandalId === m).map(_.id).result)
-              .flatMap(vs => ZIO.fail(CSError.OutOfScope("Mandal")).unless(vs.nonEmpty && vs.forall(mine.contains)).unit),
-          )
-        case "VILLAGE"  =>
-          need(req.villageId, "villageId").flatMap(v => ZIO.fail(CSError.OutOfScope("Village")).unless(mine.contains(v)).unit)
-        case other      => ZIO.fail(CSError.Validation(s"Unknown scope level $other", Some("scopeLevel")))
+    val allowed = UserRepository.RoleLevels.get(groupCode)
+    ZIO.fail(CSError.Validation(s"This role works at ${allowed.map(_.mkString(" or ").toLowerCase).getOrElse("")} level, not ${level.toLowerCase}", Some("scopeLevel")))
+      .when(allowed.exists(a => !a.contains(level))) *>
+      scope.villageIds(session).flatMap { mine =>
+        level match {
+          case "STATE"    =>
+            ZIO.fail(CSError.Forbidden("Only a system administrator can grant state-wide access"))
+              .unless(session.groupCode == "CS_SYS_ADMIN").unit
+          case "DISTRICT" =>
+            need(districtId, "districtId").flatMap(d =>
+              db.run(sql"SELECT v.id FROM village v JOIN mandal m ON m.id = v.mandal_id WHERE m.district_id = $d".as[UUID])
+                .flatMap(vs => ZIO.fail(CSError.OutOfScope("District")).unless(vs.nonEmpty && vs.forall(mine.contains)).unit),
+            )
+          case "MANDAL"   =>
+            need(mandalId, "mandalId").flatMap(m =>
+              db.run(Tables.Village.filter(_.mandalId === m).map(_.id).result)
+                .flatMap(vs => ZIO.fail(CSError.OutOfScope("Mandal")).unless(vs.nonEmpty && vs.forall(mine.contains)).unit),
+            )
+          case "VILLAGE"  =>
+            ZIO.fail(CSError.Validation("Choose at least one village", Some("villageIds"))).when(villages.isEmpty) *>
+              ZIO.fail(CSError.Validation(s"At most ${UserRepository.MaxVillagesPerUser} villages", Some("villageIds")))
+                .when(villages.size > UserRepository.MaxVillagesPerUser) *>
+              ZIO.fail(CSError.OutOfScope("Village")).unless(villages.forall(mine.contains)).unit
+          case other      => ZIO.fail(CSError.Validation(s"Unknown scope level $other", Some("scopeLevel")))
+        }
       }
-    }
   }
+
+  /** One user_geo_scope row per district / mandal, or one per village for a village cluster. */
+  private def scopeRows(userId: UUID, levelId: UUID, level: String, districtId: Option[UUID], mandalId: Option[UUID], villages: List[UUID]) =
+    level match {
+      case "VILLAGE" => villages.map(v => Tables.UserGeoScopeRow(UUID.randomUUID(), userId, levelId, None, None, Some(v)))
+      case _         => List(Tables.UserGeoScopeRow(UUID.randomUUID(), userId, levelId,
+                          districtId.filter(_ => level == "DISTRICT"), mandalId.filter(_ => level == "MANDAL"), None))
+    }
+
+  override def setScope(session: CSSession, req: SetUserScopeReq): Task[UserSummary] =
+    for {
+      existing <- get(session, req.userId)
+      _        <- ZIO.fail(CSError.Validation("A farmer's village is set from the farmer record, not here")).when(existing.groupCode == "CS_FARMER")
+      _        <- ZIO.fail(CSError.Forbidden("Only a system administrator can change this user's area"))
+                    .when(UserRepository.PrivilegedGroups.contains(existing.groupCode) && session.groupCode != "CS_SYS_ADMIN")
+      villages  = villagesOf(None, req.villageIds)
+      _        <- validateScope(session, existing.groupCode, req.scopeLevel, req.districtId, req.mandalId, villages)
+      _        <- db.tx(for {
+                    levelId <- Dict.id(Dict.GeoLevel, req.scopeLevel)
+                    _       <- Tables.UserGeoScope.filter(_.userRoleId === req.userId).delete
+                    _       <- Tables.UserGeoScope ++= scopeRows(req.userId, levelId, req.scopeLevel, req.districtId, req.mandalId, villages)
+                    _       <- audit.action(session, "USER_SCOPE_SET", "user_role", Some(req.userId),
+                                 Json.obj("from" -> Json.fromString(existing.scopes.map(x => s"${x.level}:${x.name.getOrElse("")}").mkString(", ")),
+                                   "level" -> Json.fromString(req.scopeLevel), "villages" -> Json.fromInt(villages.size)))
+                  } yield ())
+      updated  <- get(session, req.userId)
+    } yield updated
 
   override def create(session: CSSession, req: CreateUserReq): Task[UserSummary] = {
     val isFarmer = req.groupCode == "CS_FARMER"
@@ -146,7 +196,8 @@ final case class UserRepositoryImpl(db: Db, scope: ScopeRepository, audit: Audit
                     .when(phone.exists(p => !phonePattern.matches(p)) || (isFarmer && phone.isEmpty))
       _        <- ZIO.fail(CSError.Validation("Farmers must be created with VILLAGE scope", Some("scopeLevel")))
                     .when(isFarmer && req.scopeLevel != "VILLAGE")
-      _        <- validateScope(session, req)
+      villages  = villagesOf(req.villageId, req.villageIds)
+      _        <- validateScope(session, req.groupCode, req.scopeLevel, req.districtId, req.mandalId, villages)
       username  = (if (isFarmer) s"farmer.${phone.get.stripPrefix("+91")}" else req.username.getOrElse("")).trim.toLowerCase
       _        <- ZIO.fail(CSError.Validation("Username is required (letters, digits, . _ -)", Some("username")))
                     .unless(username.matches("^[a-z0-9._-]{3,40}$"))
@@ -162,12 +213,9 @@ final case class UserRepositoryImpl(db: Db, scope: ScopeRepository, audit: Audit
                                  req.language.getOrElse("te"), now(), now())
                     _       <- Tables.UserRole += Tables.UserRoleRow(userId, username, pwHash, groupId, personId, true, None, now())
                     _       <- if (isFarmer)
-                                 Tables.Farmer += Tables.FarmerRow(UUID.randomUUID(), personId, Some(userId), req.villageId, false, now())
+                                 (Tables.Farmer += Tables.FarmerRow(UUID.randomUUID(), personId, Some(userId), villages.headOption, false, now())).map(_ => ())
                                else
-                                 Tables.UserGeoScope += Tables.UserGeoScopeRow(UUID.randomUUID(), userId, levelId,
-                                   req.districtId.filter(_ => req.scopeLevel == "DISTRICT"),
-                                   req.mandalId.filter(_ => req.scopeLevel == "MANDAL"),
-                                   req.villageId.filter(_ => req.scopeLevel == "VILLAGE"))
+                                 (Tables.UserGeoScope ++= scopeRows(userId, levelId, req.scopeLevel, req.districtId, req.mandalId, villages)).map(_ => ())
                     _       <- audit.action(session, "USER_CREATE", "user_role", Some(userId),
                                  Json.obj("username" -> Json.fromString(username), "group" -> Json.fromString(req.groupCode)))
                   } yield ())

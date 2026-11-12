@@ -36,6 +36,8 @@ final case class FeatureWrite(
   eviMean: Option[BigDecimal],
   extra: Option[Json],
   qualityOk: Boolean,
+  vvMeanDb: Option[BigDecimal] = None, // Sentinel-1 rows: mean backscatter over the parcel, dB
+  vhMeanDb: Option[BigDecimal] = None,
 )
 final case class FeatureWriteResult(written: Int)
 
@@ -55,11 +57,38 @@ final case class FeaturePoint(
   eviMean: Option[BigDecimal],
   extra: Option[Json],
   qualityOk: Boolean,
+  vvMeanDb: Option[BigDecimal],
+  vhMeanDb: Option[BigDecimal],
 )
 
-/** Training labels come only from field evidence (officer / supervisor), optionally farmer-confirmed. Never from predictions. */
-final case class LabelReq(seasonIds: Option[List[UUID]], includeFarmerConfirmed: Option[Boolean])
+/** Training labels come from field evidence (officer / supervisor), optionally past-season department records
+  * (crop_record, source RECORD) and farmer-confirmed crops. Never from predictions. */
+final case class LabelReq(seasonIds: Option[List[UUID]], includeFarmerConfirmed: Option[Boolean], includeRecords: Option[Boolean] = None)
 final case class TrainingLabel(parcelId: UUID, villageId: UUID, seasonId: UUID, cropCode: String, source: String)
+
+/** How close the verified labels are to what `train.py` needs. Counts use the same "latest, most trusted decision per
+  * parcel and season" rule as ml/labels. Thresholds mirror CropSakshiML/cropsakshi_ml/train.py - keep them in sync. */
+final case class CropReadiness(cropCode: String, officerVerified: Int, fromRecords: Int, farmerConfirmed: Int, villages: Int,
+                               villagesWithRecords: Int, villagesWithFarmer: Int)
+final case class TrainingReadiness(
+  minPerCrop: Int,
+  minVillages: Int,
+  releaseMacroF1: BigDecimal,
+  releaseMinRecall: BigDecimal,
+  officerVerified: Int,       // fields verified by an AEO or supervisor
+  fromRecords: Int,           // fields labelled only by an imported past-season record (usable with --include-records)
+  farmerConfirmed: Int,       // fields only the farmer confirmed (usable with --include-farmer-confirmed)
+  villages: Int,
+  villagesWithRecords: Int,   // officer + records
+  villagesWithFarmer: Int,    // officer + records + farmer
+  cropsReady: Int,
+  cropsReadyWithRecords: Int,
+  cropsReadyWithFarmer: Int,
+  ready: Boolean,
+  readyWithRecords: Boolean,
+  readyWithFarmer: Boolean,
+  crops: List[CropReadiness],
+)
 
 final case class ModelRegister(
   name: String,
@@ -87,3 +116,19 @@ final case class JobDto(
   startedAt: Option[Instant],
   finishedAt: Option[Instant],
 )
+
+/** Starting ML work from the web: the backend forwards to the geo/ML service (CropSakshiML `serve`). */
+final case class MlServiceStatus(configured: Boolean, reachable: Boolean, busy: Boolean, message: String)
+final case class SeasonRunReq(seasonId: UUID, villageIds: Option[List[UUID]], reprocess: Option[Boolean], predict: Option[Boolean])
+final case class TrainRunReq(seasonIds: Option[List[UUID]], includeRecords: Option[Boolean], includeFarmerConfirmed: Option[Boolean])
+/** In-memory progress of one run in the ML service (lost if it restarts; the durable record is processing_job). */
+final case class MlRun(id: String, kind: String, state: String, startedAt: Option[String], finishedAt: Option[String],
+                       error: Option[String], result: Option[Json])
+
+/** One stress alert from the ML service (see CropSakshiML stress.py). */
+/** One area-wide drop from the ML service: most growing fields of one crop in a village fell on the same image. */
+final case class AreaStressWrite(villageId: UUID, seasonId: UUID, cropCode: String, observedOn: String, fieldsSeen: Int, fieldsDropped: Int,
+                                 medianBefore: Option[BigDecimal], medianNow: Option[BigDecimal], comparisonBasis: Option[String])
+
+final case class StressWrite(parcelId: UUID, seasonId: UUID, observationId: UUID, metric: String, observedValue: Option[BigDecimal],
+                             expectedValue: Option[BigDecimal], zScore: Option[BigDecimal], comparisonBasis: Option[String])

@@ -1,97 +1,16 @@
-import { Box, Button, Checkbox, Dialog, DialogActions, DialogContent, DialogTitle, FormControlLabel, List, ListItemButton, ListItemText, MenuItem, Stack, Switch, TextField, Typography } from "@mui/material";
+import { Box, Button, Checkbox, Divider, LinearProgress, Dialog, DialogActions, DialogContent, DialogTitle, FormControlLabel, List, ListItemButton, ListItemText, MenuItem, Stack, Switch, TextField, Typography } from "@mui/material";
 import { DataGrid, GridColDef, GridPaginationModel } from "@mui/x-data-grid";
-import { useEffect, useState } from "react";
-import { DictionaryActions, GeographyActions, PermissionActions, PredictionActions, SatelliteActions, UserActions } from "../../api/actions/Actions";
-import { AuditEntry, CreateUserReq, DictionaryEntry, GeoUnit, JobDto, UserSummary } from "../../api/Types";
+import { useCallback, useEffect, useState } from "react";
+import { DictionaryActions, PermissionActions, PredictionActions, SatelliteActions } from "../../api/actions/Actions";
+import { AuditEntry, DictionaryEntry, JobDto, TrainingReadiness } from "../../api/Types";
 import { Chip } from "@mui/material";
 import { INK, STATUS } from "../Common/viz";
 import { useApp } from "../../context/AppContext";
 import { useAuth } from "../../context/AuthContext";
 import { useNotify } from "../../context/NotifyContext";
 import { useLoad } from "../Common/useLoad";
-
-export function UsersTile() {
-    const { t, label, refreshKey, refresh } = useApp();
-    const { has } = useAuth();
-    const notify = useNotify();
-    const [page, setPage] = useState<GridPaginationModel>({ page: 0, pageSize: 25 });
-    const [search, setSearch] = useState("");
-    const [creating, setCreating] = useState(false);
-    const { data, loading } = useLoad(() => UserActions.list({ search: search || undefined }, page.pageSize, page.page * page.pageSize), [search, page, refreshKey]);
-    const toggleActive = (u: UserSummary) =>
-        UserActions.update({ id: u.id, fullName: u.fullName, fullNameTe: u.fullNameTe, phone: u.phone, email: u.email, language: u.language, active: !u.active })
-            .then(r => { notify.success(r.message); refresh(); }).catch(notify.error);
-    const cols: GridColDef<UserSummary>[] = [
-        { field: "fullName", headerName: t("fullName"), flex: 1, minWidth: 160 },
-        { field: "username", headerName: t("username"), width: 170 },
-        { field: "groupCode", headerName: t("role"), width: 200, valueGetter: p => label("CS_PERMISSION_GROUP", p.value) },
-        { field: "scopes", headerName: t("scope"), width: 200, valueGetter: p => p.row.scopes.map(s => `${s.level}: ${s.name ?? ""}`).join(", ") },
-        { field: "phone", headerName: t("phone"), width: 140 },
-        { field: "active", headerName: t("active"), width: 90, renderCell: p => <Switch size="small" checked={p.value} disabled={!has("CS_EDIT_USER")} onChange={() => toggleActive(p.row)} /> },
-    ];
-    return (
-        <Box sx={{ width: "100%", display: "flex", flexDirection: "column" }}>
-            <Stack direction="row" spacing={1} sx={{ p: 1 }}>
-                <TextField size="small" label={t("search")} value={search} onChange={e => setSearch(e.target.value)} />
-                {has("CS_EDIT_USER") && <Button variant="contained" onClick={() => setCreating(true)}>{t("newUser")}</Button>}
-            </Stack>
-            <DataGrid sx={{ border: 0 }} rows={data?.payload ?? []} columns={cols} loading={loading} density="compact"
-                paginationMode="server" rowCount={data?.totalCount ?? 0} paginationModel={page} onPaginationModelChange={setPage} pageSizeOptions={[25, 50]} />
-            {creating && <CreateUserDialog onClose={c => { setCreating(false); if (c) refresh(); }} />}
-        </Box>
-    );
-}
-
-function CreateUserDialog({ onClose }: { onClose: (changed: boolean) => void }) {
-    const { t, dict, label } = useApp();
-    const notify = useNotify();
-    const [form, setForm] = useState<CreateUserReq>({ fullName: "", groupCode: "CS_FIELD_OFFICER", scopeLevel: "VILLAGE", language: "te" });
-    const [districts, setDistricts] = useState<GeoUnit[]>([]);
-    const [mandals, setMandals] = useState<GeoUnit[]>([]);
-    const [villages, setVillages] = useState<GeoUnit[]>([]);
-    useEffect(() => { GeographyActions.districts().then(r => setDistricts(r.payload)).catch(notify.error); }, [notify.error]);
-    useEffect(() => { if (form.districtId) GeographyActions.mandals(form.districtId).then(r => setMandals(r.payload)).catch(notify.error); }, [form.districtId, notify.error]);
-    useEffect(() => { if (form.mandalId) GeographyActions.villages(form.mandalId).then(r => setVillages(r.payload)).catch(notify.error); }, [form.mandalId, notify.error]);
-    const isFarmer = form.groupCode === "CS_FARMER";
-    const set = (k: keyof CreateUserReq) => (e: React.ChangeEvent<HTMLInputElement>) => setForm(f => ({ ...f, [k]: e.target.value || undefined }));
-    const submit = () => UserActions.create({ ...form, scopeLevel: isFarmer ? "VILLAGE" : form.scopeLevel })
-        .then(r => { notify.success(r.message); onClose(true); }).catch(notify.error);
-    return (
-        <Dialog open onClose={() => onClose(false)} fullWidth maxWidth="sm">
-            <DialogTitle>{t("newUser")}</DialogTitle>
-            <DialogContent>
-                <Stack spacing={2} sx={{ mt: 1 }}>
-                    <TextField select label={t("role")} value={form.groupCode} onChange={set("groupCode")}>
-                        {(dict.CS_PERMISSION_GROUP ?? []).map(g => <MenuItem key={g.code} value={g.code}>{label("CS_PERMISSION_GROUP", g.code)}</MenuItem>)}
-                    </TextField>
-                    <TextField label={t("fullName")} value={form.fullName} onChange={set("fullName")} required />
-                    <TextField label={`${t("fullName")} (తెలుగు)`} value={form.fullNameTe ?? ""} onChange={set("fullNameTe")} />
-                    <TextField label={t("phone")} value={form.phone ?? ""} onChange={set("phone")} required={isFarmer} placeholder="+919876543210" />
-                    {!isFarmer && <>
-                        <TextField label={t("username")} value={form.username ?? ""} onChange={set("username")} required />
-                        <TextField label={t("password")} type="password" value={form.password ?? ""} onChange={set("password")} required helperText="10+ characters with a letter and a digit" />
-                        <TextField select label={t("scope")} value={form.scopeLevel} onChange={set("scopeLevel")}>
-                            {["STATE", "DISTRICT", "MANDAL", "VILLAGE"].map(l => <MenuItem key={l} value={l}>{label("CS_GEO_LEVEL", l)}</MenuItem>)}
-                        </TextField>
-                    </>}
-                    {(isFarmer || form.scopeLevel !== "STATE") && (
-                        <TextField select label="District" value={form.districtId ?? ""} onChange={set("districtId")}>
-                            {districts.map(d => <MenuItem key={d.id} value={d.id}>{d.name}</MenuItem>)}
-                        </TextField>)}
-                    {(isFarmer || ["MANDAL", "VILLAGE"].includes(form.scopeLevel)) && (
-                        <TextField select label="Mandal" value={form.mandalId ?? ""} onChange={set("mandalId")} disabled={!form.districtId}>
-                            {mandals.map(d => <MenuItem key={d.id} value={d.id}>{d.name}</MenuItem>)}
-                        </TextField>)}
-                    {(isFarmer || form.scopeLevel === "VILLAGE") && (
-                        <TextField select label={t("village")} value={form.villageId ?? ""} onChange={set("villageId")} disabled={!form.mandalId}>
-                            {villages.map(d => <MenuItem key={d.id} value={d.id}>{d.name}</MenuItem>)}
-                        </TextField>)}
-                </Stack>
-            </DialogContent>
-            <DialogActions><Button onClick={() => onClose(false)}>{t("cancel")}</Button><Button variant="contained" onClick={submit}>{t("save")}</Button></DialogActions>
-        </Dialog>
-    );
-}
+import { MlRunPanel } from "./MlRunPanel";
+import { tr } from "../../i18n/tr";
 
 export function RolesTile() {
     const { lang } = useApp();
@@ -120,7 +39,7 @@ export function RolesTile() {
                 ))}
             </List>
             <Box sx={{ flex: 1, p: 1, overflow: "auto", columns: "260px" }}>
-                {!groupId && <Typography sx={{ color: "text.secondary" }}>Select a role</Typography>}
+                {!groupId && <Typography sx={{ color: "text.secondary" }}>{tr("Select a role")}</Typography>}
                 {groupId && (all.data ?? []).map(p => (
                     <FormControlLabel key={p.id} sx={{ display: "flex", breakInside: "avoid" }} label={<span title={p.code}>{p.displayName}</span>}
                         control={<Checkbox size="small" checked={granted.has(p.id)} disabled={!has("CS_EDIT_PERMISSIONS")} onChange={() => toggle(p.id)} />} />
@@ -146,19 +65,19 @@ export function DictionaryTile() {
         op.then(r => { notify.success(r.message); setEdit(null); setReload(x => x + 1); }).catch(notify.error);
     };
     const cols: GridColDef<DictionaryEntry>[] = [
-        { field: "code", headerName: "Code", width: 170 },
-        { field: "displayName", headerName: "English", flex: 1 },
+        { field: "code", headerName: tr("Code"), width: 170 },
+        { field: "displayName", headerName: tr("English"), flex: 1 },
         { field: "displayNameTe", headerName: "తెలుగు", flex: 1 },
-        { field: "sortOrder", headerName: "Order", width: 80 },
-        { field: "active", headerName: "Active", width: 80, type: "boolean" },
+        { field: "sortOrder", headerName: tr("Order"), width: 80 },
+        { field: "active", headerName: tr("Active"), width: 80, type: "boolean" },
     ];
     return (
         <Box sx={{ width: "100%", display: "flex", flexDirection: "column" }}>
             <Stack direction="row" spacing={1} sx={{ p: 1 }}>
-                <TextField size="small" select label="Dictionary" value={typeCode} onChange={e => setTypeCode(e.target.value)} sx={{ minWidth: 260 }}>
+                <TextField size="small" select label={tr("Dictionary")} value={typeCode} onChange={e => setTypeCode(e.target.value)} sx={{ minWidth: 260 }}>
                     {(types.data ?? []).map(d => <MenuItem key={d.code} value={d.code}>{d.displayName ?? d.code}</MenuItem>)}
                 </TextField>
-                {has("CS_EDIT_DICTIONARY") && <Button variant="contained" onClick={() => setEdit({ active: true, sortOrder: 100 })}>Add</Button>}
+                {has("CS_EDIT_DICTIONARY") && <Button variant="contained" onClick={() => setEdit({ active: true, sortOrder: 100 })}>{tr("Add")}</Button>}
             </Stack>
             <DataGrid sx={{ border: 0 }} rows={entries.data ?? []} columns={cols} loading={entries.loading} density="compact" hideFooter
                 onRowClick={p => has("CS_EDIT_DICTIONARY") && setEdit(p.row)} />
@@ -167,14 +86,14 @@ export function DictionaryTile() {
                     <DialogTitle>{edit.id ? "Edit entry" : "New entry"}</DialogTitle>
                     <DialogContent>
                         <Stack spacing={2} sx={{ mt: 1 }}>
-                            <TextField label="Code" value={edit.code ?? ""} disabled={!!edit.id} onChange={e => setEdit({ ...edit, code: e.target.value })} />
-                            <TextField label="English" value={edit.displayName ?? ""} onChange={e => setEdit({ ...edit, displayName: e.target.value })} />
+                            <TextField label={tr("Code")} value={edit.code ?? ""} disabled={!!edit.id} onChange={e => setEdit({ ...edit, code: e.target.value })} />
+                            <TextField label={tr("English")} value={edit.displayName ?? ""} onChange={e => setEdit({ ...edit, displayName: e.target.value })} />
                             <TextField label="తెలుగు" value={edit.displayNameTe ?? ""} onChange={e => setEdit({ ...edit, displayNameTe: e.target.value })} />
-                            <TextField label="Order" type="number" value={edit.sortOrder ?? 0} onChange={e => setEdit({ ...edit, sortOrder: Number(e.target.value) })} />
-                            {edit.id && <FormControlLabel control={<Switch checked={edit.active ?? true} onChange={e => setEdit({ ...edit, active: e.target.checked })} />} label="Active" />}
+                            <TextField label={tr("Order")} type="number" value={edit.sortOrder ?? 0} onChange={e => setEdit({ ...edit, sortOrder: Number(e.target.value) })} />
+                            {edit.id && <FormControlLabel control={<Switch checked={edit.active ?? true} onChange={e => setEdit({ ...edit, active: e.target.checked })} />} label={tr("Active")} />}
                         </Stack>
                     </DialogContent>
-                    <DialogActions><Button onClick={() => setEdit(null)}>Cancel</Button><Button variant="contained" onClick={save}>Save</Button></DialogActions>
+                    <DialogActions><Button onClick={() => setEdit(null)}>{tr("Cancel")}</Button><Button variant="contained" onClick={save}>{tr("Save")}</Button></DialogActions>
                 </Dialog>
             )}
         </Box>
@@ -185,11 +104,11 @@ export function AuditTile() {
     const [page, setPage] = useState<GridPaginationModel>({ page: 0, pageSize: 50 });
     const { data, loading } = useLoad(() => PermissionActions.audit(undefined, page.pageSize, page.page * page.pageSize), [page]);
     const cols: GridColDef<AuditEntry>[] = [
-        { field: "occurredAt", headerName: "When", width: 180, valueFormatter: p => new Date(p.value as string).toLocaleString("en-IN") },
-        { field: "actorName", headerName: "Who", width: 180 },
-        { field: "action", headerName: "Action", width: 180 },
-        { field: "entity", headerName: "Entity", width: 150 },
-        { field: "detail", headerName: "Detail", flex: 1, valueGetter: p => JSON.stringify(p.value) },
+        { field: "occurredAt", headerName: tr("When"), width: 180, valueFormatter: p => new Date(p.value as string).toLocaleString("en-IN") },
+        { field: "actorName", headerName: tr("Who"), width: 180 },
+        { field: "action", headerName: tr("Action"), width: 180 },
+        { field: "entity", headerName: tr("Entity"), width: 150 },
+        { field: "detail", headerName: tr("Detail"), flex: 1, valueGetter: p => JSON.stringify(p.value) },
     ];
     return <DataGrid sx={{ border: 0, width: "100%" }} rows={data?.payload ?? []} columns={cols} loading={loading} density="compact"
         paginationMode="server" rowCount={data?.totalCount ?? 0} paginationModel={page} onPaginationModelChange={setPage} pageSizeOptions={[50, 100]} />;
@@ -206,10 +125,62 @@ const summarise = (j: JobDto) => {
 };
 
 /** Geo/ML processing runs recorded by CropSakshiML (processing_job) and the registered model versions. */
+/** Training readiness: are there enough labelled crops to train a model? Labels grow through fieldwork (AEO inspections,
+ *  MAO resolutions), imported past-season records and farmer confirmations - satellite runs never add any.
+ *  Three tiers, each including the one before; release is always graded on the officer-verified fields only. */
+function TrainingReadinessCard({ r }: { r: TrainingReadiness }) {
+    const { label } = useApp();
+    const line = (text: string, ok: boolean) => (
+        <Stack direction="row" spacing={0.75} alignItems="center">
+            <Box component="span" sx={{ width: 8, height: 8, borderRadius: "50%", bgcolor: ok ? STATUS.good : STATUS.neutral, flexShrink: 0 }} />
+            <Typography variant="caption">{text}</Typography>
+        </Stack>
+    );
+    const headline = r.ready ? "Ready to train on verified fields"
+        : r.readyWithRecords ? "Ready if past crop records are included (--include-records)"
+        : r.readyWithFarmer ? "Ready only if records and farmer confirmations are included"
+        : "Not enough labelled fields yet";
+    return (
+        <Box sx={{ pb: 1.5 }}>
+            <Typography variant="overline" sx={{ color: INK.secondary }}>{tr("Training readiness")}</Typography>
+            <Typography variant="body2" sx={{ fontWeight: 600 }}>{headline}</Typography>
+            <Typography variant="caption" component="div" sx={{ color: INK.secondary, mb: 1 }}>
+                {r.officerVerified} field(s) verified by AEO/MAO in {r.villages} village(s) · {r.fromRecords} more from past records · {r.farmerConfirmed} confirmed only by the farmer
+            </Typography>
+            <Stack spacing={0.25} sx={{ mb: 1 }}>
+                {line(`${r.cropsReady} of 2 crops with ≥ ${r.minPerCrop} verified fields (${r.cropsReadyWithRecords} with records)`, r.cropsReady >= 2)}
+                {line(`${r.villages} of ${r.minVillages} villages verified (${r.villagesWithRecords} with records); the model is tested on villages it hasn't seen`, r.villages >= r.minVillages)}
+            </Stack>
+            {r.crops.length === 0
+                ? <Typography variant="caption" component="div" sx={{ color: INK.muted }}>No labelled crops yet. Labels come from AEO inspections, MAO resolutions, past crop records and farmer confirmations, never from satellite runs.</Typography>
+                : r.crops.map(c => (
+                    <Box key={c.cropCode} sx={{ mb: 0.75 }}>
+                        <Stack direction="row" justifyContent="space-between">
+                            <Typography variant="caption" sx={{ fontWeight: 600 }}>{label("CS_CROP", c.cropCode)}</Typography>
+                            <Typography variant="caption" sx={{ fontVariantNumeric: "tabular-nums" }}>
+                                {c.officerVerified}/{r.minPerCrop}{c.fromRecords ? ` (+${c.fromRecords} records)` : ""}{c.farmerConfirmed ? ` (+${c.farmerConfirmed} farmer)` : ""} · {c.villagesWithFarmer} vill.
+                            </Typography>
+                        </Stack>
+                        <LinearProgress variant="determinate" value={Math.min(100, (100 * c.officerVerified) / r.minPerCrop)} sx={{ height: 5, borderRadius: 3 }} />
+                    </Box>
+                ))}
+            <Typography variant="caption" component="div" sx={{ color: INK.muted, mt: 1 }}>
+                Minimum to run training. Records and farmer reports help the model learn, but it is released only if, on officer-verified fields in
+                villages it hasn't seen, macro-F1 ≥ {r.releaseMacroF1} and every crop's recall ≥ {r.releaseMinRecall} (with ≥ 5 verified fields per crop).
+            </Typography>
+            <Divider sx={{ mt: 1.5 }} />
+        </Box>
+    );
+}
+
 export function JobsTile() {
     const { t, label, refreshKey } = useApp();
-    const jobs = useLoad(() => SatelliteActions.jobs(undefined, 100).then(r => r.payload), [refreshKey]);
-    const models = useLoad(() => PredictionActions.models().then(r => r.payload), [refreshKey]);
+    const { has } = useAuth();
+    const [ran, setRan] = useState(0);
+    const reload = useCallback(() => setRan(x => x + 1), []);
+    const jobs = useLoad(() => SatelliteActions.jobs(undefined, 100).then(r => r.payload), [refreshKey, ran]);
+    const models = useLoad(() => (has("CS_VIEW_PREDICTION") ? PredictionActions.models().then(r => r.payload) : Promise.resolve([])), [refreshKey, ran]);
+    const readiness = useLoad(() => (has("CS_MANAGE_JOBS", "CS_TRAIN_MODEL") ? SatelliteActions.readiness().then(r => r.payload) : Promise.resolve(null)), [refreshKey, ran]);
     const cols: GridColDef<JobDto>[] = [
         { field: "createdAt", headerName: t("started"), width: 170, valueFormatter: p => fmt(p.value as string) },
         { field: "typeCode", headerName: t("type"), width: 190, valueGetter: p => label("CS_JOB_TYPE", p.value) },
@@ -222,11 +193,13 @@ export function JobsTile() {
     ];
     return (
         <Box sx={{ width: "100%", display: "flex", flexDirection: { xs: "column", md: "row" } }}>
-            <Box sx={{ flex: 1, minWidth: 0, minHeight: 300 }}>
-                <DataGrid sx={{ border: 0 }} rows={jobs.data ?? []} columns={cols} loading={jobs.loading} density="compact" pageSizeOptions={[25, 50, 100]}
+            <Box sx={{ flex: 1, minWidth: 0, minHeight: 300, display: "flex", flexDirection: "column" }}>
+                {has("CS_RUN_SATELLITE", "CS_TRAIN_MODEL") && <MlRunPanel onFinished={reload} />}
+                <DataGrid sx={{ border: 0, flex: 1, minHeight: 300 }} rows={jobs.data ?? []} columns={cols} loading={jobs.loading} density="compact" pageSizeOptions={[25, 50, 100]}
                     initialState={{ pagination: { paginationModel: { pageSize: 25 } } }} />
             </Box>
-            <Box sx={{ width: { md: 300 }, borderLeft: { md: `1px solid ${INK.grid}` }, p: 1.5, overflow: "auto" }}>
+            <Box sx={{ width: { md: 320 }, borderLeft: { md: `1px solid ${INK.grid}` }, p: 1.5, overflow: "auto" }}>
+                {readiness.data && <TrainingReadinessCard r={readiness.data} />}
                 <Typography variant="overline" sx={{ color: INK.secondary }}>{t("models")}</Typography>
                 {(models.data ?? []).map(m => (
                     <Box key={m.id} sx={{ py: 1, borderBottom: `1px solid ${INK.grid}` }}>

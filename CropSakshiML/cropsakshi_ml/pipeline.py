@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import logging
 import traceback
-from collections import defaultdict
+from collections import Counter, defaultdict
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import date, timedelta
 from typing import Callable
@@ -12,11 +12,11 @@ from typing import Callable
 from shapely.geometry import shape
 from shapely.ops import unary_union
 
-from . import classify, stac, train
+from . import classify, s1, stac, stress, train
 from .client import CropSakshiClient
 from .config import Settings
 from .extract import ParcelGeom, extract_scene
-from .phenology import compute
+from .phenology import compute, harvest_date
 
 log = logging.getLogger("cropsakshi_ml")
 PRE_SEASON_DAYS = 30
@@ -57,15 +57,54 @@ def _job(client: CropSakshiClient, type_code: str, params: dict, body: Callable[
     return result | {"jobId": job["id"]}
 
 
+def _radar_site(client: CropSakshiClient, n: int, n_sites: int, site: list[dict], geoms: list[ParcelGeom],
+                aoi: tuple[float, float, float, float], start: date, end: date, done: set, observations: dict[str, str],
+                workers: int) -> dict:
+    """Sentinel-1 for one site: one relative orbit (same viewing geometry every date), VV/VH per parcel in dB.
+    A failing catalogue or scene is logged and skipped - optical results for the site are already stored."""
+    res = {"found": 0, "processed": 0, "features": 0, "failed": [], "sitesFailed": []}
+    try:
+        scenes = s1.search(aoi, start, end)
+    except Exception as e:  # noqa: BLE001
+        log.warning("site %d radar search failed: %s", n, e)
+        res["sitesFailed"].append(n)
+        return res
+    todo = [r for r in scenes if any((r.scene_id, p.parcel_id) not in done for p in geoms)]
+    res["found"] = len(scenes)
+    log.info("site %d/%d: %d radar dates (orbit %s), %d to process", n, n_sites, len(scenes),
+             scenes[0].relative_orbit if scenes else "-", len(todo))
+    with ThreadPoolExecutor(max_workers=workers) as pool:
+        futures = {pool.submit(s1.extract_scene, r, geoms, aoi): r for r in todo}
+        for fut in as_completed(futures):
+            r = futures[fut]
+            try:
+                rows = fut.result()
+            except Exception as e:  # noqa: BLE001 - one bad scene must not sink the season
+                log.warning("radar scene %s failed: %s", r.scene_id, e)
+                res["failed"].append(r.scene_id)
+                continue
+            if r.scene_id not in observations:
+                observations[r.scene_id] = client.upsert_observation({
+                    "sourceCode": "S1_RTC", "sceneId": r.scene_id, "acquiredAt": r.acquired_at.isoformat(),
+                    "cloudCoverPct": None, "footprint": r.footprint, "assetUri": r.vv_href.rsplit("/", 1)[0],
+                    "metadata": {"relativeOrbit": r.relative_orbit, "stac": s1.PC_STAC, "collection": s1.COLLECTION},
+                })
+            if rows:
+                res["features"] += client.write_features([x | {"observationId": observations[r.scene_id]} for x in rows])
+            res["processed"] += 1
+    return res
+
+
 def ingest(settings: Settings, client: CropSakshiClient, season_id: str, village_ids: list[str] | None,
            until: date | None = None, reprocess: bool = False) -> dict:
-    """Find Sentinel-2 scenes for the season, compute parcel statistics, store them.
+    """Find Sentinel-2 (optical) and, unless CS_ML_RADAR=0, Sentinel-1 (radar) scenes for the season, compute parcel
+    statistics, store them. Radar sees through monsoon cloud, when paddy transplanting floods happen.
     Already-stored scene/parcel pairs are skipped unless reprocess=True (e.g. after an extraction fix)."""
     season = _season(client, season_id)
     start = date.fromisoformat(season["startDate"]) - timedelta(days=PRE_SEASON_DAYS)
     end = min(date.fromisoformat(season["endDate"]), until or date.today())
     params = {"seasonId": season_id, "villageIds": village_ids, "from": start.isoformat(), "to": end.isoformat(),
-              "reprocess": reprocess}
+              "reprocess": reprocess, "radar": settings.radar}
 
     def body() -> dict:
         parcels = client.parcels(village_ids)
@@ -75,6 +114,7 @@ def ingest(settings: Settings, client: CropSakshiClient, season_id: str, village
         sites = clusters(parcels)
         found, processed, written, failed, failed_sites = 0, 0, 0, [], []
         observations: dict[str, str] = {}
+        radar: dict = {}
         for n, site in enumerate(sites, 1):
             aoi = _aoi(site)
             geoms = [ParcelGeom(p["id"], p["geojson"]) for p in site]
@@ -107,8 +147,18 @@ def ingest(settings: Settings, client: CropSakshiClient, season_id: str, village
                     if rows:
                         written += client.write_features([r | {"observationId": observations[scene.scene_id]} for r in rows])
                     processed += 1
-        return {"parcels": len(parcels), "sites": len(sites), "scenesFound": found, "scenesProcessed": processed,
-                "scenesFailed": failed[:50], "sitesFailed": failed_sites, "features": written}
+            if settings.radar:
+                r = _radar_site(client, n, len(sites), site, geoms, aoi, start, end, done, observations, settings.workers)
+                for k, v in r.items():
+                    radar[k] = radar.get(k, 0) + v if isinstance(v, int) else radar.get(k, []) + v
+                written += r["features"]
+        out = {"parcels": len(parcels), "sites": len(sites), "scenesFound": found, "scenesProcessed": processed,
+               "scenesFailed": failed[:50], "sitesFailed": failed_sites, "features": written}
+        if settings.radar:
+            out |= {"radarScenesFound": radar.get("found", 0), "radarScenesProcessed": radar.get("processed", 0),
+                    "radarFeatures": radar.get("features", 0), "radarScenesFailed": radar.get("failed", [])[:50],
+                    "radarSitesFailed": radar.get("sitesFailed", [])}
+        return out
 
     return _job(client, "FEATURE_EXTRACTION", params, body)
 
@@ -133,12 +183,26 @@ def predict(settings: Settings, client: CropSakshiClient, season_id: str, villag
         by_parcel: dict[str, list[dict]] = defaultdict(list)
         for f in client.series(season_id, [p["id"] for p in parcels]):
             by_parcel[f["parcelId"]].append(f)
-        records = [classify.decide(model, compute(by_parcel.get(p["id"], []), start, end, cutoff), parcel_id=p["id"],
-                                   season_id=season_id, cutoff=cutoff, is_illustrative=bool(p["isDemo"]))
+        phs = {p["id"]: compute(by_parcel.get(p["id"], []), start, end, cutoff) for p in parcels}
+        records = [classify.decide(model, phs[p["id"]], parcel_id=p["id"], season_id=season_id, cutoff=cutoff,
+                                   is_illustrative=bool(p["isDemo"]))
                    for p in parcels]
         if not records:
             return {"parcels": 0}
         res = client.write_predictions(records)
+        # Stress alerts on the same evidence: growing fields that dropped abnormally on a recent image.
+        contexts = []
+        for p, r in zip(parcels, records):
+            ph, crop = phs[p["id"]], r.get("cropCode")
+            g = ph.features.get("greenup_day")
+            greenup = start + timedelta(days=int(g)) if g == g and g is not None and g < (end - start).days else None
+            harvest, observed = harvest_date(ph, crop) if ph.sufficient else (None, False)
+            contexts.append(stress.FieldContext(p["id"], p["villageId"], crop, greenup, harvest, observed))
+        alerts = stress.detect(contexts, by_parcel, season_id, cutoff)
+        stress_written = client.write_stress(alerts) if alerts else 0
+        # Area-wide drops: most same-crop fields of a village falling together on one image.
+        area_alerts = stress.detect_area(contexts, by_parcel, season_id, cutoff)
+        area_written = client.write_area_stress(area_alerts) if area_alerts else 0
         by_status: dict[str, int] = defaultdict(int)
         by_crop: dict[str, int] = defaultdict(int)
         for r in records:
@@ -146,16 +210,23 @@ def predict(settings: Settings, client: CropSakshiClient, season_id: str, villag
             if r["cropCode"]:
                 by_crop[r["cropCode"]] += 1
         return {"parcels": len(parcels), "written": res["written"], "reviewTasksCreated": res["reviewTasksCreated"],
-                "byStatus": dict(by_status), "byCrop": dict(by_crop)}
+                "byStatus": dict(by_status), "byCrop": dict(by_crop), "stressAlerts": len(alerts),
+                "stressAlertsNew": stress_written, "areaAlerts": len(area_alerts), "areaAlertsNew": area_written}
 
     return _job(client, "PREDICTION", params, body)
 
 
+def _describe(ts) -> str:
+    counts = Counter(ts.sources.tolist()) if ts.sources is not None else Counter({"FIELD_OFFICER": len(ts.y)})
+    names = {"SUPERVISOR": "supervisor", "FIELD_OFFICER": "officer", "RECORD": "past record", "FARMER": "farmer-confirmed"}
+    return f"{len(ts.y)} parcels: " + ", ".join(f"{n} {names.get(k, k)}" for k, n in counts.most_common())
+
+
 def train_model(settings: Settings, client: CropSakshiClient, season_ids: list[str] | None = None,
-                include_farmer_confirmed: bool = False) -> dict:
+                include_farmer_confirmed: bool = False, include_records: bool = False) -> dict:
     seasons = {s["id"]: (date.fromisoformat(s["startDate"]), date.fromisoformat(s["endDate"]))
                for s in client.seasons(active_only=False)}
-    labels = client.labels(season_ids, include_farmer_confirmed)
+    labels = client.labels(season_ids, include_farmer_confirmed, include_records)
     series_by_season: dict[str, dict[str, list[dict]]] = defaultdict(lambda: defaultdict(list))
     by_season: dict[str, set[str]] = defaultdict(set)
     for lab in labels:
@@ -169,6 +240,6 @@ def train_model(settings: Settings, client: CropSakshiClient, season_ids: list[s
     model = client.register_model({
         "name": meta.name, "version": meta.version, "algorithm": meta.algorithm, "cropClasses": list(meta.classes),
         "isExperimental": meta.experimental, "artifactUri": path.name, "metrics": metrics,
-        "trainingData": f"{len(ts.y)} field-verified parcels" + (" incl. farmer-confirmed" if include_farmer_confirmed else ""),
+        "trainingData": _describe(ts),
     })
     return {"model": model, "path": str(path), "metrics": metrics}

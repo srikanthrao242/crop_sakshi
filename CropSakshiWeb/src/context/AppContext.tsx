@@ -2,16 +2,19 @@ import React, { PropsWithChildren, useCallback, useContext, useEffect, useMemo, 
 import { DictionaryActions, GeographyActions } from "../api/actions/Actions";
 import { DictionaryEntry, GeoUnit, Season } from "../api/Types";
 import { Lang, StringKey, strings } from "../i18n/strings";
+import { setTrLang } from "../i18n/tr";
 import { useAuth } from "./AuthContext";
 import { useNotify } from "./NotifyContext";
 
 const DICTIONARY_TYPES = ["CS_CROP", "CS_PREDICTION_STATUS", "CS_TASK_REASON", "CS_TASK_STATUS", "CS_ALERT_STATUS",
-    "CS_IRRIGATION", "CS_EVIDENCE_SOURCE", "CS_VERIFICATION_DECISION", "CS_PERMISSION_GROUP", "CS_GEO_LEVEL", "CS_PARCEL_SOURCE", "CS_JOB_TYPE", "CS_JOB_STATUS"];
+    "CS_IRRIGATION", "CS_EVIDENCE_SOURCE", "CS_VERIFICATION_DECISION", "CS_PERMISSION_GROUP", "CS_GEO_LEVEL", "CS_PARCEL_SOURCE", "CS_GEOMETRY_STATUS", "CS_JOB_TYPE", "CS_JOB_STATUS", "CS_TENURE", "CS_GENDER", "CS_LINK_SOURCE", "CS_SEASON_TYPE"];
 
 interface IAppContext {
     lang: Lang;
     toggleLang: () => void;
     t: (key: StringKey) => string;
+    /** Inline pair for one-off sentences that do not deserve a key: tx("English", "తెలుగు"). */
+    tx: (en: string, te: string) => string;
     seasons: Season[];
     season: Season | null;
     setSeasonId: (id: string) => void;
@@ -24,12 +27,15 @@ interface IAppContext {
     label: (typeCode: string, code?: string | null) => string;
     refreshKey: number;
     refresh: () => void;
+    /** Re-read the season list (after a season is created, changed or booking opened/closed). */
+    reloadSeasons: () => void;
 }
 
 const AppContext = React.createContext<IAppContext>(null as unknown as IAppContext);
 export const useApp = () => useContext(AppContext);
 
 const LANG_KEY = "cropsakshi.lang";
+const VILLAGE_KEY = "cropsakshi.village";
 
 export function AppProvider(props: PropsWithChildren) {
     const { user } = useAuth();
@@ -37,13 +43,23 @@ export function AppProvider(props: PropsWithChildren) {
     const [lang, setLang] = useState<Lang>(() => {
         try { return (localStorage.getItem(LANG_KEY) as Lang) || "en"; } catch { return "en"; }
     });
+    setTrLang(lang);
     const [seasons, setSeasons] = useState<Season[]>([]);
     const [seasonId, setSeasonId] = useState<string | null>(null);
     const [villages, setVillages] = useState<GeoUnit[]>([]);
-    const [villageId, setVillageId] = useState<string | null>(null);
+    const [villageId, setVillageIdRaw] = useState<string | null>(() => {
+        try { return localStorage.getItem(VILLAGE_KEY); } catch { return null; }
+    });
+    // Remember the village across reloads and page links (per browser only).
+    const setVillageId = useCallback((id: string | null | ((p: string | null) => string | null)) => setVillageIdRaw(prev => {
+        const next = typeof id === "function" ? id(prev) : id;
+        try { next ? localStorage.setItem(VILLAGE_KEY, next) : localStorage.removeItem(VILLAGE_KEY); } catch { /* ignore */ }
+        return next;
+    }), []);
     const [selectedParcelId, selectParcel] = useState<string | null>(null);
     const [dict, setDict] = useState<Record<string, DictionaryEntry[]>>({});
     const [refreshKey, setRefreshKey] = useState(0);
+    const [seasonsVersion, setSeasonsVersion] = useState(0);
 
     useEffect(() => {
         if (!user) return;
@@ -53,13 +69,24 @@ export function AppProvider(props: PropsWithChildren) {
                 // Default to the season whose window contains today, else the latest.
                 const today = new Date().toISOString().slice(0, 10);
                 const current = s.payload.find(x => x.startDate <= today && today <= x.endDate) ?? s.payload[0];
-                setSeasonId(prev => prev ?? current?.id ?? null);
+                // Keep the previous choice only if it is still valid for this user (it survives sign-out / sign-in as someone else).
+                setSeasonId(prev => (prev && s.payload.some(x => x.id === prev) ? prev : current?.id ?? null));
                 setVillages(v.payload);
-                setVillageId(prev => prev ?? v.payload[0]?.id ?? null);
+                // Open on a village that has survey numbers: alphabetical first is usually an empty one.
+                const firstWithParcels = v.payload.find(x => (x.parcels ?? 0) > 0) ?? v.payload[0];
+                setVillageId(prev => (prev && v.payload.some(x => x.id === prev) ? prev : firstWithParcels?.id ?? null));
                 setDict(d.payload);
             })
             .catch(notify.error);
-    }, [user, notify.error]);
+    }, [user, notify.error, setVillageId]);
+
+    useEffect(() => {
+        if (!user || seasonsVersion === 0) return;
+        GeographyActions.seasons().then(s => {
+            setSeasons(s.payload);
+            setSeasonId(prev => (prev && s.payload.some(x => x.id === prev) ? prev : s.payload[0]?.id ?? null));
+        }).catch(notify.error);
+    }, [user, seasonsVersion, notify.error]);
 
     const toggleLang = useCallback(() => setLang(l => {
         const next: Lang = l === "en" ? "te" : "en";
@@ -71,6 +98,7 @@ export function AppProvider(props: PropsWithChildren) {
         lang,
         toggleLang,
         t: (key) => strings[lang][key],
+        tx: (en, te) => (lang === "te" ? te : en),
         seasons,
         season: seasons.find(s => s.id === seasonId) ?? null,
         setSeasonId,
@@ -88,6 +116,7 @@ export function AppProvider(props: PropsWithChildren) {
         },
         refreshKey,
         refresh: () => setRefreshKey(k => k + 1),
+        reloadSeasons: () => setSeasonsVersion(v => v + 1),
     }), [lang, toggleLang, seasons, seasonId, villages, villageId, selectedParcelId, dict, refreshKey]);
 
     return <AppContext.Provider value={value}>{props.children}</AppContext.Provider>;

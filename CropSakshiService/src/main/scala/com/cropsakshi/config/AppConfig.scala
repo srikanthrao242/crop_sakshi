@@ -8,6 +8,8 @@ final case class DbConfig(url: String, user: String, password: String, poolSize:
 final case class SessionConfig(sessionExpireMinutes: Int, refreshExpireHours: Int)
 final case class OtpConfig(devMode: Boolean, ttlMinutes: Int, maxAttempts: Int)
 final case class StorageConfig(photoDir: String)
+/** The Python geo/ML service (CropSakshiML `serve`). The token is shared with it (CS_ML_SERVICE_TOKEN); never sent to browsers. */
+final case class MlServiceConfig(url: String, token: Option[String])
 
 final case class AppConfig(
   env: String,
@@ -16,6 +18,7 @@ final case class AppConfig(
   session: SessionConfig,
   otp: OtpConfig,
   storage: StorageConfig,
+  ml: MlServiceConfig,
 ) {
   def isDev: Boolean = env.equalsIgnoreCase("DEV")
 }
@@ -38,6 +41,7 @@ object AppConfig {
       session = SessionConfig(c.getInt("session.session-expire-minutes"), c.getInt("session.refresh-expire-hours")),
       otp = OtpConfig(c.getBoolean("otp.dev-mode"), c.getInt("otp.ttl-minutes"), c.getInt("otp.max-attempts")),
       storage = StorageConfig(c.getString("storage.photo-dir")),
+      ml = MlServiceConfig(c.getString("ml.url").stripSuffix("/"), Some(c.getString("ml.token").trim).filter(_.nonEmpty)),
     )
   }
 

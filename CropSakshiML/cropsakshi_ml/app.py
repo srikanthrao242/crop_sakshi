@@ -41,6 +41,7 @@ class RunRequest(BaseModel):
 class TrainRequest(BaseModel):
     seasonIds: list[str] | None = None
     includeFarmerConfirmed: bool = False
+    includeRecords: bool = False
 
 
 def _client() -> CropSakshiClient:
@@ -88,7 +89,8 @@ def run_season(req: RunRequest) -> dict:
 
 @app.post("/runs/train", dependencies=[Depends(require_token)])
 def run_train(req: TrainRequest) -> dict:
-    return _launch("train", lambda c: pipeline.train_model(settings, c, req.seasonIds, req.includeFarmerConfirmed))
+    return _launch("train", lambda c: pipeline.train_model(settings, c, req.seasonIds, req.includeFarmerConfirmed,
+                                                                         req.includeRecords))
 
 
 @app.get("/runs/{run_id}", dependencies=[Depends(require_token)])

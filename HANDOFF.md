@@ -1,13 +1,123 @@
 # CropSakshi — session handoff
 
-Read this first when resuming work (with `README.md` for run instructions and design rules).
-Last updated: 2026-11-09.
+Read this first when resuming work (with `README.md` for run instructions and design rules, `docs/FLOWS.md` for the
+learning guide). Last updated: 2026-11-11.
+
+## Resume here (TL;DR)
+
+We are doing a **"real deployment from the web UI" walkthrough**: the dev DB was wiped of all cooked/demo data and
+the user fills it step by step through the UI, as each real role would.
+
+| Step | Who | Status |
+|---|---|---|
+| 1. Geography (districts → mandals → villages) | State Admin | ✅ done — 33 districts, 439 mandals, 10,650 villages |
+| 2. Land parcels (survey numbers + boundaries) | State Admin | ✅ done — 430 research parcels (RESEARCH_FIELD / UNVERIFIED) |
+| 3. Officer accounts + jurisdictions | State Admin | ✅ done — verified by the user 2026-11-11 (views + transfer) |
+| 4. Farmers linked to survey numbers | State Admin / Revenue | ✅ done — verified by the user 2026-11-11: import 9 farmers / 12 holdings (error file 6 skipped), add + end holding in the dialog, officer views |
+| 5. Season create + open crop booking | State Admin | ✅ done — user created Kharif, Rabi, Summer 2026-27 and opened Kharif booking (2026-11-11) |
+| 6. Farmer booking → satellite run → verification → reports | all | ✅ done 2026-11-11 (see "Step 6 result") |
+
+Step 3 verification (2026-11-11): DAO sees only Nalgonda; MAO and AEO open at Chinthapally (22 / 4 villages).
+Transfer test: state.admin removed Kurmedu from `aeo.kokkirala` → 3 villages, audit `USER_SCOPE_SET` written.
+Bug fixed during it: `UserRepository.scopesOf` returned village scopes without district/mandal ids, so the edit dialog
+showed an empty area — it now derives parents (village → mandal → district).
+
+Step 6 started (2026-11-11): officer-assisted booking. `CreateBookingReq.farmerId` (optional) — officers must name a
+current holder when the parcel has several (422 otherwise); farmers always book for themselves. `ParcelFarmer.tenureCode`,
+`BookingDto.farmerId/farmerName` added (plain SQL; Tables.scala not regenerated). Web: `Tiles/BookingDialog.tsx`, "Book crop"
+button in parcel detail when the season's booking is open (defaults to the tenant). API-tested (4 cases) and test bookings
+deleted; 0 bookings in DB. Uncommitted. Deferred: cultivator rule (owner can't supersede tenant) — not in the brief.
+
+Step 6b satellite run (2026-11-11): first run on Kokkirala Gouraram (S2 only): 26 scenes, 6 PROVISIONAL (5 cotton,
+1 fallow), 4 INSUFFICIENT_DATA. Fixed: small-field sliver bug (`extract.parcel_masks` falls back to full outline when
+< MIN_VALID_PIXELS), radar added to field ingest (`pipeline._radar_site`, `s1.site_grid/parcel_backscatter/extract_scene`,
+migration `V202611110003__sentinel1_rtc.sql`, `FeatureWrite/FeaturePoint.vvMeanDb/vhMeanDb`), auto-cancel of stale
+INSUFFICIENT_DATA tasks in `writePredictions`. 26 ML tests pass. User to re-run with `--reprocess`.
+
+Training readiness (2026-11-11): `ml/training/readiness` (MlRepository.readiness, thresholds mirrored from train.py)
++ card on Processing jobs. 0 verified fields today. Crops are a dictionary: user adds BANANA, SWEET_ORANGE, MANGO,
+SUGARCANE, VEGETABLES from Administration → Dictionaries (no code change). Rules model unchanged by decision.
+Later: `DAYS_PEAK_TO_HARVEST` for new crops; plantation grouping in train.py.
+
+Challenge outcomes (2026-11-11, uncommitted): procurement tonnes < 10 shown with one decimal; insurance upload
+(`InsuranceUploadRepository`, `insurance/upload`, web `Tiles/InsuranceUpload.tsx` with SIMULATED Kokkirala sample;
+State Admin gets CS_IMPORT_DATA in `V202611110007__stress_and_insurance_upload.sql`); stress alerts from every
+prediction run (`stress.py`, `ml/stress/write`, unique field+image+metric). API-tested: upload 4 added / 3 skipped /
+2 warnings; check flags R2 VERIFIED_MISMATCH, R4 SATELLITE_MISMATCH, R6+R4 EXCEEDS_PARCEL (test rows deleted). Stress:
+0 alerts on Kokkirala all season (village-wide dip ~4 Sep held back by peer rule); 30 ML tests pass. FLOWS §13.1, §14.1.
+
+Step 6 result (2026-11-11, Kokkirala Gouraram, Kharif 2026-27): farmers answered on the phone (R1 cotton confirmed,
+R2 corrected to paddy, R5 cotton confirmed by tenant, R6 corrected to maize; satellite said fallow) → DISPUTE tasks R2, R6
++ RANDOM_AUDIT R9 → AEO inspected on the emulator (GPS set with `adb emu geo fix <lon> <lat>`): R6 maize, R2 cotton,
+R9 cotton → MAO resolved all three. Register: 3 RESOLVED, 2 FARMER_CONFIRMED, 5 AWAITING_FARMER. 0 bookings (the
+area/insurance/procurement reports use bookings, so they are nearly empty). 3 officer-verified labels (cotton 2, maize 1).
+Fixes found: mobile card showed farmer's answer over the officer decision (now "Final crop (after field check)");
+dashboard "Farmer reported" counted bookings only (now booking OR phone answer, also in crop area by source).
+Mobile dev: emulator `Medium_Phone_API_36.1`, Metro :8088, `adb reverse tcp:8081 tcp:8088`, `./gradlew installDebug`.
+
+Runs from the web (2026-11-11): Processing jobs has "Run satellite update" (CS_RUN_SATELLITE: SYS/State
+Admin/DAO) and "Train model" (CS_TRAIN_MODEL: SYS/State Admin) — migration `V202611110006__ml_runs_from_ui.sql`.
+Backend `MlServiceRepository.scala` + `MlServiceRoutes` (`ml/service/status|run-season|train|run`) forwards to the ML
+service (`AppConfig.ml`: `CS_ML_SERVICE_URL` default :9200, `CS_ML_SERVICE_TOKEN`); audit `ML_RUN_STARTED`. Web
+`Tiles/MlRunPanel.tsx` (polls every 5 s). Dev: `.env` (gitignored, token + ml.operator password), backend started with
+`set -a; . ./.env`, ML service via `scripts/dev-ml-service.sh` (both currently running in this session). Tested: busy
+409, train → NotEnoughLabels, season run on Kokkirala (10 PROVISIONAL: 9 cotton, 1 fallow). Guide FLOWS §10.1.
+
+Past crop records import (2026-11-11): migration `V202611110005__crop_record_import.sql` (table
+`crop_record`, unique parcel+season+crop, batch_id; permission CS_IMPORT_CROP_RECORD → SYS/State Admin). Backend
+`CropRecordRepository.scala` + `CropRecordRoutes` (`ml/records/import|batches|withdraw`), entity `CropRecord.scala`.
+`ml/labels` gains `includeRecords` (priority supervisor > AEO > RECORD > farmer; mixed fields < 75% main crop excluded);
+readiness has three tiers (fields `fromRecords`, `*WithRecords`). ML: `train --include-records`, `TrainRequest.includeRecords`,
+release graded on officer-verified CV rows only (`MIN_RELEASE_SUPPORT`=5, `metrics.release`, `metrics.bySource`);
+28 ML tests pass. Web `Tiles/CropRecordTiles.tsx` (Administration → Past crop records). API-tested (season-not-ended,
+unmapped Sy., unknown crop, sowing outside season, duplicate row, over-area + mixed warnings, Telugu crop name, re-import
+updates, withdraw); test rows withdrawn. **Kharif 2025-26 season created** (1 Jun – 30 Nov 2025) for past records.
+Guide: FLOWS §9.1.
+
+Evidence panel for the demo (2026-11-11): parcel panel now shows NDVI chart + **radar VV chart** (same date axis,
+grey "standing water < -18 dB" band; `Common/RadarChart.tsx`) + **"Why the model chose this crop"** (probability bars,
+reason, provisional note), with plain-language hints (en/te). Migration `V202611110004__field_officer_satellite.sql`
+grants CS_VIEW_SATELLITE to field officers (AEO). Cancelled tasks hidden in parcel panel and queue actions.
+Re-run with radar + small-field fix: all 10 parcels PROVISIONAL (9 cotton, R6 fallow), radar min VV -10..-14 dB (no
+flooding), 4 INSUFFICIENT_DATA tasks auto-cancelled.
+
+ML model selection (2026-11-11): `classify.load_model` now picks the newest **released** (non-experimental) trained
+model, else the newest trained, else the rules model; skips unreadable/outdated files; `name` filter fixed to match
+`<name>-<version>.joblib`. Test `test_load_model_prefers_newest_released_over_newer_experimental`; 22 ML tests pass.
+Training is manual (CLI `train` / `POST /runs/train`); no scheduler yet.
+
+Village picker fixes (2026-11-11): app bar opened on the alphabetically-first village (no parcels) → `GeoUnit.parcels`
+(villages endpoint) and default = first village with parcels; stale season/village dropped on user switch; picker is now a
+searchable Autocomplete (`CSAppBar.tsx` `VillagePicker`, parcels-first, ≤100 matches) — admin has 10,650 villages.
+
+Step 4 follow-ups found during the user's check (2026-11-11):
+- Holding with no "area held" counted as 0 ha in the totals, which looked like an unsaved row → web now estimates it as
+  mapped area × share, shown with "≈" (`FarmerTiles.tsx` `heldHa`/`sumHa`; uncommitted).
+- Ending a holding linked today sets `valid_to = current_date - 1`, i.e. before `valid_from` (no CHECK stops it).
+  Harmless (never current) but untidy; consider deleting a same-day link instead, or CHECK valid_to >= valid_from - 1.
+
+Step 4 (built 2026-11-11, Administration → Farmers, `admin/farmers`):
+- User's next action: sign out/in (new permissions), Farmers → Import → `data/import-samples/farmers_sample_kokkirala.csv`
+  (expect 9 new farmers, 12 holdings), then `farmers_sample_with_errors.csv` (expect 6 skipped, each with a reason), then
+  open a farmer, add/end a holding, and check officer views (MAO/AEO see them with phones partly hidden).
+- API test done and cleaned up: import 9/12, re-import → 9 updated / 12 updated, 6 error rows skipped with reasons,
+  over-area warning, farmer OTP login works (`farmer.9000000101`).
+- Phones `+9190000001xx` are made up; India has no reserved fictional range, so they must not be used once a real SMS
+  gateway replaces the dev OTP sender (OTP is only printed in the backend log today).
+
+Step 5 (built 2026-11-11, Administration → Seasons, `admin/seasons`): migration `V202611110002__season_admin.sql`
+(booking_open default false, booking_opened_at/closed_at, updated_at, CHECK end > start, CHECK agri_year `YYYY-YY`);
+backend `SeasonRepository.scala` + `SeasonRoutes` (`season/admin/list|create|update|booking`); web `Tiles/SeasonTiles.tsx`;
+`AppContext.reloadSeasons()` refreshes the app-bar season picker. Rules: start inside the agri year (1 Apr – 31 Mar),
+≤ 300 days, no duplicate type+year, dates can't exclude existing sowing dates, close booking before retiring, can't open an
+ended/retired season. Recommended for the walkthrough: **Kharif 2026-27 (1 Jun – 30 Nov 2026)** — the whole season's
+imagery exists, so step 6 (satellite run) gives real results. Then step 6: farmer booking (mobile/web) on this data.
 
 ## Goal
 
-TISC Telangana Challenge 07 (https://tisc.telangana.gov.in/#challenge-07) — survey-number-level crop mapping and
-verification. Original spec: `/Users/srikanth/Downloads/CropSakshi_Complete_Project_Documentation.docx` (stack in that
-doc is outdated — the code below is the source of truth).
+TISC Telangana Challenge 07 (https://tisc.telangana.gov.in/#challenge-07) — "Satellite- and app-based crop mapping at
+survey-number level, ready within weeks of sowing"; Agriculture + Revenue departments. Original spec:
+`/Users/srikanth/Downloads/CropSakshi_Complete_Project_Documentation.docx` (its stack is outdated — code is the truth).
 
 Reference project whose patterns we follow: `/Users/srikanth/IdeaProjects/water_measure` (dictionaries, permission
 groups, route-registered permissions, Slick codegen, TileLayout web UI, React Native app).
@@ -15,104 +125,166 @@ groups, route-registered permissions, Slick codegen, TileLayout web UI, React Na
 ## Decisions made with the user
 
 - New repo `cropsakshi`, cloned from the water_measure skeleton (first commit `9f74304` is the raw import).
-- **Scala 3** (3.3.6), not Scala 2. ZIO 2 · Tapir · http4s blaze · Slick 3.6 + slick-pg (`jts_lt`, org.locationtech) · Flyway · PostGIS 16.
+- **Scala 3** (3.3.6). ZIO 2 · Tapir · http4s blaze · Slick 3.6 + slick-pg (`jts_lt`) · Flyway · PostGIS 16.
 - Web: CRA + React 18 + TypeScript + MUI + react-grid-layout tiles; **MapLibre** (not Leaflet).
 - Mobile: React Native 0.74 CLI (no Expo); Telugu-first; offline queue in AsyncStorage.
-- ML later as a separate **Python FastAPI** service that calls the backend's `prediction/write`.
-- Auth: farmers = phone + OTP (mock SMS, OTP printed in backend log as `[DEV OTP]`); officers = username/password.
+- ML: separate **Python** service `CropSakshiML/` that calls the backend's `ml/*` / `prediction/write`.
+- Auth: farmers = phone + OTP (mock SMS); officers = username/password.
 - **Single database**, access scoped by geography (`user_geo_scope` → `cs_user_village_ids(user_role_id)`).
+- Everything configurable lives in **dictionaries** (labels EN/TE), not hard-coded enums — user prefers this.
+- Never fabricate "real" data: sample/insurance data is labelled SIMULATED / RESEARCH; parcels from the Zenodo
+  research dataset use stand-in survey numbers `R1, R2…`. For a TISC demo, get one real village cadastral map.
+- User wants flows **documented so they can learn** (`docs/FLOWS.md`) and explanations in plain terms.
 
-## State (all committed, nothing pushed — no remote configured)
+## Code state
 
-```
-aeedf05 Mobile app + README
-e0a8f0b Web tile dashboard
-429de4e Domain APIs + smoke test
-ea4d77d Scala 3 backend foundation
-7fc7d4c Schema + demo seed
-9f74304 Import from water_measure
-```
+Remote: `origin` = https://github.com/srikanthrao242/crop_sakshi (default branch `main`).
+- PR #1 `python-ml` (ML service + real-data pilot, commit ad263da) — merged into `main`.
+- Branch `ui-walkthrough-setup` — steps 1–5 of the UI walkthrough (2026-11-10/11), PR into `main`.
+Sample files under `data/` are gitignored (not in the repo); regenerate or copy them locally.
 
-**2026-11-09 session (uncommitted until the user asks):** Python geo/ML service `CropSakshiML/` + backend `ml/*`
-endpoints (`MlRoutes` in DomainRoutes.scala, `MlRepository.scala`, `entity/Ml.scala`) + web NDVI chart in the parcel
-evidence panel (`components/Common/NdviChart.tsx`) and Processing jobs page (`JobsTile`, path `admin/jobs`).
-Ran for real on Kharif 2026 demo village: 27 Sentinel-2 scenes, 1080 parcel features, 40 PROVISIONAL predictions
-(27 cotton / 11 maize / 2 paddy; experimental rules on synthetic boundaries — not real records). 21 pytest tests pass.
-Bug found & fixed: Earth Search already applies the L2A BOA offset (`earthsearch:boa_offset_applied`), applying -0.1
-again saturated NDVI at 1.0. The first (bad) prediction run stays in history (append-only) — superseded by the later one.
+### 2026-11-09 — ML + real-data pilot (PR #1, merged)
+- `CropSakshiML/` (STAC scene search, COG extraction, phenology, rules classifier, RF trainer, FastAPI, CLI, 21 pytest
+  tests) + backend `ml/*` (`MlRoutes` in DomainRoutes.scala, `MlRepository.scala`, `entity/Ml.scala`); web NDVI chart
+  (`Common/NdviChart.tsx`) and Processing jobs page (`JobsTile`, `admin/jobs`).
+- Real-data pilot: `CropSakshiML/cropsakshi_ml/realdata/` (geography/fields/stats/pilot/insurance steps) + `s1.py`
+  (Sentinel-1 RTC). Backend `InsightRoutes`, `InsightRepository.scala`, `entity/Insight.scala`, migration
+  `V202611090001__pilot_insurance_procurement.sql`. Web `Tiles/InsightTiles.tsx` (area-stats, insurance, procurement).
+- Findings: Earth Search already applies the L2A BOA offset (don't subtract 0.1 again). Rules can't separate paddy
+  from cotton even with radar → needs a trained model on verified labels (FLOWS §12.1).
+- **Those pilot results were deleted by the reset** (still in the backup dump, see below).
 
-**Real-data pilot (same session, uncommitted):** `CropSakshiML/cropsakshi_ml/realdata/` (sources, grid, simulate, CLI
-steps geography/fields/stats/pilot/insurance) + `s1.py` (Sentinel-1 RTC, Planetary Computer, hrefs signed at read time).
-Backend: `InsightRoutes` (in DomainRoutes.scala), `InsightRepository.scala`, `entity/Insight.scala`, migration
-`V202611090001__pilot_insurance_procurement.sql` (official_crop_area, area_estimate, insurance_declaration, crop_yield_norm,
-views v_area_comparison / v_insurance_check, Kharif 2018-19 season, 4 new permissions). Web: `Tiles/InsightTiles.tsx`
-(pages area-stats, insurance, procurement — verified in Chrome), "All villages in scope" option in the village selector.
-Learning guide with diagrams: `docs/FLOWS.md`. Data in gitignored `data/` (sources in FLOWS §15).
-Results: Kharif 2018 Sulthanabad total cropped +16% vs official, but paddy 2 ha vs 8,746 ha (called cotton) even with
-radar — rules can't separate them; needs a trained model on verified labels (FLOWS §12.1). Not tuned to official numbers
-on purpose. Kharif 2026 run on the 440 research fields was resumed in the background (first attempt died on a STAC
-connection reset at site 11/89; now retried + failed sites skipped). A predict run before the ingest finished opened 392 low-priority
-INSUFFICIENT_DATA inspection tasks (by design: no imagery → field visit); they are dev-DB noise from running out of order.
-Insurance declarations are SIMULATED (440; re-run `realdata insurance` after the full Kharif 2026 predict — it upserts).
+### 2026-11-10/11 — "real data from the UI" walkthrough (branch `ui-walkthrough-setup`)
+- **Reset:** `CropSakshiService/scripts/reset_to_clean.sql` deletes geography, parcels, farmers, seasons, satellite,
+  predictions, tasks, stats, insurance, audit, sessions; keeps dictionaries, permissions, crop_yield_norm, Flyway
+  history and `admin`, `state.admin`, `ml.operator`. Handles circular FKs (inspection_task ↔ crop_verification,
+  crop_booking.superseded_by). Backup of the pre-reset DB:
+  `/private/tmp/claude-501/-Users-srikanth-IdeaProjects/6c153c52-f5cd-4c5c-9cd9-0c38af8ebf4f/scratchpad/cropsakshi_before_reset.dump`
+  (scratchpad — copy it somewhere permanent if it matters; restore command is in the script header).
+- **Migrations:** `V202611100001__state_admin_imports.sql` (State Admin: CS_EDIT_GEOGRAPHY, CS_IMPORT_PARCEL,
+  CS_IMPORT_DATA), `V202611100002__geography_boundary_source.sql` (district/mandal `boundary_source`
+  UPLOADED/DERIVED as a CHECK column, `updated_at`, lower(name) indexes), `V202611100003__state_admin_parcels.sql`
+  (State Admin: CS_EDIT_PARCEL).
+- **Step 1 Geography:** web `Tiles/GeographyTiles.tsx` (Administration → Geography, `admin/geography`):
+  - Browse: breadcrumb Telangana → district → mandal → village, search, summary, tables with parcel counts, `GeoMap`
+    (click to drill), "Build N missing outlines from villages", village level lists parcels (Sy.No, map vs record area,
+    diff %, source, geometry status, "In village?").
+  - Import (CS_EDIT_GEOGRAPHY): levels district/mandal/village/parcel, CSV or GeoJSON, templates, per-level validation,
+    preview map + table, batches (villages 300, parcels 200), outlines rebuilt per district, parcel source chosen
+    explicitly (OFFICIAL / FIELD_SURVEY / RESEARCH_FIELD), each file logged.
+  - Import history: audit_log action `GEOGRAPHY_FILE_IMPORTED`.
+  - APIs (InsightRoutes): `geography/browse|map|search|boundaries/rebuild|import/log|import/history`.
+    Officers without CS_EDIT_GEOGRAPHY only see districts/mandals containing an in-scope village.
+  - `boundaries/rebuild` runs **one district per statement** with `SET LOCAL enable_hashagg = off` (one statement over
+    all districts ran for minutes → 503 timeout). Only fills NULL outlines unless `replaceExisting`.
+- **Step 2 Parcels:** `parcel/import` skips unknown/out-of-scope village rows with a reason
+  (`ParcelImportResult.skipped`), accepts rows without geometry (status MISSING, counted in `withoutBoundary`), keeps
+  existing geometry/area on re-import; only OFFICIAL source → VALID, others → UNVERIFIED. Match key:
+  (village_id, survey_number, subdivision, source_version).
+- **Step 4 Farmers:** migration `V202611110001__farmer_registry.sql` (dictionary CS_TENURE OWNER/JOINT_OWNER/TENANT;
+  farmer.passbook_number (unique, case-insensitive), aadhaar_last4, source_reference; farmer_land_link.dict_tenure_id,
+  area_held_ha, source_reference, unique current link per (farmer, parcel); permissions CS_VIEW_FARMER, CS_EDIT_FARMER).
+  Backend `FarmerRepository.scala` + `FarmerRoutes` (`farmer/list|get|import|save|land/save|land/end|import/log|import/history`),
+  plain SQL (Tables.scala NOT regenerated for V202611100002 or this migration — new columns are nullable so generated rows
+  still work). Web `Tiles/FarmerTiles.tsx` (list with place filter, farmer dialog with holdings, CSV import, history);
+  shared CSV helpers are exported from `GeographyTiles.tsx`. Guide: `docs/FLOWS.md` §17.
+- **Step 3 Officers:** web `Tiles/UserTiles.tsx` (moved out of AdminTiles): users table with area + last sign-in,
+  `AreaPicker` (role-guided level, multi-select villages with parcel counts), CreateUserDialog, EditUserDialog
+  (details / "Save area (transfer)" / reset password). Backend `UserRepository`: `RoleLevels`
+  (DISTRICT_OFFICER→DISTRICT, MANDAL_OFFICER→MANDAL, FIELD_OFFICER→VILLAGE, REVENUE→MANDAL|VILLAGE, FARMER→VILLAGE),
+  `MaxVillagesPerUser`=200, one `user_geo_scope` row per village, `user/scope/set` (blocked for farmers; privileged
+  users only by CS_SYS_ADMIN), `CreateUserReq.villageIds`.
 
-Verified earlier: `scripts/smoke-test.sh` 28/28; web screenshots (dashboard, map selection, verification queue);
-Android emulator — farmer OTP login + confirm crop, officer GPS inspection, both reflected in DB.
-Not verified: iOS (no Xcode on this Mac), mobile offline queue on a real device.
+### Current DB contents (dev, port 5434)
+- 33 districts (Peddapalli UPLOADED, rest DERIVED from villages), 439 mandals, 10,650 villages (Survey of India;
+  68 rows skipped for 7 non-unique village codes: 248084, 248105, 251648, 251653, 251664, 251691, 999999).
+- `land_parcel`: 430 active RESEARCH_FIELD / UNVERIFIED (Zenodo 7315090, CC-BY-4.0, ~5 fields per site, so most
+  villages have none); 5 inactive OFFICIAL/VALID misfiled under village 999999 "Reserved Forest".
+  Nalgonda has 45 parcels (Kokkirala Gouraram, Chinthapally = 10).
+- Users: `admin`, `state.admin`, `ml.operator` (password `CropSakshi@2026`); `dao.nalgonda` (Nalgonda, 566 villages),
+  `mao.chinthapally` (22 villages), `aeo.kokkirala` (3 villages after the transfer test) — passwords set by the user, not known here.
+- 9 sample farmers / 12 holdings in Kokkirala Gouraram (imported by the user from the UI), 0 seasons, no satellite data, predictions, tasks, stats or insurance.
+
+### Sample import files — `data/import-samples/` (gitignored `data/`)
+- `peddapalli_{districts,mandals,villages}.{csv,geojson}` — small single-district example.
+- `telangana_villages.geojson` (18 MB, 10,718 villages, 33 districts).
+- `telangana_parcels_research.{geojson,csv}` (430 parcels; survey_number `R1…`, source_reference `zenodo-7315090:<id>`).
+- `farmers_sample_kokkirala.csv` (9 synthetic farmers / 12 holdings on Kokkirala Gouraram R1–R10, incl. a tenant and joint owners),
+  `farmers_sample_with_errors.csv` (6 rows, one per rejection reason).
+Sources and licences: `docs/FLOWS.md` §15.
+
+## Open offers to the user (unanswered)
+- Convert `boundary_source` into a `CS_BOUNDARY_SOURCE` dictionary (FK) — fits the dictionary preference.
+- Serve the role → level rule from the backend only (today duplicated: `RoleLevels` in Scala, `ROLE_LEVELS` in TS;
+  likewise PrivilegedGroups).
+- Earlier: farmer web OTP login, early-season accuracy test, pilot plan document, S1 in parcel pipeline, weekly runs,
+  real labels.
 
 ## Layout cheat-sheet
 
-- Migrations: `CropSakshiService/src/main/resources/db/migration/V2026110800{01..06}__*.sql`
-  (dictionaries, security, geography/parcels, seasons/satellite/predictions, verification/tasks/audit, views).
-  Demo seed: `db/demo-data/V202611089001__demo_seed.sql` (loaded only when `load-demo-data`).
+- Migrations: `CropSakshiService/src/main/resources/db/migration/` (`V2026110800{01..06}` base schema, `V202611090001`
+  pilot, `V20261110000{1..3}` this session). Demo seed `db/demo-data/V202611089001__demo_seed.sql` (already applied in
+  Flyway history — won't re-run even though `load-demo-data = true`).
 - Backend Scala: `CropSakshiService/src/main/scala/com/cropsakshi/` — `config/`, `http/` (Main, Server, AppEnv),
   `api/` (data/request|response|error|entity, table/Tables.scala [generated], services/repository/*, routes/*).
-  Routes: `Secure.post[I,O](route, tag, perms*)` declares + self-registers permissions.
+  Routes: `Secure.post[I,O](route, tag, perms*)` declares + self-registers permissions. Most new routes are in
+  `routes/DomainRoutes.scala`; geography/insight logic in `InsightRepository.scala`; users in `UserRepository.scala`.
 - Codegen: `CropSakshiGenerators` (Flyway runner, `schema.SchemaGenerator` → Tables.scala,
   `schema.TypescriptSchemaGenerator` → `CropSakshiWeb/src/api/Schema.ts`).
-- Web: `CropSakshiWeb/src/` — `components/Window/*` (TileLayout), `components/WindowLibrary.tsx`,
-  `components/Tiles/*`, `pages/Layouts.ts`, `api/actions/Actions.ts`, `i18n/strings.ts`.
-- ML: `CropSakshiML/cropsakshi_ml/` — `client.py` (API), `stac.py` (scene search, one per day), `extract.py`
-  (COG window read, 10 m inward buffer, SCL mask 4/5/6), `phenology.py` (season features), `classify.py` (rules model,
-  trained model, `decide()` status rules), `train.py` (RF, GroupKFold by village), `pipeline.py` (jobs), `app.py` (FastAPI),
-  `__main__.py` (CLI). venv at `CropSakshiML/.venv` (python3.14). Models saved to `CropSakshiML/models/` (gitignored).
-- Mobile: `CropSakshiMobile/src/` — `api/`, `offline/queue.ts`, `context/SessionContext.tsx` (custom stack nav),
-  `screens/farmer/*`, `screens/officer/*`, `components/UI.tsx`, `theme/theme.ts`.
+- Web: `CropSakshiWeb/src/` — `components/Window/*` (TileLayout), `components/WindowLibrary.tsx` (tile registry/nav),
+  `components/Tiles/*` (Admin, User, Geography, Insight…), `pages/Layouts.ts`, `api/actions/Actions.ts`,
+  `api/Types.ts`, `context/AppContext.tsx` (preloaded dictionaries, `label()`), `i18n/strings.ts`.
+- ML: `CropSakshiML/cropsakshi_ml/` — `client.py`, `stac.py`, `extract.py`, `phenology.py`, `classify.py`, `train.py`,
+  `pipeline.py`, `app.py`, `__main__.py`, `realdata/`. venv `CropSakshiML/.venv` (python3.14).
+- Mobile: `CropSakshiMobile/src/` — `api/`, `offline/queue.ts`, `context/SessionContext.tsx`, `screens/farmer/*`,
+  `screens/officer/*`.
 
 ## Environment gotchas
 
-- Ports: backend **9100**, web **3100**, PostGIS **5434**, Metro **8088** (9000, 8081, 5432 are used by other apps on
-  this machine — don't kill PID-owned processes we didn't start).
+- Ports: backend **9100**, web **3100**, PostGIS **5434** (container `cropsakshi-postgis-1`, DB `cropsakshi`),
+  Metro **8088**. 9000, 8081, 5432 belong to other apps — never kill processes we didn't start
+  (a broad `pkill -f` was blocked; stop the backend only via its own background task).
 - Start: `docker compose -f docker/docker-compose.yml up -d`, `sbt CropSakshiService/run`, `cd CropSakshiWeb && yarn start`.
-- Smoke test needs a **fresh** DB (it creates a dispute on parcel 105). Reset:
-  `docker exec cropsakshi-postgis-1 psql -U postgres -c "DROP DATABASE cropsakshi WITH (FORCE)" -c "CREATE DATABASE cropsakshi"`
-  (PostGIS extension is created by migration), restart the backend, then `CS_LOG=<backend log> ./scripts/smoke-test.sh`.
-- Android: `adb reverse tcp:8081 tcp:8088` when Metro runs on 8088; emulator reaches host via `10.0.2.2`.
-  The bundled JS in `android/app/src/main/assets/` is gitignored — never commit it.
-- ML run: `cd CropSakshiML && CS_ML_PASSWORD=CropSakshi@2026 .venv/bin/python -m cropsakshi_ml run --season d0000000-0000-4000-8000-000000000010` (add `--reprocess` to recompute stored scenes).
+  After backend code changes: stop it, `sbt -batch CropSakshiService/compile`, run again. Web hot-reloads.
+- API: header `X-AUTH-TOKEN`; login `POST /session/login` with `{"payload":{"username":..,"password":..}}`, token in
+  `payload.token`.
+- After schema changes: `sbt "CropSakshiGenerators/runMain Migration" "CropSakshiGenerators/runMain schema.SchemaGenerator"`.
+- `scripts/smoke-test.sh` assumes the **demo seed** (fresh DB: drop/create DB, restart backend) — it will NOT pass on the
+  current walkthrough DB; don't run it against this DB unless the user agrees to lose the walkthrough data.
+- Big PostGIS aggregates: do per-district statements; ST_Area on `geography` for hectares.
 - Map: no glyphs server, so **no MapLibre `text-field` layers** (they break click handling).
+- Android: `adb reverse tcp:8081 tcp:8088`; emulator reaches host via `10.0.2.2`; never commit bundled JS in
+  `android/app/src/main/assets/`.
+- ML run: `cd CropSakshiML && CS_ML_PASSWORD=CropSakshi@2026 .venv/bin/python -m cropsakshi_ml run --season <season-id>`
+  (needs a season — none exists after the reset).
 - Scala 3 codegen quirks already solved: PlainSqlMapper disabled, `-Xmax-inlines 64`, `type AppTask`, `tableNameX`.
-- After schema changes run: `sbt "CropSakshiGenerators/runMain Migration" "CropSakshiGenerators/runMain schema.SchemaGenerator"`.
 
-## Demo logins
+## Next steps (in order unless the user says otherwise)
 
-Officers (password `CropSakshi@2026`): `admin`, `state.admin`, `dao.demo`, `mao.demo`, `aeo.demo` (mobile field officer),
-`revenue.demo`, `ml.operator`. Farmers: `+919000000001..3` (OTP from backend log). All data synthetic, flagged DEMO.
-
-## Next steps (pick in this order unless the user says otherwise)
-
-1. ML follow-ups: trained model with VH/VV time series + NDVI once verified labels exist (rules fail on paddy, FLOWS §12.1),
-   S1 in the parcel pipeline (needs `S1_RTC` satellite-source dictionary code + vv/vh in FeatureWrite), stress anomaly scan writing
-   `crop_stress_alert`, scheduling runs, collecting field-verified labels so `train` can run (needs ≥15/crop, ≥3 villages).
-2. Field photo upload with farmer consent (consent table already exists).
-3. Authorised cadastral parcel import pipeline.
-4. Real SMS gateway for OTP (replace `OtpSender` dev mode).
-5. Self-hosted map glyphs → survey-number labels on the map.
-6. Reports / exports.
-7. Rename mobile native package `com.watermeasuremobile` → CropSakshi id.
-8. Deployment (water_measure Pi/Docker scripts were removed).
-9. Update the .docx to match the actual stack.
+1. Step 6: farmer crop booking for the sample farmers (mobile app / web), then
+3. Redo farmer booking → satellite/ML run → officer verification → area/insurance/procurement reports on this data.
+4. ML follow-ups: trained model with S1 VH/VV + NDVI once verified labels exist; S1 in the parcel pipeline; stress
+   alerts; scheduled weekly runs.
+5. Field photo upload with consent; real SMS gateway; self-hosted glyphs (Sy.No labels on map); reports/exports;
+   rename mobile package `com.watermeasuremobile`; deployment; update the .docx to the actual stack.
 
 ## Open security note
 
 `/Users/srikanth/IdeaProjects/water_measure` `application.conf` has committed Gmail app password and Razorpay keys —
 user was told to rotate them. CropSakshi does not use them.
+
+### 2026-11-11 later (uncommitted)
+- **Procurement harvest weeks:** V202611110008 adds harvest_earliest/typical/latest_day to crop_yield_norm (Kharif planning
+  assumptions). The forecast replaces a missing or impossible satellite harvest date with the crop's typical week; new
+  ProcurementRow.calendarAreaHa and a "Week from" column. ML phenology.harvest_date ignores dips before EARLIEST_HARVEST_DAY.
+- **Area-wide stress:** V202611110009 table crop_area_alert; stress.detect_area (>=3 growing same-crop fields, >=60% dropped
+  >=0.15, median drop >=0.15, whole season scanned); routes ml/stress/area/write, stress/area/list, stress/area/action
+  (NOTED/DISMISSED + note, audited). Crop stress page shows "Area-wide drops" cards; dismiss uses a note dialog, not prompt().
+  Kokkirala replay: 0 area alerts (only R2/R5 dropped on 4 Sep). Single-field rule misses them because peer NDVI spread is
+  wide (0.26-0.77); comparing a field's *drop* with peers' drops would be the next improvement.
+- **UI / Telugu:** theme moved to src/theme.ts (themeFor(lang): Telugu base 15px + line height, Telugu DataGrid labels in
+  i18n/gridLocale.ts). Inline pairs via useApp().tx(en, te); short admin labels via i18n/tr.ts phrase table (tr("English")).
+  Distinct nav icons, flat tile headers, phone app bar (icon-only language, no edit/name). Village choice persists in localStorage.
+  Still English: long help paragraphs on admin import screens, model statusReason text, village names without name_te.
+- **Emulator gotcha:** host port 8081 belongs to another project, so the debug app fell back to the APK's packed bundle.
+  The app's dev settings now point to 10.0.2.2:8088 (shared_prefs debug_http_host). Metro must run on 8088.

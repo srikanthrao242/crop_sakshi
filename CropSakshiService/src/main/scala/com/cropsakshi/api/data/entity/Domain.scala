@@ -42,14 +42,26 @@ final case class CreateUserReq(
   districtId: Option[UUID],
   mandalId: Option[UUID],
   villageId: Option[UUID],
+  /** VILLAGE scope over several villages (an AEO cluster). Used instead of villageId when present. */
+  villageIds: Option[List[UUID]] = None,
 )
+/** Replace an officer's area (transfer / change of cluster). */
+final case class SetUserScopeReq(userId: UUID, scopeLevel: String, districtId: Option[UUID], mandalId: Option[UUID], villageIds: Option[List[UUID]])
 final case class UpdateUserReq(id: UUID, fullName: String, fullNameTe: Option[String], phone: Option[String], email: Option[String], language: String, active: Boolean)
 final case class ResetPasswordReq(id: UUID, newPassword: String)
 final case class ChangeOwnPasswordReq(currentPassword: String, newPassword: String)
 final case class FarmerLinkReq(farmerId: UUID, parcelId: UUID, shareFraction: Option[BigDecimal])
 
 // ---------------------------------------------------------------- Geography
-final case class GeoUnit(id: UUID, name: String, nameTe: Option[String], lgdCode: Option[String], parentId: Option[UUID], isDemo: Boolean)
+final case class GeoUnit(
+  id: UUID,
+  name: String,
+  nameTe: Option[String],
+  lgdCode: Option[String],
+  parentId: Option[UUID],
+  isDemo: Boolean,
+  parcels: Option[Int] = None, // villages only: active survey numbers, so the UI can open on a village that has some
+)
 final case class Season(id: UUID, seasonCode: String, seasonName: String, seasonNameTe: Option[String], agriYear: String, startDate: LocalDate, endDate: LocalDate, bookingOpen: Boolean, active: Boolean)
 
 // ---------------------------------------------------------------- Parcels
@@ -81,7 +93,15 @@ final case class ParcelMapReq(seasonId: UUID, villageId: UUID)
 final case class ParcelSeasonReq(parcelId: UUID, seasonId: UUID)
 final case class SeasonReq(seasonId: UUID)
 
-final case class ParcelFarmer(farmerId: UUID, name: String, nameTe: Option[String], phoneMasked: Option[String], linkSource: String, shareFraction: Option[BigDecimal])
+final case class ParcelFarmer(
+  farmerId: UUID,
+  name: String,
+  nameTe: Option[String],
+  phoneMasked: Option[String],
+  linkSource: String,
+  shareFraction: Option[BigDecimal],
+  tenureCode: Option[String],
+)
 final case class BookingItemDto(cropCode: String, areaHa: BigDecimal, isIntercrop: Boolean)
 final case class BookingDto(
   id: UUID,
@@ -89,6 +109,8 @@ final case class BookingDto(
   seasonId: UUID,
   reportedBy: UUID,
   reportedByName: Option[String],
+  farmerId: Option[UUID],   // whose crop this is (the reporter may be an officer booking on the farmer's behalf)
+  farmerName: Option[String],
   sowingDate: Option[LocalDate],
   irrigationCode: Option[String],
   notes: Option[String],
@@ -151,6 +173,7 @@ final case class CreateBookingReq(
   notes: Option[String],
   idempotencyKey: String,
   capturedAt: Option[Instant],
+  farmerId: Option[UUID] = None, // officers booking on a farmer's behalf: which holder is reporting (ignored for farmer logins)
 )
 final case class FarmerVerifyReq(
   parcelId: UUID,
@@ -250,6 +273,26 @@ final case class StressAlertDto(
 final case class StressQuery(seasonId: UUID, statusCode: Option[String])
 final case class StressAssignReq(alertId: UUID, assigneeId: UUID, dueDate: Option[LocalDate])
 final case class StressDismissReq(alertId: UUID, note: String)
+/** Area-wide drop shown on the Crop stress page (crop_area_alert). */
+final case class AreaStressAlertDto(
+  id: UUID,
+  villageId: UUID,
+  villageName: String,
+  mandalName: String,
+  cropCode: String,
+  observedOn: String,
+  fieldsSeen: Int,
+  fieldsDropped: Int,
+  medianBefore: Option[BigDecimal],
+  medianNow: Option[BigDecimal],
+  comparisonBasis: Option[String],
+  statusCode: String,
+  note: Option[String],
+  actionedBy: Option[String],
+  actionedAt: Option[String],
+)
+/** NOTED (officer checked; note says what they found) or DISMISSED (not a real crop problem, e.g. haze). */
+final case class AreaStressActionReq(alertId: UUID, action: String, note: String)
 
 // ---------------------------------------------------------------- Dashboard
 final case class DashboardReq(seasonId: UUID, districtId: Option[UUID], mandalId: Option[UUID], villageId: Option[UUID])

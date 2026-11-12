@@ -5,13 +5,16 @@ import SatelliteAltIcon from "@mui/icons-material/SatelliteAlt";
 import { Box, Button, Chip, Divider, LinearProgress, List, ListItem, ListItemIcon, ListItemText, Stack, Typography } from "@mui/material";
 import { useState } from "react";
 import { ParcelActions, SatelliteActions } from "../../api/actions/Actions";
-import { ParcelDetail } from "../../api/Types";
+import { ParcelDetail, Prediction } from "../../api/Types";
 import { useApp } from "../../context/AppContext";
+import { StringKey } from "../../i18n/strings";
 import { useAuth } from "../../context/AuthContext";
 import { CropChip, dt, ha, IllustrativeChip, pct, RegisterStatusChip } from "../Common/Chips";
 import { useLoad } from "../Common/useLoad";
 import { NdviChart } from "../Common/NdviChart";
+import { CropProbabilities, RadarChart } from "../Common/RadarChart";
 import { INK, SERIES } from "../Common/viz";
+import { BookCropDialog } from "./BookingDialog";
 import { AssignDialog, RequestInspectionDialog, ResolveDialog } from "./TaskDialogs";
 
 function EvidenceColumn({ title, color, icon, children }: { title: string; color: string; icon: JSX.Element; children: React.ReactNode }) {
@@ -25,30 +28,47 @@ function EvidenceColumn({ title, color, icon, children }: { title: string; color
     );
 }
 
-function SatelliteEvidence({ parcelId }: { parcelId: string }) {
-    const { t, season, refreshKey } = useApp();
+function SatelliteEvidence({ parcelId, prediction }: { parcelId: string; prediction?: Prediction }) {
+    const { t, season, refreshKey, label } = useApp();
     const { data, loading } = useLoad(() => SatelliteActions.series(season!.id, [parcelId]).then(r => r.payload), [parcelId, season?.id, refreshKey], !!season);
     if (!season) return null;
     const start = new Date(season.startDate);
     const from = new Date(start.getTime() - 30 * 86400000);
     const to = new Date(Math.min(new Date(season.endDate).getTime(), Date.now()));
+    const optical = (data ?? []).filter(p => p.sourceCode !== "S1_RTC"); // radar has no NDVI
+    const radar = (data ?? []).filter(p => p.sourceCode === "S1_RTC");
+    const hint = (k: StringKey) => <Typography variant="caption" component="div" sx={{ color: INK.secondary, mb: 0.5 }}>{t(k)}</Typography>;
     return (
         <>
             <Divider sx={{ my: 1.5 }} />
             <Typography variant="overline" sx={{ color: INK.secondary }}>{t("satellite")}</Typography>
-            {loading && !data ? <LinearProgress /> : <NdviChart points={data ?? []} from={from} to={to} seasonStart={start} t={t} />}
+            {hint("ndviHint")}
+            {loading && !data ? <LinearProgress /> : <NdviChart points={optical} from={from} to={to} seasonStart={start} t={t} />}
+            <Divider sx={{ my: 1.5 }} />
+            <Typography variant="overline" sx={{ color: INK.secondary }}>{t("radarTitle")}</Typography>
+            {hint("radarHint")}
+            {loading && !data ? <LinearProgress /> : <RadarChart points={radar} from={from} to={to} seasonStart={start} t={t} />}
+            {prediction?.probabilities && (
+                <>
+                    <Divider sx={{ my: 1.5 }} />
+                    <Typography variant="overline" sx={{ color: INK.secondary }}>{t("whyCrop")}</Typography>
+                    <CropProbabilities probabilities={prediction.probabilities} chosen={prediction.cropCode} label={c => label("CS_CROP", c)} />
+                    {prediction.statusReason && <Typography variant="body2" sx={{ mt: 1 }}>{prediction.statusReason}</Typography>}
+                    {prediction.modelIsExperimental && <Typography variant="caption" component="div" sx={{ color: INK.secondary, mt: 0.5 }}>{t("provisionalNote")}</Typography>}
+                </>
+            )}
         </>
     );
 }
 
 export default function ParcelDetailTile() {
-    const { t, season, selectedParcelId, refreshKey, refresh, label } = useApp();
+    const { t, tx, season, selectedParcelId, refreshKey, refresh, label } = useApp();
     const { has } = useAuth();
     const { data, loading } = useLoad<ParcelDetail>(
         () => ParcelActions.detail(selectedParcelId!, season!.id).then(r => r.payload),
         [selectedParcelId, season?.id, refreshKey], !!selectedParcelId && !!season,
     );
-    const [dialog, setDialog] = useState<null | { kind: "request" } | { kind: "assign" | "resolve"; taskId: string; crop?: string }>(null);
+    const [dialog, setDialog] = useState<null | { kind: "request" | "book" } | { kind: "assign" | "resolve"; taskId: string; crop?: string }>(null);
     const close = (changed: boolean) => { setDialog(null); if (changed) refresh(); };
 
     if (!selectedParcelId) return <Typography sx={{ p: 2, color: INK.muted }}>{t("selectParcel")}</Typography>;
@@ -63,29 +83,41 @@ export default function ParcelDetailTile() {
     const booking = data.bookings.find(b => !b.superseded);
 
     const history = [
-        ...data.bookings.map(b => ({ at: b.createdAt, icon: <AgricultureIcon />, text: `Crop reported by ${b.reportedByName ?? "farmer"}: ${b.items.map(i => `${label("CS_CROP", i.cropCode)} ${i.areaHa} ha`).join(", ")}${b.superseded ? " (superseded)" : ""}` })),
-        ...data.predictions.map(p => ({ at: p.createdAt, icon: <SatelliteAltIcon />, text: `${p.modelName} ${p.modelVersion}: ${p.cropCode ? label("CS_CROP", p.cropCode) : "no crop"} · ${label("CS_PREDICTION_STATUS", p.statusCode)}${p.confidence != null ? ` · ${pct(p.confidence)}` : ""}${p.isIllustrative ? " · illustrative" : ""}` })),
+        ...data.bookings.map(b => ({ at: b.createdAt, icon: <AgricultureIcon />, text: `${tx("Crop reported by", "పంట నమోదు చేసినవారు")} ${b.reportedByName ?? tx("farmer", "రైతు")}${b.farmerName && b.farmerName !== b.reportedByName ? ` ${tx("for", "తరఫున")} ${b.farmerName}` : ""}: ${b.items.map(i => `${label("CS_CROP", i.cropCode)} ${i.areaHa} ha`).join(", ")}${b.superseded ? tx(" (superseded)", " (మార్చబడింది)") : ""}` })),
+        ...data.predictions.map(p => ({ at: p.createdAt, icon: <SatelliteAltIcon />, text: `${p.modelName} ${p.modelVersion}: ${p.cropCode ? label("CS_CROP", p.cropCode) : tx("no crop", "పంట లేదు")} · ${label("CS_PREDICTION_STATUS", p.statusCode)}${p.confidence != null ? ` · ${pct(p.confidence)}` : ""}${p.isIllustrative ? ` · ${t("illustrative")}` : ""}` })),
         ...data.verifications.map(v => ({ at: v.uploadedAt, icon: v.sourceCode === "SUPERVISOR" ? <GavelIcon /> : <BadgeIcon />, text: `${label("CS_EVIDENCE_SOURCE", v.sourceCode)} (${v.verifiedByName ?? ""}): ${label("CS_VERIFICATION_DECISION", v.decisionCode)} ${label("CS_CROP", v.cropCode)}${v.notes ? ` — “${v.notes}”` : ""}${v.gpsAccuracyM != null ? ` · GPS ±${v.gpsAccuracyM} m` : ""}` })),
     ].sort((a, b) => b.at.localeCompare(a.at));
 
     return (
         <Box sx={{ width: "100%", p: 1.5 }}>
             <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap" useFlexGap>
-                <Typography variant="h6">Sy. {s.surveyNumber}{s.subdivision && `/${s.subdivision}`}</Typography>
+                <Typography variant="h6">{tx("Sy.", "సర్వే")} {s.surveyNumber}{s.subdivision && `/${s.subdivision}`}</Typography>
                 <Typography variant="body2" sx={{ color: INK.secondary }}>{s.villageName} · {ha(s.areaHa)}</Typography>
                 <RegisterStatusChip status={s.registerStatus} />
                 {s.isDemo && <Chip size="small" color="warning" variant="outlined" label={label("CS_PARCEL_SOURCE", data.sourceCode)} />}
                 <Box sx={{ flex: 1 }} />
+                {has("CS_CREATE_BOOKING") && season?.bookingOpen && <Button size="small" variant="contained" startIcon={<AgricultureIcon />} onClick={() => setDialog({ kind: "book" })}>{tx("Book crop", "పంట నమోదు")}</Button>}
                 {has("CS_ASSIGN_TASK") && <Button size="small" variant="outlined" onClick={() => setDialog({ kind: "request" })}>{t("createTask")}</Button>}
+            </Stack>
+
+            {/* Who holds this survey number (Revenue record / officer link). Not the same as who reported the crop. */}
+            <Stack direction="row" spacing={0.75} sx={{ mt: 0.75 }} flexWrap="wrap" useFlexGap alignItems="center">
+                <Typography variant="body2" sx={{ color: INK.secondary }}>{tx("Held by:", "భూమి కలిగినవారు:")}</Typography>
+                {data.farmers.length === 0
+                    ? <Typography variant="body2" sx={{ color: INK.muted }}>{tx("no farmer linked", "రైతు అనుసంధానం లేదు")}{has("CS_EDIT_FARMER_LINK", "CS_EDIT_FARMER") ? tx(" (link the holder under Administration → Farmers)", " (నిర్వహణ → రైతులు లో అనుసంధానించండి)") : ""}</Typography>
+                    : data.farmers.map(f => (
+                        <Chip key={f.farmerId} size="small" variant="outlined"
+                            label={`${f.name} · ${label("CS_TENURE", f.tenureCode ?? "") || tx("holder", "కలిగినవారు")}${f.shareFraction != null && f.shareFraction < 1 ? ` ${Math.round(f.shareFraction * 100)}%` : ""}${f.phoneMasked ? ` · ${f.phoneMasked}` : ""}`} />
+                    ))}
             </Stack>
 
             <Stack direction="row" spacing={1} sx={{ mt: 1.5 }} flexWrap="wrap" useFlexGap>
                 <EvidenceColumn title={t("farmer")} color={SERIES.farmer} icon={<AgricultureIcon fontSize="small" />}>
-                    {booking ? booking.items.map(i => <div key={i.cropCode}><CropChip code={i.cropCode} /> <Typography variant="caption">{i.areaHa} ha{i.isIntercrop && " (intercrop)"}</Typography></div>)
+                    {booking ? booking.items.map(i => <div key={i.cropCode}><CropChip code={i.cropCode} /> <Typography variant="caption">{i.areaHa} ha{i.isIntercrop && tx(" (intercrop)", " (అంతర పంట)")}</Typography></div>)
                         : <Typography variant="body2" sx={{ color: INK.muted }}>{t("noData")}</Typography>}
-                    {booking?.sowingDate && <Typography variant="caption" component="div" sx={{ color: INK.secondary }}>Sown {dt(booking.sowingDate)}</Typography>}
+                    {booking?.farmerName && <Typography variant="caption" component="div" sx={{ color: INK.secondary }}>{tx("For", "తరఫున")} {booking.farmerName}</Typography>}
+                    {booking?.sowingDate && <Typography variant="caption" component="div" sx={{ color: INK.secondary }}>{tx("Sown", "విత్తిన తేదీ")} {dt(booking.sowingDate)}</Typography>}
                     {farmerV && <Typography variant="caption" component="div" sx={{ color: INK.secondary }}>{label("CS_VERIFICATION_DECISION", farmerV.decisionCode)}: {label("CS_CROP", farmerV.cropCode)}</Typography>}
-                    {data.farmers.map(f => <Typography key={f.farmerId} variant="caption" component="div" sx={{ color: INK.muted }}>{f.name} {f.phoneMasked}</Typography>)}
                 </EvidenceColumn>
                 <EvidenceColumn title={t("model")} color={SERIES.model} icon={<SatelliteAltIcon fontSize="small" />}>
                     {latest ? (<>
@@ -107,7 +139,7 @@ export default function ParcelDetailTile() {
                 </EvidenceColumn>
             </Stack>
 
-            {data.tasks.filter(x => x.statusCode !== "RESOLVED").map(task => (
+            {data.tasks.filter(x => x.statusCode !== "RESOLVED" && x.statusCode !== "CANCELLED").map(task => (
                 <Stack key={task.id} direction="row" spacing={1} alignItems="center" sx={{ mt: 1.5, p: 1, bgcolor: "#f6f5f0", borderRadius: 1 }} flexWrap="wrap" useFlexGap>
                     <Chip size="small" label={label("CS_TASK_REASON", task.reasonCode)} />
                     <Typography variant="body2">{label("CS_TASK_STATUS", task.statusCode)}{task.assignedToName && ` · ${task.assignedToName}`}{task.dueDate && ` · ${t("due")} ${dt(task.dueDate)}`}</Typography>
@@ -117,7 +149,7 @@ export default function ParcelDetailTile() {
                 </Stack>
             ))}
 
-            {has("CS_VIEW_SATELLITE", "CS_MANAGE_JOBS") && <SatelliteEvidence parcelId={s.id} />}
+            {has("CS_VIEW_SATELLITE", "CS_MANAGE_JOBS") && <SatelliteEvidence parcelId={s.id} prediction={latest} />}
 
             <Divider sx={{ my: 1.5 }} />
             <Typography variant="overline" sx={{ color: INK.secondary }}>{t("history")}</Typography>
@@ -130,6 +162,8 @@ export default function ParcelDetailTile() {
                 ))}
             </List>
 
+            {dialog?.kind === "book" && <BookCropDialog parcelId={s.id} surveyLabel={`${s.surveyNumber}${s.subdivision ? `/${s.subdivision}` : ""}`}
+                areaHa={s.areaHa} farmers={data.farmers} onClose={close} />}
             {dialog?.kind === "request" && <RequestInspectionDialog open parcelId={s.id} villageId={s.villageId} onClose={close} />}
             {dialog?.kind === "assign" && <AssignDialog open taskId={dialog.taskId} villageId={s.villageId} onClose={close} />}
             {dialog?.kind === "resolve" && <ResolveDialog open taskId={dialog.taskId} suggestedCrop={dialog.crop} onClose={close} />}

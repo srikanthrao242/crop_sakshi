@@ -54,6 +54,9 @@ object UserRoutes {
     Secure.post[SimpleRequest[ResetPasswordReq], SimpleResponse[Boolean]]("user/password/reset", Tag, CS_EDIT_USER)((s, r) =>
       repo.flatMap(_.resetPassword(s, r.payload)).map(SimpleResponse(_, "Password reset; user must sign in again")),
     ),
+    Secure.post[SimpleRequest[SetUserScopeReq], SimpleResponse[UserSummary]]("user/scope/set", Tag, CS_EDIT_USER)((s, r) =>
+      repo.flatMap(_.setScope(s, r.payload)).map(SimpleResponse(_, "Area updated")),
+    ),
     Secure.post[SimpleRequest[ChangeOwnPasswordReq], SimpleResponse[Boolean]]("user/password/change", Tag, CS_VIEW_DICTIONARY)((s, r) =>
       repo.flatMap(_.changeOwnPassword(s, r.payload)).map(SimpleResponse(_, "Password changed")),
     ),
@@ -160,6 +163,12 @@ object TaskRoutes {
     Secure.post[SimpleRequest[StressDismissReq], SimpleResponse[Boolean]]("stress/dismiss", "Crop stress", CS_EDIT_STRESS)((s, r) =>
       repo.flatMap(_.stressDismiss(s, r.payload)).map(SimpleResponse(_, "Alert dismissed")),
     ),
+    Secure.post[SimpleRequest[StressQuery], SimpleResponse[List[AreaStressAlertDto]]]("stress/area/list", "Crop stress", CS_VIEW_STRESS)((s, r) =>
+      repo.flatMap(_.areaStressList(s, r.payload)).map(SimpleResponse(_)),
+    ),
+    Secure.post[SimpleRequest[AreaStressActionReq], SimpleResponse[Boolean]]("stress/area/action", "Crop stress", CS_EDIT_STRESS)((s, r) =>
+      repo.flatMap(_.areaStressAction(s, r.payload)).map(SimpleResponse(_, if (r.payload.action == "NOTED") "Noted" else "Alert dismissed")),
+    ),
   )
 }
 
@@ -189,8 +198,17 @@ object MlRoutes {
     Secure.post[SimpleRequest[FeatureSeriesReq], SimpleResponse[List[FeaturePoint]]]("ml/features/series", Tag, CS_MANAGE_JOBS, CS_VIEW_SATELLITE)(
       (s, r) => repo.flatMap(_.series(s, r.payload)).map(SimpleResponse(_)),
     ),
+    Secure.post[SimpleRequest[List[StressWrite]], SimpleResponse[FeatureWriteResult]]("ml/stress/write", Tag, CS_MANAGE_JOBS)((s, r) =>
+      repo.flatMap(_.writeStress(s, r.payload)).map(n => SimpleResponse(FeatureWriteResult(n))),
+    ),
+    Secure.post[SimpleRequest[List[AreaStressWrite]], SimpleResponse[FeatureWriteResult]]("ml/stress/area/write", Tag, CS_MANAGE_JOBS)((s, r) =>
+      repo.flatMap(_.writeAreaStress(s, r.payload)).map(n => SimpleResponse(FeatureWriteResult(n))),
+    ),
     Secure.post[SimpleRequest[LabelReq], SimpleResponse[List[TrainingLabel]]]("ml/labels", Tag, CS_MANAGE_JOBS)((s, r) =>
       repo.flatMap(_.labels(s, r.payload)).map(SimpleResponse(_)),
+    ),
+    Secure.post[SimpleRequest[LabelReq], SimpleResponse[TrainingReadiness]]("ml/training/readiness", Tag, CS_MANAGE_JOBS, CS_TRAIN_MODEL)((s, r) =>
+      repo.flatMap(_.readiness(s, r.payload)).map(SimpleResponse(_)),
     ),
     Secure.post[SimpleRequest[ModelRegister], SimpleResponse[ModelVersionDto]]("ml/model/register", Tag, CS_MANAGE_JOBS)((s, r) =>
       repo.flatMap(_.registerModel(s, r.payload)).map(SimpleResponse(_, "Model version registered")),
@@ -201,7 +219,7 @@ object MlRoutes {
     Secure.post[SimpleRequest[JobFinish], SimpleResponse[JobDto]]("ml/job/finish", Tag, CS_MANAGE_JOBS)((s, r) =>
       repo.flatMap(_.finishJob(s, r.payload)).map(SimpleResponse(_)),
     ),
-    Secure.post[SimpleRequest[JobListReq], SimpleResponse[List[JobDto]]]("ml/job/list", Tag, CS_MANAGE_JOBS, CS_VIEW_SATELLITE)((_, r) =>
+    Secure.post[SimpleRequest[JobListReq], SimpleResponse[List[JobDto]]]("ml/job/list", Tag, CS_MANAGE_JOBS, CS_VIEW_SATELLITE, CS_RUN_SATELLITE)((_, r) =>
       repo.flatMap(_.jobs(r.payload)).map(SimpleResponse(_)),
     ),
   )
@@ -215,6 +233,24 @@ object InsightRoutes {
   val routes = List(
     Secure.post[SimpleRequest[GeoImportReq], SimpleResponse[GeoImportResult]]("geography/import", "Geography", CS_EDIT_GEOGRAPHY)((s, r) =>
       repo.flatMap(_.importGeography(s, r.payload)).map(SimpleResponse(_, "Geography imported")),
+    ),
+    Secure.post[SimpleRequest[GeoBoundaryRebuildReq], SimpleResponse[GeoBoundaryRebuildResult]]("geography/boundaries/rebuild", "Geography", CS_EDIT_GEOGRAPHY)(
+      (s, r) => repo.flatMap(_.rebuildBoundaries(s, r.payload)).map(SimpleResponse(_, "Mandal and district boundaries rebuilt")),
+    ),
+    Secure.post[SimpleRequest[GeoBrowseReq], SimpleResponse[GeoBrowseResult]]("geography/browse", "Geography", CS_VIEW_GEOGRAPHY)((s, r) =>
+      repo.flatMap(_.geographyBrowse(s, r.payload)).map(SimpleResponse(_)),
+    ),
+    Secure.post[SimpleRequest[GeoMapReq], SimpleResponse[Json]]("geography/map", "Geography", CS_VIEW_GEOGRAPHY)((s, r) =>
+      repo.flatMap(_.geographyMap(s, r.payload)).map(SimpleResponse(_)),
+    ),
+    Secure.post[SimpleRequest[GeoSearchReq], SimpleResponse[List[GeoSearchHit]]]("geography/search", "Geography", CS_VIEW_GEOGRAPHY)((s, r) =>
+      repo.flatMap(_.geographySearch(s, r.payload)).map(SimpleResponse(_)),
+    ),
+    Secure.post[SimpleRequest[GeoFileLog], SimpleResponse[Boolean]]("geography/import/log", "Geography", CS_EDIT_GEOGRAPHY)((s, r) =>
+      repo.flatMap(_.logGeographyFile(s, r.payload)).as(SimpleResponse(true)),
+    ),
+    Secure.post[SimpleRequest[Empty], SimpleResponse[List[GeoFileImport]]]("geography/import/history", "Geography", CS_EDIT_GEOGRAPHY)((s, _) =>
+      repo.flatMap(_.geographyImportHistory(s)).map(SimpleResponse(_)),
     ),
     Secure.post[SimpleRequest[List[ParcelImportRow]], SimpleResponse[ParcelImportResult]]("parcel/import", "Parcels", CS_IMPORT_PARCEL)((s, r) =>
       repo.flatMap(_.importParcels(s, r.payload)).map(SimpleResponse(_, "Parcels imported")),
@@ -231,11 +267,108 @@ object InsightRoutes {
     Secure.post[SimpleRequest[List[InsuranceImportRow]], SimpleResponse[ImportCount]]("insurance/import", "Insurance", CS_IMPORT_DATA)((s, r) =>
       repo.flatMap(_.importInsurance(s, r.payload)).map(SimpleResponse(_)),
     ),
+    Secure.post[SimpleRequest[InsuranceFileReq], SimpleResponse[InsuranceFileResult]]("insurance/upload", "Insurance", CS_IMPORT_DATA)((s, r) =>
+      ZIO.serviceWithZIO[InsuranceUploadRepository](_.importFile(s, r.payload)).map(SimpleResponse(_, "Insurance declarations imported")),
+    ),
     Secure.post[SimpleRequest[InsuranceCheckReq], SimpleResponse[InsuranceCheckResult]]("insurance/check", "Insurance", CS_VIEW_INSURANCE)((s, r) =>
       repo.flatMap(_.insuranceCheck(s, r.payload)).map(SimpleResponse(_)),
     ),
     Secure.post[SimpleRequest[ProcurementReq], SimpleResponse[List[ProcurementRow]]]("procurement/forecast", "Procurement", CS_VIEW_PROCUREMENT)(
       (s, r) => repo.flatMap(_.procurement(s, r.payload)).map(SimpleResponse(_)),
+    ),
+  )
+}
+
+/** Farmer registry (walkthrough step 4): Revenue file import, manual add/edit, holdings per survey number. */
+object FarmerRoutes {
+  private val Tag  = "Farmers"
+  private def repo = ZIO.service[FarmerRepository]
+
+  val routes = List(
+    Secure.post[PaginatedRequest[FarmerFilter], PaginatedResponse[FarmerSummary]]("farmer/list", Tag, CS_VIEW_FARMER)((s, r) =>
+      repo.flatMap(_.list(s, r.payload, r.limit, r.offset)).map((l, c) => PaginatedResponse(l, c, r.offset, r.limit)),
+    ),
+    Secure.post[SimpleRequest[UUID], SimpleResponse[FarmerSummary]]("farmer/get", Tag, CS_VIEW_FARMER)((s, r) =>
+      repo.flatMap(_.get(s, r.payload)).map(SimpleResponse(_)),
+    ),
+    Secure.post[SimpleRequest[FarmerImportReq], SimpleResponse[FarmerImportResult]]("farmer/import", Tag, CS_EDIT_FARMER)((s, r) =>
+      repo.flatMap(_.importRows(s, r.payload)).map(SimpleResponse(_, "Farmers imported")),
+    ),
+    Secure.post[SimpleRequest[FarmerSaveReq], SimpleResponse[FarmerSummary]]("farmer/save", Tag, CS_EDIT_FARMER)((s, r) =>
+      repo.flatMap(_.save(s, r.payload)).map(SimpleResponse(_, "Farmer saved")),
+    ),
+    Secure.post[SimpleRequest[FarmerLandSaveReq], SimpleResponse[FarmerSummary]]("farmer/land/save", Tag, CS_EDIT_FARMER_LINK)((s, r) =>
+      repo.flatMap(_.saveLand(s, r.payload)).map(SimpleResponse(_, "Land holding saved")),
+    ),
+    Secure.post[SimpleRequest[FarmerLandEndReq], SimpleResponse[FarmerSummary]]("farmer/land/end", Tag, CS_EDIT_FARMER_LINK)((s, r) =>
+      repo.flatMap(_.endLand(s, r.payload)).map(SimpleResponse(_, "Land holding ended")),
+    ),
+    Secure.post[SimpleRequest[GeoFileLog], SimpleResponse[Boolean]]("farmer/import/log", Tag, CS_EDIT_FARMER)((s, r) =>
+      repo.flatMap(_.logFile(s, r.payload)).as(SimpleResponse(true)),
+    ),
+    Secure.post[SimpleRequest[Empty], SimpleResponse[List[GeoFileImport]]]("farmer/import/history", Tag, CS_EDIT_FARMER)((s, _) =>
+      repo.flatMap(_.importHistory(s)).map(SimpleResponse(_)),
+    ),
+  )
+}
+
+/** Start satellite updates / training from the web (forwarded to the geo/ML service; see MlServiceRepository). */
+object MlServiceRoutes {
+  private val Tag  = "ML service"
+  private def repo = ZIO.service[MlServiceRepository]
+
+  val routes = List(
+    Secure.post[SimpleRequest[Empty], SimpleResponse[MlServiceStatus]]("ml/service/status", Tag, CS_MANAGE_JOBS, CS_RUN_SATELLITE, CS_TRAIN_MODEL)((_, _) =>
+      repo.flatMap(_.status).map(SimpleResponse(_)),
+    ),
+    Secure.post[SimpleRequest[SeasonRunReq], SimpleResponse[MlRun]]("ml/service/run-season", Tag, CS_RUN_SATELLITE)((s, r) =>
+      repo.flatMap(_.runSeason(s, r.payload)).map(SimpleResponse(_, "Satellite update started")),
+    ),
+    Secure.post[SimpleRequest[TrainRunReq], SimpleResponse[MlRun]]("ml/service/train", Tag, CS_TRAIN_MODEL)((s, r) =>
+      repo.flatMap(_.train(s, r.payload)).map(SimpleResponse(_, "Training started")),
+    ),
+    Secure.post[SimpleRequest[String], SimpleResponse[MlRun]]("ml/service/run", Tag, CS_MANAGE_JOBS, CS_RUN_SATELLITE, CS_TRAIN_MODEL)((_, r) =>
+      repo.flatMap(_.run(r.payload)).map(SimpleResponse(_)),
+    ),
+  )
+}
+
+/** Past-season crop records imported as extra training labels (not verifications; see CropRecordRepository). */
+object CropRecordRoutes {
+  private val Tag  = "ML service"
+  private def repo = ZIO.service[CropRecordRepository]
+
+  val routes = List(
+    Secure.post[SimpleRequest[CropRecordImportReq], SimpleResponse[CropRecordImportResult]]("ml/records/import", Tag, CS_IMPORT_CROP_RECORD)((s, r) =>
+      repo.flatMap(_.importRows(s, r.payload)).map(SimpleResponse(_, "Crop records imported")),
+    ),
+    Secure.post[SimpleRequest[Empty], SimpleResponse[List[CropRecordBatch]]]("ml/records/batches", Tag, CS_IMPORT_CROP_RECORD, CS_MANAGE_JOBS)((s, _) =>
+      repo.flatMap(_.batches(s)).map(SimpleResponse(_)),
+    ),
+    Secure.post[SimpleRequest[UUID], SimpleResponse[Int]]("ml/records/withdraw", Tag, CS_IMPORT_CROP_RECORD)((s, r) =>
+      repo.flatMap(_.deleteBatch(s, r.payload)).map(n => SimpleResponse(n, s"$n crop record(s) withdrawn")),
+    ),
+  )
+}
+
+/** Seasons (walkthrough step 5): create, change dates, open / close crop booking. */
+object SeasonRoutes {
+  private val Tag  = "Season"
+  private def repo = ZIO.service[SeasonRepository]
+  final case class SeasonAdminListReq(includeRetired: Option[Boolean])
+
+  val routes = List(
+    Secure.post[SimpleRequest[SeasonAdminListReq], SimpleResponse[List[SeasonDetail]]]("season/admin/list", Tag, CS_VIEW_SEASON)((s, r) =>
+      repo.flatMap(_.list(s, r.payload.includeRetired.getOrElse(false))).map(SimpleResponse(_)),
+    ),
+    Secure.post[SimpleRequest[SeasonCreateReq], SimpleResponse[SeasonDetail]]("season/create", Tag, CS_EDIT_SEASON)((s, r) =>
+      repo.flatMap(_.create(s, r.payload)).map(SimpleResponse(_, "Season created (booking is closed until you open it)")),
+    ),
+    Secure.post[SimpleRequest[SeasonUpdateReq], SimpleResponse[SeasonDetail]]("season/update", Tag, CS_EDIT_SEASON)((s, r) =>
+      repo.flatMap(_.update(s, r.payload)).map(SimpleResponse(_, "Season updated")),
+    ),
+    Secure.post[SimpleRequest[SeasonBookingReq], SimpleResponse[SeasonDetail]]("season/booking", Tag, CS_EDIT_SEASON)((s, r) =>
+      repo.flatMap(_.setBooking(s, r.payload)).map(d => SimpleResponse(d, if (d.bookingOpen) "Crop booking is open" else "Crop booking is closed")),
     ),
   )
 }

@@ -4,6 +4,8 @@ import com.cropsakshi.api.data.entity.*
 import com.cropsakshi.api.data.error.CSError
 import com.cropsakshi.api.services.persistence.Db
 import com.cropsakshi.api.services.persistence.MyPostgresDriver.api.*
+import com.cropsakshi.api.services.persistence.PlainSql.{ given, * }
+import slick.jdbc.GetResult
 import com.cropsakshi.api.table.Tables
 import com.cropsakshi.api.util.Time.*
 import io.circe.Json
@@ -25,6 +27,8 @@ trait TaskRepository {
   def stressForParcel(parcelId: UUID, seasonId: UUID): Task[List[StressAlertDto]]
   def stressAssign(session: CSSession, req: StressAssignReq): Task[UUID]
   def stressDismiss(session: CSSession, req: StressDismissReq): Task[Boolean]
+  def areaStressList(session: CSSession, q: StressQuery): Task[List[AreaStressAlertDto]]
+  def areaStressAction(session: CSSession, req: AreaStressActionReq): Task[Boolean]
 }
 
 object TaskRepository {
@@ -283,5 +287,53 @@ final case class TaskRepositoryImpl(db: Db, scope: ScopeRepository, audit: Audit
              _  <- Tables.CropStressAlert.filter(_.id === a.id).map(_.dictAlertStatusId).update(st)
              _  <- audit.action(session, "STRESS_DISMISS", "crop_stress_alert", Some(a.id), Json.fromString(req.note))
            } yield ())
+    } yield true
+
+  // ---------------------------------------------------------------- area-wide drops (crop_area_alert)
+  private given GetResult[AreaStressAlertDto] = GetResult { r =>
+    AreaStressAlertDto(
+      id = UUID.fromString(r.nextString()), villageId = UUID.fromString(r.nextString()), villageName = r.nextString(),
+      mandalName = r.nextString(), cropCode = r.nextString(), observedOn = r.nextString(), fieldsSeen = r.nextInt(),
+      fieldsDropped = r.nextInt(), medianBefore = r.nextBigDecimalOption(), medianNow = r.nextBigDecimalOption(),
+      comparisonBasis = r.nextStringOption(), statusCode = r.nextString(), note = r.nextStringOption(),
+      actionedBy = r.nextStringOption(), actionedAt = r.nextStringOption(),
+    )
+  }
+
+  override def areaStressList(session: CSSession, q: StressQuery): Task[List[AreaStressAlertDto]] =
+    scope.villageIds(session).flatMap { villages =>
+      val status = q.statusCode.filter(_.matches("[A-Z_]{1,40}")).fold("TRUE")(c => s"st.code = '$c'")
+      db.run(
+        sql"""SELECT a.id, v.id, v.name, m.name, c.code, a.observed_on::text, a.fields_seen, a.fields_dropped, a.median_before,
+                     a.median_now, a.comparison_basis, st.code, a.note, ur.username, to_char(a.actioned_at, 'YYYY-MM-DD HH24:MI')
+              FROM crop_area_alert a
+                       JOIN village v ON v.id = a.village_id
+                       JOIN mandal m ON m.id = v.mandal_id
+                       JOIN dict_crop c ON c.id = a.dict_crop_id
+                       JOIN dict_alert_status st ON st.id = a.dict_alert_status_id
+                       LEFT JOIN user_role ur ON ur.id = a.actioned_by
+              WHERE a.season_id = ${q.seasonId} AND a.village_id = ANY(#${uuidArray(villages)}) AND #$status
+              ORDER BY a.observed_on DESC, v.name, c.code""".as[AreaStressAlertDto],
+      ).map(_.toList)
+    }
+
+  override def areaStressAction(session: CSSession, req: AreaStressActionReq): Task[Boolean] =
+    for {
+      code    <- req.action match {
+                   case "NOTED"     => ZIO.succeed("CONFIRMED_ISSUE")
+                   case "DISMISSED" => ZIO.succeed("DISMISSED")
+                   case other       => ZIO.fail(CSError.Validation(s"Unknown action '$other'", Some("action")))
+                 }
+      _       <- ZIO.fail(CSError.Validation("Say what was found or why it is dismissed", Some("note"))).when(req.note.isBlank)
+      village <- db.run(sql"SELECT village_id FROM crop_area_alert WHERE id = ${req.alertId}".as[UUID].headOption)
+                   .someOrFail(CSError.NotFound("Area alert"))
+      _       <- scope.requireVillageAccess(session, village)
+      _       <- db.tx(for {
+                   st <- Dict.id(Dict.AlertStatus, code)
+                   note = req.note.trim.take(500)
+                   _  <- sqlu"""UPDATE crop_area_alert SET dict_alert_status_id = $st, note = $note,
+                                      actioned_by = ${session.userRoleId}, actioned_at = now() WHERE id = ${req.alertId}"""
+                   _  <- audit.action(session, s"AREA_STRESS_$code", "crop_area_alert", Some(req.alertId), Json.fromString(note))
+                 } yield ())
     } yield true
 }
