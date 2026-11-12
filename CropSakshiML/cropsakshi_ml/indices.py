@@ -11,6 +11,23 @@ SCL_VALID = (4, 5, 6)
 SCL_WATER = 6
 
 
+# HLS v2 Fmask bits: 0 cirrus, 1 cloud, 2 adjacent to cloud/shadow, 3 cloud shadow, 4 snow/ice, 5 water; 255 = fill.
+FMASK_FILL = 255
+
+
+def fmask_to_scl(fmask: np.ndarray) -> np.ndarray:
+    """Translate HLS Fmask bit flags into the Sentinel-2 SCL classes the rest of the pipeline understands:
+    fill -> 0 (no data), cirrus/cloud/adjacent -> 9 (cloud), shadow -> 3, snow -> 11, water -> 6, else 4 (clear)."""
+    f = fmask.astype(np.int32)
+    out = np.full(f.shape, 4, dtype=np.uint8)
+    out[(f & 0b100000) != 0] = SCL_WATER
+    out[(f & 0b010000) != 0] = 11
+    out[(f & 0b001000) != 0] = 3
+    out[(f & 0b000111) != 0] = 9
+    out[f == FMASK_FILL] = 0
+    return out
+
+
 def reflectance(dn: np.ndarray, scale: float = 1e-4, offset: float = 0.0) -> np.ndarray:
     """Digital numbers -> surface reflectance. DN 0 (no-data) and non-physical values (<= 0) become NaN."""
     out = dn.astype(np.float32) * np.float32(scale) + np.float32(offset)

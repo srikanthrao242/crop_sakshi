@@ -32,15 +32,27 @@ object CropRepository {
   val ReviewConfidence: BigDecimal = BigDecimal("0.60")
   val MaxGpsAccuracyM: BigDecimal  = BigDecimal("50")
 
+  /** Same as the ML service's PREDICT_MIN_MARGIN: a crop within this probability of the top one is a close call, and the
+    * satellite has not ruled it out (e.g. cotton vs maize before any clear image after mid-September). */
+  val CloseCallMargin: Double = 0.15
+
+  /** The crops a prediction cannot tell apart: its own crop plus any within CloseCallMargin of the top probability. */
+  def plausibleCrops(crop: String, probabilities: Option[Json]): Set[String] = {
+    val probs = probabilities.flatMap(_.as[Map[String, Double]].toOption).getOrElse(Map.empty)
+    val top   = probs.values.maxOption.getOrElse(0.0)
+    probs.collect { case (c, p) if top - p < CloseCallMargin => c }.toSet + crop
+  }
+
   /** Spec: "a disagreement creates an inspection task". When the parcel's current booking names no crop that the latest
-    * satellite result (PREDICTED or PROVISIONAL) shows, open a BOOKING_MISMATCH field visit — unless an officer or
+    * satellite result (PREDICTED or PROVISIONAL) shows or cannot yet rule out (a close call, see plausibleCrops), open a BOOKING_MISMATCH field visit — unless an officer or
     * supervisor has already verified the field this season. When booking and satellite agree again (re-booking or a
     * newer prediction), an open, not-yet-inspected mismatch visit is cancelled. Returns the new task id, if any. */
   def bookingMismatchTask(parcelId: UUID, seasonId: UUID): DBIO[Option[UUID]] = {
     import Tables.*
     val latest = VLatestPrediction
       .filter(p => p.parcelId === parcelId && p.seasonId === seasonId && p.cropCode.isDefined && p.statusCode.inSet(Seq("PREDICTED", "PROVISIONAL")))
-      .map(p => (p.id, p.cropCode))
+      .join(CropPrediction).on(_.id === _.id)
+      .map { case (p, cp) => (p.id, p.cropCode, cp.probabilities) }
     val current = CropBooking.filter(b => b.parcelId === parcelId && b.seasonId === seasonId && b.supersededBy.isEmpty)
     val bookedCrops = for {
       b <- current
@@ -53,15 +65,17 @@ object CropRepository {
     } yield v.id
 
     latest.result.headOption.flatMap {
-      case Some((Some(predictionId), Some(crop))) =>
+      case Some((Some(predictionId), Some(crop), probabilities)) =>
+        val seen = plausibleCrops(crop, probabilities)
         for {
           booked   <- current.exists.result
           crops    <- bookedCrops.result
           verified <- officerVerified.exists.result
+          agree     = crops.exists(seen.contains)
           task     <-
-            if (booked && !crops.contains(crop) && !verified)
+            if (booked && !agree && !verified)
               TaskRepository.openTask(parcelId, seasonId, "BOOKING_MISMATCH", Some(predictionId), None, None, None, 1)
-            else if (booked && crops.contains(crop))
+            else if (booked && agree)
               cancelOpenTasks(parcelId, seasonId, "BOOKING_MISMATCH", "Cancelled automatically: booking and satellite now agree").map(_ => None)
             else DBIO.successful(None)
         } yield task

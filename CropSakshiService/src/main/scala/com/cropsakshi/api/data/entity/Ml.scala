@@ -2,7 +2,7 @@ package com.cropsakshi.api.data.entity
 
 import io.circe.Json
 
-import java.time.Instant
+import java.time.{ Instant, LocalDate }
 import java.util.UUID
 
 // Contract between the backend and the Python geo/ML service (CropSakshiML).
@@ -65,6 +65,12 @@ final case class FeaturePoint(
   * (crop_record, source RECORD) and farmer-confirmed crops. Never from predictions. */
 final case class LabelReq(seasonIds: Option[List[UUID]], includeFarmerConfirmed: Option[Boolean], includeRecords: Option[Boolean] = None)
 final case class TrainingLabel(parcelId: UUID, villageId: UUID, seasonId: UUID, cropCode: String, source: String)
+
+/** Sowing date per parcel and season, so the ML service can measure crop growth in days after sowing instead of days
+  * after the season start. From the parcel's current booking (source BOOKING), else an imported past-season record
+  * (RECORD). Parcels with neither are left out. */
+final case class SowingReq(seasonIds: List[UUID], parcelIds: List[UUID])
+final case class SowingDate(parcelId: UUID, seasonId: UUID, sowingDate: LocalDate, source: String)
 
 /** How close the verified labels are to what `train.py` needs. Counts use the same "latest, most trusted decision per
   * parcel and season" rule as ml/labels. Thresholds mirror CropSakshiML/cropsakshi_ml/train.py - keep them in sync. */

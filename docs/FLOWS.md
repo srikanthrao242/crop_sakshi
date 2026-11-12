@@ -496,6 +496,145 @@ basis is not the verified register.
 Re-run: `python -m cropsakshi_ml.realdata pilot` (≈15–35 min; radar hrefs are signed just before each read because
 Planetary Computer tokens expire during long runs).
 
+### 12.2 Early-season backtest: how soon is the crop known? (Kharif 2026-27, Kokkirala)
+
+The challenge says crop maps should be "ready within weeks of sowing". `backtest` measures that instead of claiming it.
+It replays a season one week at a time. Each week it rebuilds every parcel's evidence from the images taken **up to
+that date only**, which is exactly what a run on that day would have seen, and asks the model again. It then compares
+the answer with the end-of-season answer and with field labels. It writes nothing to the backend.
+
+```
+cd CropSakshiML && set -a && . ../.env && set +a
+.venv/bin/python -m cropsakshi_ml backtest --season <season-id> --village <village-id> [--include-farmer-confirmed] [--json out.json]
+```
+
+```mermaid
+flowchart LR
+    S[stored parcel series<br/>S2 + S1, whole season] --> C{for each weekly cutoff}
+    C --> PH[phenology from images ≤ cutoff]
+    PH --> G[gated answer<br/>= what a run would publish]
+    PH --> U[ungated answer<br/>= model's guess on any evidence]
+    G & U --> M[compare with end-of-season answer<br/>and with field labels]
+    M --> T[table: % published, % same as final,<br/>verified correct, day the answer settles]
+```
+
+Two answers are kept per parcel and week. The *gated* answer is what would be published: nothing before day 75
+(`MIN_SEASON_DAYS`) or with fewer than 3 clear scenes. The *ungated* answer is the model's guess on whatever evidence
+exists. It shows whether the day-75 gate is in the right place, and it is never shown to farmers or officers.
+
+**Result on Kokkirala (10 parcels, rules model 0.2.0, replayed 1 Jun → 12 Nov 2026):**
+
+| Weeks after 1 Jun | Clear optical scenes (median) | Published | Same as the final answer |
+|---|---|---|---|
+| 1–4 (June) | 3–6 | 0 / 10 | 1 / 10 |
+| 5–10 (July – 10 Aug) | **6, no new clear scene** | 0 / 10 | 1 / 10 |
+| 11–13 (from 17 Aug) | 6–7 | 6 / 10 | 1 / 10 |
+| 14–17 (Sep) | 8–11 | 10 / 10 | 1–4 / 10 |
+| 18+ (from 5 Oct) | 13–15 | 10 / 10 | 10 / 10 |
+
+- **Monsoon blackout.** The last clear Sentinel-2 image before the gap was 28 Jun and the next was 10 Aug: **6 weeks with
+  no usable optical image**, right in the weeks after sowing. Sentinel-1 radar kept coming every 12 days (17 Jul,
+  29 Jul, 10 Aug), but the rules use radar only for the paddy flooding signal.
+- **The rules can't name cotton early, even with clear skies.** On ideal cloud-free test curves, cotton settles only
+  on day 126 (early October), while paddy settles on day 70 and maize on day 63. The rules separate cotton from maize by
+  "still green in October" (`ndvi_late`, after day 120). Before October that evidence is missing, so a cotton field
+  looks like a short-season crop and is called **MAIZE**.
+- **So the published answer is wrong for about 7 weeks.** From 17 Aug to late September, 9 of the 10 fields (whose
+  final answer is cotton) were published as MAIZE, OTHER or FALLOW. Everything is PROVISIONAL, so nothing became a
+  verified record, but a farmer booking cotton in August would have been flagged as a mismatch for no good reason.
+- **Settles on day 112–126 (early to mid October),** about 15–17 weeks after a late-June sowing. That is not "within weeks of
+  sowing".
+- **Accuracy can't be measured honestly here yet.** Kokkirala has only 3 officer-verified fields (2 cotton, which are
+  right from October, and 1 maize, R6, called FALLOW all season). Those 3 labels come from our own demo walkthrough. A
+  real accuracy curve needs a few hundred field-verified parcels across several villages.
+
+**What we changed (rules 0.3.0) and what it did.** The design flaw was that missing evidence counted as evidence.
+In August a field that is still green has had a "short green season *so far*", and the rules read that as a
+short-season crop. Now:
+
+- **Phenology knows when the season end hasn't been seen** (`Phenology.green_at_end`). It is set when the field is
+  still green on its last clear image and no clear image after day 120 exists yet.
+- **In that case the rules give cotton and maize the same score.** The result is still published (PROVISIONAL, with
+  the leading crop), but its reason says *"top two classes too close (COTTON 0.40 vs MAIZE 0.40)"*, which the web and
+  mobile apps already translate into Telugu.
+- **Close calls are not disagreements.** A crop within 0.15 of the top probability has not been ruled out by the
+  satellite. The booking check (`CropRepository.plausibleCrops`) does not open a `BOOKING_MISMATCH` visit for it, and
+  the insurance check (`cs_prediction_close_call`, migration `V202611120003`) marks it SATELLITE_CONSISTENT, not
+  SATELLITE_MISMATCH. Tested on R1 (booked cotton): a cotton/maize close call opened nothing, a clear "maize" opened a
+  visit, and the real prediction cancelled it again.
+
+| Kokkirala, weeks after 1 Jun | 0.2.0: fits the final answer | 0.3.0: fits the final answer | 0.3.0: close calls among published |
+|---|---|---|---|
+| 11–13 (17 Aug – 31 Aug) | 1 / 10 | 8–9 / 10 | 5 of 6 |
+| 14–17 (Sep) | 1–4 / 10 | 6 / 10 | 8 of 10 |
+| 18+ (from 5 Oct) | 10 / 10 | 10 / 10 | 1–2 of 10 |
+
+"Fits" counts a close call such as COTTON/MAIZE as not wrong for either crop. The answer still **settles** (one crop,
+no longer changing) only in October (day 126; ideal test curves: cotton day 126, maize day 105, paddy day 70). The
+change removes confident *wrong* answers; it does not make the answer come earlier. The September misses that remain
+(R2, R9, R10 called MAIZE/OTHER) come from hazy images on 4–19 Sep. NDVI drops to about 0.3 and recovers in October,
+which on the day itself looks the same as an early harvest.
+
+**Why radar was not added to the crop decision.** These research fields are 0.05–0.3 ha, only a handful of Sentinel-1
+pixels each. Their VH backscatter jumps ±2–3 dB between dates with no growth trend, so a "canopy growth" feature would
+be fitting noise. Radar is worth revisiting on real survey-number parcels (typically larger) and with a trained model.
+
+**More images in the monsoon: HLS Landsat + a looser scene filter.** Two changes to `ingest`:
+
+1. **Scene filter 70 % → 98 % tile cloud** (`CS_MAX_SCENE_CLOUD`). Cloud cover is reported for a whole 100 km tile;
+   in the monsoon a tile is almost always "mostly cloudy" even when the village is clear. The per-field cloud mask
+   (`extract.MAX_CLOUD_FRACTION`, 30 % of the field) still decides which images count. This alone recovered a clear
+   Sentinel-2 image on 26 Jul (tile 82 % cloudy).
+2. **Landsat 8/9 through HLS** (`hls.py`, source `HLS_L30`, off with `CS_ML_HLS=0`). NASA's Harmonized Landsat
+   Sentinel-2 product is already corrected to match Sentinel-2, so its NDVI joins the same series. Its Fmask cloud
+   flags are translated to Sentinel-2 cloud classes (`indices.fmask_to_scl`). Landsat pixels are 30 m, so rows carry
+   `sensorResM: 30`. When both satellites pass on the same day, Sentinel-2 wins (`phenology.clear_optical`). On
+   28 Jun both passed: Landsat read about 0.06 NDVI higher on these small fields.
+
+```mermaid
+flowchart LR
+    S2[Sentinel-2 L2A<br/>Earth Search, 10 m, SCL] --> X[extract: per-field stats<br/>on a 10 m grid]
+    L[Landsat 8/9 HLS<br/>Planetary Computer, 30 m, Fmask→SCL] --> X
+    X --> F[parcel_feature<br/>S2_L2A / HLS_L30]
+    F --> C[clear_optical:<br/>one image per day, S2 first]
+    C --> PH[phenology + rules]
+```
+
+Kokkirala, 28 Jun – 10 Aug 2026: the longest stretch with no clear image fell from **43 days to 11 days**, with new
+clear images on 14 Jul and 15 Jul (Landsat, 12 % cloud), 23 Jul (Landsat) and 26 Jul (Sentinel-2). Clear images per
+field over the season went from about 15 to about 29.
+
+More images also exposed a rule gap. R2 lost its greenness on 17 Aug (four clear images at NDVI ≈ 0.37), and the
+rules read that as a short-season crop, so they said MAIZE. A fall before **day 85** cannot be a maize harvest
+(`EARLIEST_HARVEST_DAY`, the same rule the harvest date already uses). It is weeding or a weed flush being ploughed
+in, so the rules now keep cotton and maize tied in that case (`Phenology.green_end_day`).
+
+| Kokkirala, published answers | 0.2.0 (start of day) | 0.3.0 | 0.3.0 + HLS + day-85 rule |
+|---|---|---|---|
+| First week every field has an answer | 7 Sep (day 98) | 7 Sep | **17 Aug (day 77)** |
+| 17 Aug – 28 Sep: fits the final answer | 1–4 / 10 | 6–9 / 10 | **9 / 10** |
+| 17 Aug – 28 Sep: officer-verified fields right | 0 / 3 | 0–1 / 3 | **2 / 3** (R6 maize is never seen as green) |
+| One firm crop (not a close call) | October | October | October |
+
+**Days after sowing** (`ml/sowing`, `phenology._sowing_features`). The backend now returns each parcel's sowing date
+from its current booking, or from a past crop record. Phenology adds five features measured from that date, not
+from 1 June: NDVI at 30, 45 and 60 days after sowing, the rise from day 15 to day 60, and the green-up day. Images from
+before sowing (weeds that get ploughed in) are ignored. On ideal test curves, maize is about 0.4 NDVI ahead of cotton
+45 days after sowing, which is the early difference a trained model needs. The **rules do not use these features**:
+choosing thresholds for them without labels would be guessing. They are there for the trained model (§9), and
+`train` and `backtest` pass sowing dates through. 8 of the 10 Kokkirala parcels have a booked sowing date.
+
+**Where "within weeks of sowing" stands:**
+1. With Landsat and the looser filter, every field has a published answer from mid-August (about 8 weeks after a
+   late-June sowing). Most of those answers are the honest "cotton or maize", and none contradicts a booking. Paddy
+   (flooding signal, ideal curves) settles about 10 weeks into the season.
+2. One firm crop for cotton and maize still needs October. Getting it earlier is now a matter of labels: the inspection
+   flow collects them, a trained model uses the days-after-sowing features, and `backtest` reports accuracy by week.
+   The day-75 gate should move to wherever that curve is good enough.
+
+We did **not** tune any threshold on these 10 fields. They are nearly all cotton, so tuning would only teach the rules
+to say "cotton".
+
 ## 13. Insurance integrity check
 
 PMFBY insurance pays by crop and area. Two common problems: the insured crop is not what was grown, and the insured

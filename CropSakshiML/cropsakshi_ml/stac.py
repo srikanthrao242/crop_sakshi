@@ -26,6 +26,8 @@ class Scene:
     bands: dict[str, Band]
     tile: str | None
     processing_baseline: str | None
+    source: str = "S2_L2A"   # CS_SATELLITE_SOURCE code
+    qa: str = "SCL"          # "SCL" (Sentinel-2 scene classes) or "FMASK" (HLS bit flags, translated to SCL classes)
 
     @property
     def day(self) -> date:

@@ -1,3 +1,4 @@
+import math
 from datetime import date, datetime, timedelta, timezone
 
 import httpx
@@ -394,3 +395,72 @@ def test_stress_flags_a_drop_among_peers_with_very_different_greenness():
     alerts = stress.detect(fields, series, "s", dates[-1])
     assert [a["parcelId"] for a in alerts] == ["p4"]
     assert "other cotton fields" in alerts[0]["comparisonBasis"]
+
+
+# ---------------------------------------------------------------- early-season backtest
+def test_backtest_replays_weekly_and_never_publishes_before_the_gate():
+    from cropsakshi_ml import backtest
+    series = {k: curve(k) for k in ("paddy", "cotton", "maize", "fallow")}
+    labels = {"paddy": ("PADDY", "FIELD_OFFICER"), "cotton": ("COTTON", "FARMER")}
+    res = backtest.run(classify.RulesModel(), series, list(series), START, END, END, labels)
+    weeks = res["weeks"]
+    assert weeks[-1]["cutoff"] == END.isoformat() and weeks[0]["day"] == 7
+    assert all(w["published"] == 0 for w in weeks if w["day"] < phenology.MIN_SEASON_DAYS)
+    assert weeks[-1]["publishedPct"] == 100.0 and weeks[-1]["ungatedSameAsFinalPct"] == 100.0
+    assert weeks[-1]["verified"]["n"] == 1 and weeks[-1]["otherLabels"]["n"] == 1   # farmer label kept apart
+    assert res["perParcel"]["fallow"]["final"] == "FALLOW"
+    s = res["perParcel"]["cotton"]["settledDay"]
+    assert s is not None and all(a.startswith("(") or a == "-" for a in res["perParcel"]["cotton"]["weekly"][:10])
+    assert "Answer settles" in backtest.table(res)
+
+
+def test_backtest_labels_keep_the_strongest_source():
+    from cropsakshi_ml import backtest
+    rows = [{"parcelId": "a", "seasonId": "s", "cropCode": "PADDY", "source": "FARMER"},
+            {"parcelId": "a", "seasonId": "s", "cropCode": "COTTON", "source": "SUPERVISOR"},
+            {"parcelId": "b", "seasonId": "other", "cropCode": "MAIZE", "source": "SUPERVISOR"}]
+    assert backtest.labels_by_parcel(rows, "s") == {"a": ("COTTON", "SUPERVISOR")}
+
+
+def test_rules_do_not_call_a_still_green_field_maize_before_october():
+    """Before any clear image after day 120, a field that is still green is cotton OR maize, never a confident maize."""
+    ph = phenology.compute(curve("cotton"), START, END, cutoff=date(2026, 9, 10))
+    assert ph.green_at_end and ph.window_counts[2] == 0
+    probs = classify.RulesModel().predict_proba(ph)
+    assert probs["COTTON"] == pytest.approx(probs["MAIZE"])
+    rec = classify.decide(classify.RulesModel(), ph, parcel_id="p", season_id="s", cutoff=date(2026, 9, 10), is_illustrative=False)
+    assert rec["statusCode"] == "PROVISIONAL" and "top two classes too close (COTTON" in rec["statusReason"]
+    # Once October is seen, the full-season rules decide again.
+    late = phenology.compute(curve("cotton"), START, END, cutoff=date(2026, 10, 20))
+    assert max(classify.RulesModel().predict_proba(late).items(), key=lambda kv: kv[1])[0] == "COTTON"
+
+
+# ---------------------------------------------------------------- HLS Landsat
+def test_fmask_translates_to_scl_classes():
+    fm = np.array([0, 0b10, 0b100, 0b1000, 0b10000, 0b100000, 0b100010, 255, 0b11000000], dtype=np.uint8)
+    assert indices.fmask_to_scl(fm).tolist() == [4, 9, 9, 3, 11, 6, 9, 0, 4]   # aerosol bits (6-7) alone stay clear
+
+
+def test_sentinel2_wins_over_landsat_on_the_same_day_and_landsat_fills_gaps():
+    s2 = curve("cotton", step=20)
+    day = s2[3]["acquiredAt"]
+    gap = (datetime.fromisoformat(day) + timedelta(days=9)).isoformat()
+    landsat = [dict(s2[3], sourceCode="HLS_L30", ndviMedian=0.99), dict(s2[3], sourceCode="HLS_L30", acquiredAt=gap)]
+    kept = phenology.clear_optical(s2 + landsat)
+    assert sum(1 for s in kept if s["acquiredAt"] == day) == 1 and all(s["ndviMedian"] != 0.99 for s in kept)
+    assert any(s["acquiredAt"] == gap for s in kept)
+    assert phenology.compute(s2 + landsat, START, END).n_obs == phenology.compute(s2, START, END).n_obs + 1
+
+
+# ---------------------------------------------------------------- days after sowing
+def test_sowing_features_need_a_sowing_date_and_never_extrapolate():
+    sown = START + timedelta(days=20)
+    none = phenology.compute(curve("maize"), START, END)
+    assert all(math.isnan(none.features[n]) for n in ("das_greenup", "ndvi_das45", "ndvi_rise_das15_60"))
+    early = phenology.compute(curve("maize"), START, END, cutoff=sown + timedelta(days=40), sowing=sown)
+    assert not math.isnan(early.features["ndvi_das30"]) and math.isnan(early.features["ndvi_das45"])  # day 45 not seen yet
+    maize = phenology.compute(curve("maize"), START, END, sowing=sown).features
+    cotton = phenology.compute(curve("cotton"), START, END, sowing=sown).features
+    assert maize["ndvi_das45"] > cotton["ndvi_das45"] + 0.2          # maize closes its canopy weeks earlier
+    assert maize["ndvi_rise_das15_60"] > cotton["ndvi_rise_das15_60"]
+    assert maize["das_greenup"] < cotton["das_greenup"]

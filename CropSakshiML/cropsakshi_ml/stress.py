@@ -23,6 +23,8 @@ from datetime import date, datetime, timedelta
 
 import numpy as np
 
+from .phenology import clear_optical
+
 LOOKBACK_DAYS = 21
 BASELINE_DAYS = 35
 MIN_DROP = 0.15
@@ -50,9 +52,8 @@ def _when(s: dict) -> date:
 
 
 def optical(series: list[dict]) -> list[tuple[date, float, str]]:
-    """(date, NDVI, observationId) for clear Sentinel-2 points, oldest first."""
-    pts = [(_when(s), float(s["ndviMedian"]), s["observationId"]) for s in series
-           if s.get("sourceCode", "S2_L2A") == "S2_L2A" and s.get("qualityOk") and s.get("ndviMedian") is not None]
+    """(date, NDVI, observationId) for clear optical points (Sentinel-2, else HLS Landsat that day), oldest first."""
+    pts = [(_when(s), float(s["ndviMedian"]), s["observationId"]) for s in clear_optical(series)]
     return sorted(pts)
 
 

@@ -25,6 +25,7 @@ trait MlRepository {
   def writeStress(session: CSSession, rows: List[StressWrite]): Task[Int]
   def writeAreaStress(session: CSSession, rows: List[AreaStressWrite]): Task[Int]
   def labels(session: CSSession, req: LabelReq): Task[List[TrainingLabel]]
+  def sowing(session: CSSession, req: SowingReq): Task[List[SowingDate]]
   def readiness(session: CSSession, req: LabelReq): Task[TrainingReadiness]
   def registerModel(session: CSSession, req: ModelRegister): Task[ModelVersionDto]
   def startJob(session: CSSession, req: JobStart): Task[JobDto]
@@ -223,6 +224,28 @@ final case class MlRepositoryImpl(db: Db, scope: ScopeRepository, audit: AuditRe
           .toList.sortBy(e => (e._1.toString, e._3.toString))
           .map { case (parcel, village, season, crop, src, _) => TrainingLabel(parcel, village, season, crop, src) }
       }
+    }
+
+  override def sowing(session: CSSession, req: SowingReq): Task[List[SowingDate]] =
+    for {
+      _    <- ZIO.fail(CSError.Validation(s"At most ${MlRepository.MaxSeriesParcels} parcels per call")).when(req.parcelIds.size > MlRepository.MaxSeriesParcels)
+      _    <- requireParcels(session, req.parcelIds.toSet)
+      rows <- db.run(for {
+                booked <- Tables.CropBooking
+                            .filter(b => b.parcelId.inSet(req.parcelIds) && b.seasonId.inSet(req.seasonIds) && b.supersededBy.isEmpty && b.sowingDate.isDefined)
+                            .map(b => (b.parcelId, b.seasonId, b.sowingDate))
+                            .result
+                records <- Tables.CropRecord
+                             .filter(r => r.parcelId.inSet(req.parcelIds) && r.seasonId.inSet(req.seasonIds) && r.sowingDate.isDefined)
+                             .map(r => (r.parcelId, r.seasonId, r.sowingDate))
+                             .result
+              } yield (booked, records))
+    } yield {
+      val (booked, records) = rows
+      // A parcel may have several record rows (one per crop): the earliest sowing date is when the field was sown.
+      def earliest(rs: Seq[(UUID, UUID, Option[java.sql.Date])], source: String) =
+        rs.groupBy(r => (r._1, r._2)).map { case ((p, s), xs) => (p, s) -> SowingDate(p, s, xs.flatMap(_._3).map(_.toLocalDate).min, source) }
+      (earliest(records, "RECORD") ++ earliest(booked, "BOOKING")).values.toList.sortBy(d => (d.parcelId.toString, d.seasonId.toString))
     }
 
   override def readiness(session: CSSession, req: LabelReq): Task[TrainingReadiness] =

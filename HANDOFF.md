@@ -5,7 +5,23 @@ learning guide). Last updated: 2026-11-12.
 
 ## Resume here (TL;DR)
 
-**12 Nov 2026 (uncommitted on `stress-procurement-telugu-polish`):**
+**12 Nov 2026 later — early-season backtest, rules 0.3.0, HLS Landsat, days after sowing (uncommitted):**
+- `python -m cropsakshi_ml backtest` (new `backtest.py`, read-only) replays a season week by week (FLOWS §12.2).
+- Rules 0.3.0: a still-green field (or one that lost greenness before day 85 = not a maize harvest) with no image after
+  day 120 → cotton = maize score, reason "top two classes too close". Close calls (within 0.15) don't open
+  BOOKING_MISMATCH (`CropRepository.plausibleCrops`) or SATELLITE_MISMATCH (`cs_prediction_close_call`, V202611120003).
+- Optical gap fill: `CS_MAX_SCENE_CLOUD` default 70 → 98 (per-field mask decides); HLS Landsat 8/9 (`hls.py`, source
+  `HLS_L30`, migration V202611120004, `CS_ML_HLS=0` to disable); same-day S2 wins (`phenology.clear_optical`).
+  Kokkirala longest gap 43 → 11 days; ingested (39 new scenes).
+- Days after sowing: backend `ml/sowing` (booking, else record); 5 new FEATURE_NAMES (das_*) for the trained model
+  only (old .joblib models are skipped automatically).
+- Kokkirala result: every field answered from 17 Aug (was 7 Sep), 9/10 fit the final answer, 2/3 verified right; one
+  firm cotton/maize answer still only in Oct → needs labels + trained model. Predictions re-run; R10 mismatch OPEN.
+- 41 ML tests pass; backend compiles; backend + ML service restarted on this code.
+- Known: with more images some cotton fields show "harvest observed" in Oct (dips) — procurement dates for cotton may be
+  early; not changed.
+
+**12 Nov 2026 (committed on `stress-procurement-telugu-polish`, pushed to PR #3):**
 - Booking vs satellite: a booking that names no crop the latest PREDICTED/PROVISIONAL result shows opens a
   `BOOKING_MISMATCH` inspection task (priority 1), checked on booking and on every prediction write; it is cancelled
   automatically when they agree again, skipped once an officer/supervisor verified the field

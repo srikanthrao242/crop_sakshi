@@ -12,7 +12,7 @@ from typing import Callable
 from shapely.geometry import shape
 from shapely.ops import unary_union
 
-from . import classify, s1, stac, stress, train
+from . import classify, hls, s1, stac, stress, train
 from .client import CropSakshiClient
 from .config import Settings
 from .extract import ParcelGeom, extract_scene
@@ -97,14 +97,16 @@ def _radar_site(client: CropSakshiClient, n: int, n_sites: int, site: list[dict]
 
 def ingest(settings: Settings, client: CropSakshiClient, season_id: str, village_ids: list[str] | None,
            until: date | None = None, reprocess: bool = False) -> dict:
-    """Find Sentinel-2 (optical) and, unless CS_ML_RADAR=0, Sentinel-1 (radar) scenes for the season, compute parcel
+    """Find Sentinel-2 and HLS Landsat (optical; HLS off with CS_ML_HLS=0) and, unless CS_ML_RADAR=0, Sentinel-1 (radar)
+    scenes for the season, compute parcel
     statistics, store them. Radar sees through monsoon cloud, when paddy transplanting floods happen.
     Already-stored scene/parcel pairs are skipped unless reprocess=True (e.g. after an extraction fix)."""
     season = _season(client, season_id)
     start = date.fromisoformat(season["startDate"]) - timedelta(days=PRE_SEASON_DAYS)
     end = min(date.fromisoformat(season["endDate"]), until or date.today())
     params = {"seasonId": season_id, "villageIds": village_ids, "from": start.isoformat(), "to": end.isoformat(),
-              "reprocess": reprocess, "radar": settings.radar}
+              "reprocess": reprocess, "radar": settings.radar, "hls": settings.hls,
+              "maxSceneCloudPct": settings.max_scene_cloud_pct}
 
     def body() -> dict:
         parcels = client.parcels(village_ids)
@@ -124,6 +126,11 @@ def ingest(settings: Settings, client: CropSakshiClient, season_id: str, village
                 log.warning("site %d search failed: %s", n, e)
                 failed_sites.append(n)
                 continue
+            if settings.hls:  # Landsat fills monsoon gaps; a failing catalogue only costs the extra dates
+                try:
+                    scenes += hls.search(aoi, start, end, settings.max_scene_cloud_pct)
+                except Exception as e:  # noqa: BLE001
+                    log.warning("site %d HLS search failed: %s", n, e)
             todo = [s for s in scenes if any((s.scene_id, p.parcel_id) not in done for p in geoms)]
             found += len(scenes)
             log.info("site %d/%d: %d parcels, %d scenes, %d to process", n, len(sites), len(site), len(scenes), len(todo))
@@ -139,10 +146,12 @@ def ingest(settings: Settings, client: CropSakshiClient, season_id: str, village
                         continue
                     if scene.scene_id not in observations:
                         observations[scene.scene_id] = client.upsert_observation({
-                            "sourceCode": "S2_L2A", "sceneId": scene.scene_id, "acquiredAt": scene.acquired_at.isoformat(),
+                            "sourceCode": scene.source, "sceneId": scene.scene_id, "acquiredAt": scene.acquired_at.isoformat(),
                             "cloudCoverPct": None if scene.cloud_cover_pct is None else round(float(scene.cloud_cover_pct), 2),
                             "footprint": scene.footprint, "assetUri": scene.bands["nir"].href.rsplit("/", 1)[0],
-                            "metadata": {"tile": scene.tile, "processingBaseline": scene.processing_baseline, "stac": settings.stac_url},
+                            "metadata": {"tile": scene.tile, "processingBaseline": scene.processing_baseline,
+                                         "stac": hls.PC_STAC if scene.source == hls.SOURCE else settings.stac_url,
+                                         **({"collection": hls.COLLECTION} if scene.source == hls.SOURCE else {})},
                         })
                     if rows:
                         written += client.write_features([r | {"observationId": observations[scene.scene_id]} for r in rows])
@@ -183,7 +192,8 @@ def predict(settings: Settings, client: CropSakshiClient, season_id: str, villag
         by_parcel: dict[str, list[dict]] = defaultdict(list)
         for f in client.series(season_id, [p["id"] for p in parcels]):
             by_parcel[f["parcelId"]].append(f)
-        phs = {p["id"]: compute(by_parcel.get(p["id"], []), start, end, cutoff) for p in parcels}
+        sown = client.sowing([season_id], [p["id"] for p in parcels])
+        phs = {p["id"]: compute(by_parcel.get(p["id"], []), start, end, cutoff, sown.get((p["id"], season_id))) for p in parcels}
         records = [classify.decide(model, phs[p["id"]], parcel_id=p["id"], season_id=season_id, cutoff=cutoff,
                                    is_illustrative=bool(p["isDemo"]))
                    for p in parcels]
@@ -234,7 +244,10 @@ def train_model(settings: Settings, client: CropSakshiClient, season_ids: list[s
     for sid, ids in by_season.items():
         for f in client.series(sid, sorted(ids)):
             series_by_season[sid][f["parcelId"]].append(f)
-    ts = train.build_training_set(labels, series_by_season, seasons)
+    sown: dict = {}
+    for sid, ids in by_season.items():
+        sown |= client.sowing([sid], sorted(ids))
+    ts = train.build_training_set(labels, series_by_season, seasons, sown)
     est, meta, metrics = train.train(ts)  # raises NotEnoughLabels with an explanation
     path = train.save(est, meta, metrics, settings.model_dir)
     model = client.register_model({

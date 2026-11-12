@@ -108,6 +108,15 @@ class CropSakshiClient:
         return self.post("ml/labels", {"seasonIds": season_ids, "includeFarmerConfirmed": include_farmer_confirmed,
                                        "includeRecords": include_records})
 
+    def sowing(self, season_ids: list[str], parcel_ids: list[str], batch: int = 1000) -> dict[tuple[str, str], "date"]:
+        """(parcelId, seasonId) -> sowing date, from the current booking or a past crop record."""
+        from datetime import date
+        out = {}
+        for i in range(0, len(parcel_ids), batch):
+            for r in self.post("ml/sowing", {"seasonIds": season_ids, "parcelIds": parcel_ids[i:i + batch]}):
+                out[(r["parcelId"], r["seasonId"])] = date.fromisoformat(r["sowingDate"])
+        return out
+
     def register_model(self, model: dict) -> dict:
         return self.post("ml/model/register", model)
 
