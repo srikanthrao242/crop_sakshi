@@ -1,9 +1,20 @@
 # CropSakshi — session handoff
 
 Read this first when resuming work (with `README.md` for run instructions and design rules, `docs/FLOWS.md` for the
-learning guide). Last updated: 2026-11-11.
+learning guide). Last updated: 2026-11-12.
 
 ## Resume here (TL;DR)
+
+**12 Nov 2026 (uncommitted on `stress-procurement-telugu-polish`):**
+- Booking vs satellite: a booking that names no crop the latest PREDICTED/PROVISIONAL result shows opens a
+  `BOOKING_MISMATCH` inspection task (priority 1), checked on booking and on every prediction write; it is cancelled
+  automatically when they agree again, skipped once an officer/supervisor verified the field
+  (`CropRepository.bookingMismatchTask`, migration `V202611120001`). Demo: R10 (Sample Farmer 09, PADDY) has one open.
+- All database access is now typed Slick on the generated `Tables.scala` (regenerated today; covers crop_record,
+  crop_area_alert, tenure). `PlainSql.scala` is gone. The one exception is `InsightRepository.rebuildBoundaries`
+  (UPDATE … FROM an ST_Union aggregate + `SET LOCAL`), which Slick cannot express. Verified by running the old and new
+  code side by side on two copies of the DB: 32 read endpoints and a ~60-step write sequence gave the same results
+  (only generated ids/timestamps and unordered ties differ).
 
 We are doing a **"real deployment from the web UI" walkthrough**: the dev DB was wiped of all cooked/demo data and
 the user fills it step by step through the UI, as each real role would.
@@ -24,7 +35,7 @@ showed an empty area — it now derives parents (village → mandal → district
 
 Step 6 started (2026-11-11): officer-assisted booking. `CreateBookingReq.farmerId` (optional) — officers must name a
 current holder when the parcel has several (422 otherwise); farmers always book for themselves. `ParcelFarmer.tenureCode`,
-`BookingDto.farmerId/farmerName` added (plain SQL; Tables.scala not regenerated). Web: `Tiles/BookingDialog.tsx`, "Book crop"
+`BookingDto.farmerId/farmerName` added. Web: `Tiles/BookingDialog.tsx`, "Book crop"
 button in parcel detail when the season's booking is open (defaults to the tenant). API-tested (4 cases) and test bookings
 deleted; 0 bookings in DB. Uncommitted. Deferred: cultivator rule (owner can't supersede tenant) — not in the brief.
 
@@ -185,8 +196,7 @@ Sample files under `data/` are gitignored (not in the repo); regenerate or copy 
   farmer.passbook_number (unique, case-insensitive), aadhaar_last4, source_reference; farmer_land_link.dict_tenure_id,
   area_held_ha, source_reference, unique current link per (farmer, parcel); permissions CS_VIEW_FARMER, CS_EDIT_FARMER).
   Backend `FarmerRepository.scala` + `FarmerRoutes` (`farmer/list|get|import|save|land/save|land/end|import/log|import/history`),
-  plain SQL (Tables.scala NOT regenerated for V202611100002 or this migration — new columns are nullable so generated rows
-  still work). Web `Tiles/FarmerTiles.tsx` (list with place filter, farmer dialog with holdings, CSV import, history);
+  typed Slick (Tables.scala regenerated 12 Nov). Web `Tiles/FarmerTiles.tsx` (list with place filter, farmer dialog with holdings, CSV import, history);
   shared CSV helpers are exported from `GeographyTiles.tsx`. Guide: `docs/FLOWS.md` §17.
 - **Step 3 Officers:** web `Tiles/UserTiles.tsx` (moved out of AdminTiles): users table with area + last sign-in,
   `AreaPicker` (role-guided level, multi-select villages with parcel counts), CreateUserDialog, EditUserDialog
@@ -258,15 +268,28 @@ Sources and licences: `docs/FLOWS.md` §15.
 - ML run: `cd CropSakshiML && CS_ML_PASSWORD=CropSakshi@2026 .venv/bin/python -m cropsakshi_ml run --season <season-id>`
   (needs a season — none exists after the reset).
 - Scala 3 codegen quirks already solved: PlainSqlMapper disabled, `-Xmax-inlines 64`, `type AppTask`, `tableNameX`.
+- **Database code = typed Slick only.** After a migration, regenerate `Tables.scala` (command above) and use it; no
+  `sql"…"` strings. Helpers: `Dict.table(name)` / `Dict.id` (any `dict_*` child table), `ScopeRepository.villageIdsOf`
+  (the caller's villages as a subquery, same rule as SQL `cs_user_village_ids`), `ParcelRepository.matchKeys` /
+  `cropIdsByName` (file uploads), `AuditRepository.fileImports`, `PostGis` (`ST_MakeValid`, `cs_area_ha` = hectares on
+  the spheroid, GeoJSON → MultiPolygon). slick-pg supplies the other PostGIS functions (`within`, `pointOnSurface`,
+  `distanceSphere`, `asGeoJSON`, `simplifyPreserveTopology`, …).
+- Postgres allows 32,767 bind parameters per statement: `inSet` over a state-wide village list (~10,650) is fine once
+  per statement; when a statement needs the caller's villages more than once, use the `villageIdsOf` subquery.
 
-## Next steps (in order unless the user says otherwise)
+## Next steps (as of 12 Nov 2026; submission 20 Nov, Demo Day 1 Dec)
 
-1. Step 6: farmer crop booking for the sample farmers (mobile app / web), then
-3. Redo farmer booking → satellite/ML run → officer verification → area/insurance/procurement reports on this data.
-4. ML follow-ups: trained model with S1 VH/VV + NDVI once verified labels exist; S1 in the parcel pipeline; stress
-   alerts; scheduled weekly runs.
-5. Field photo upload with consent; real SMS gateway; self-hosted glyphs (Sy.No labels on map); reports/exports;
-   rename mobile package `com.watermeasuremobile`; deployment; update the .docx to the actual stack.
+1. Merge PR #3 (stress peer-drop rule, procurement view, Telugu place names + server/ML text).
+2. Check the web screens in Telugu at phone width (Procurement, Crop stress, import screens) — not yet looked at in a browser.
+3. Before 20 Nov: update the spec .docx to the built system (stack, stress rule, procurement view, Telugu flow).
+4. Clean end-to-end demo run on Kokkirala: farmer booking → satellite/ML run → officer inspection → area,
+   insurance and procurement reports (replay since this week's changes).
+5. Rename the mobile package `com.watermeasuremobile`.
+6. Before any real pilot: replace the 9 synthetic farmers (+919000000101–109) and take farmer-to-parcel links from an
+   approved Revenue process; plug in a real SMS gateway; rotate water_measure's committed Gmail/Razorpay secrets.
+7. Later: trained model once officer-verified labels exist; scheduled weekly satellite runs; field photos with consent;
+   self-hosted glyphs (Sy.No labels on map); reports/exports; `CS_BOUNDARY_SOURCE` dictionary; role → level rule
+   served only from the backend; fill the 8 mandals / 20 districts without a Telugu name by hand in Geography.
 
 ## Open security note
 

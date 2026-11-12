@@ -4,7 +4,6 @@ import com.cropsakshi.api.data.entity.*
 import com.cropsakshi.api.data.error.CSError
 import com.cropsakshi.api.services.persistence.Db
 import com.cropsakshi.api.services.persistence.MyPostgresDriver.api.*
-import com.cropsakshi.api.services.persistence.PlainSql.{ given, * }
 import com.cropsakshi.api.table.Tables
 import com.cropsakshi.api.util.Time.*
 import io.circe.Json
@@ -22,6 +21,18 @@ trait ParcelRepository {
 }
 
 object ParcelRepository {
+
+  /** Active survey numbers in the given villages, keyed for matching an uploaded file row: (village, SY, SUBDIVISION)
+    * upper-cased and trimmed. area_ha is kept equal to ST_Area(geom::geography) / 10000 by the trg_land_parcel_area trigger. */
+  def matchKeys(villageIds: Iterable[UUID]): DBIO[Map[(UUID, String, String), Seq[(UUID, String, String, UUID, Option[BigDecimal])]]] =
+    Tables.LandParcel.filter(p => p.active && p.villageId.inSet(villageIds))
+      .map(p => (p.villageId, p.surveyNumber, p.subdivision, p.id, p.areaHa)).result
+      .map(_.map { case (v, sy, sub, id, area) => (v, sy.trim.toUpperCase, sub.trim.toUpperCase, id, area) }.groupBy(r => (r._1, r._2, r._3)))
+
+  /** Active crops by every name a file may use for them: code, English and Telugu name (upper-cased). */
+  val cropIdsByName: DBIO[Map[String, UUID]] =
+    Tables.DictCrop.filter(_.active).map(c => (c.id, c.code, c.displayName, c.displayNameTe)).result
+      .map(_.flatMap { case (id, code, en, te) => (List(code, en) ++ te.toList).map(_.trim.toUpperCase -> id) }.toMap)
   val live: ZLayer[Db & ScopeRepository & TaskRepository, Nothing, ParcelRepository] =
     ZLayer.fromFunction(ParcelRepositoryImpl.apply)
 
@@ -143,12 +154,18 @@ final case class ParcelRepositoryImpl(db: Db, scope: ScopeRepository, tasks: Tas
                                 .sortBy(_._1._1.createdAt.desc).result
                 } yield (farmers, bookings, items, preds, verifs))
       (farmers, bookings, items, preds, verifs) = data
-      // Tenure and booking-farmer names via plain SQL: Tables.scala predates the tenure column (see HANDOFF gotchas).
-      tenure   <- db.run(sql"""SELECT l.farmer_id, t.code FROM farmer_land_link l LEFT JOIN dict_tenure t ON t.id = l.dict_tenure_id
-                             WHERE l.parcel_id = ${req.parcelId} AND l.valid_to IS NULL""".as[(UUID, Option[String])]).map(_.toMap)
-      names    <- db.run(sql"""SELECT f.id, p.full_name FROM farmer f JOIN person p ON p.id = f.person_id
-                             WHERE f.id IN (SELECT farmer_id FROM crop_booking WHERE parcel_id = ${req.parcelId} AND season_id = ${req.seasonId})"""
-                    .as[(UUID, String)]).map(_.toMap)
+      tenure   <- db.run(
+                    (Tables.FarmerLandLink.filter(l => l.parcelId === req.parcelId && l.validTo.isEmpty)
+                      joinLeft Tables.DictTenure on (_.dictTenureId === _.id))
+                      .map { case (l, t) => (l.farmerId, t.map(_.code)) }.result,
+                  ).map(_.toMap)
+      names    <- db.run(
+                    (for {
+                      f <- Tables.Farmer
+                      if f.id in Tables.CropBooking.filter(b => b.parcelId === req.parcelId && b.seasonId === req.seasonId).map(_.farmerId)
+                      p <- Tables.Person if p.id === f.personId
+                    } yield (f.id, p.fullName)).result,
+                  ).map(_.toMap)
       taskList <- tasks.forParcel(req.parcelId, req.seasonId)
       alerts   <- tasks.stressForParcel(req.parcelId, req.seasonId)
       sourceCode <- ZIO.succeed(p.sourceCode.getOrElse(""))

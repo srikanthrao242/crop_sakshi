@@ -13,7 +13,7 @@ trait Tables {
   import slick.collection.heterogeneous.syntax._
 
   /** DDL for all tables. Call .create to execute. */
-  lazy val schema: profile.SchemaDescription = Array(AreaEstimate.schema, AuditLog.schema, Consent.schema, CropBooking.schema, CropBookingItem.schema, CropPrediction.schema, CropSeason.schema, CropStressAlert.schema, CropVerification.schema, CropYieldNorm.schema, DictAlertStatus.schema, DictConsentPurpose.schema, DictCrop.schema, DictEvidenceSource.schema, DictGender.schema, DictGeoLevel.schema, DictGeometryStatus.schema, Dictionary.schema, DictionaryType.schema, DictIrrigation.schema, DictJobStatus.schema, DictJobType.schema, DictLanguage.schema, DictLinkSource.schema, DictParcelSource.schema, DictPermission.schema, DictPermissionGroup.schema, DictPredictionStatus.schema, DictSatelliteSource.schema, DictSeasonType.schema, DictTaskReason.schema, DictTaskStatus.schema, DictVerificationDecision.schema, District.schema, Farmer.schema, FarmerLandLink.schema, FieldPhoto.schema, InspectionTask.schema, InsuranceDeclaration.schema, LandParcel.schema, Mandal.schema, ModelVersion.schema, OfficialCropArea.schema, ParcelFeature.schema, PermissionGroupHasPermission.schema, Person.schema, ProcessingJob.schema, RouteHasPermission.schema, SatelliteObservation.schema, SessionAudit.schema, UserGeoScope.schema, UserOtp.schema, UserRole.schema, UserRoleSession.schema, VAreaComparison.schema, Village.schema, VInsuranceCheck.schema, VLandParcel.schema, VLatestBooking.schema, VLatestPrediction.schema, VLatestVerification.schema, VParcelSeasonStatus.schema, VUser.schema).reduceLeft(_ ++ _)
+  lazy val schema: profile.SchemaDescription = Array(AreaEstimate.schema, AuditLog.schema, Consent.schema, CropAreaAlert.schema, CropBooking.schema, CropBookingItem.schema, CropPrediction.schema, CropRecord.schema, CropSeason.schema, CropStressAlert.schema, CropVerification.schema, CropYieldNorm.schema, DictAlertStatus.schema, DictConsentPurpose.schema, DictCrop.schema, DictEvidenceSource.schema, DictGender.schema, DictGeoLevel.schema, DictGeometryStatus.schema, Dictionary.schema, DictionaryType.schema, DictIrrigation.schema, DictJobStatus.schema, DictJobType.schema, DictLanguage.schema, DictLinkSource.schema, DictParcelSource.schema, DictPermission.schema, DictPermissionGroup.schema, DictPredictionStatus.schema, DictSatelliteSource.schema, DictSeasonType.schema, DictTaskReason.schema, DictTaskStatus.schema, DictTenure.schema, DictVerificationDecision.schema, District.schema, Farmer.schema, FarmerLandLink.schema, FieldPhoto.schema, InspectionTask.schema, InsuranceDeclaration.schema, LandParcel.schema, Mandal.schema, ModelVersion.schema, OfficialCropArea.schema, ParcelFeature.schema, PermissionGroupHasPermission.schema, Person.schema, ProcessingJob.schema, RouteHasPermission.schema, SatelliteObservation.schema, SessionAudit.schema, UserGeoScope.schema, UserOtp.schema, UserRole.schema, UserRoleSession.schema, VAreaComparison.schema, Village.schema, VInsuranceCheck.schema, VLandParcel.schema, VLatestBooking.schema, VLatestPrediction.schema, VLatestVerification.schema, VParcelSeasonStatus.schema, VUser.schema).reduceLeft(_ ++ _)
 
   /** Entity class storing rows of table AreaEstimate
    *  @param id Database column id SqlType(uuid), PrimaryKey
@@ -161,6 +161,79 @@ trait Tables {
   }
   /** Collection-like TableQuery object for table Consent */
   lazy val Consent = new TableQuery(tag => new Consent(tag))
+
+  /** Entity class storing rows of table CropAreaAlert
+   *  @param id Database column id SqlType(uuid), PrimaryKey
+   *  @param villageId Database column village_id SqlType(uuid)
+   *  @param seasonId Database column season_id SqlType(uuid)
+   *  @param dictCropId Database column dict_crop_id SqlType(uuid)
+   *  @param observedOn Database column observed_on SqlType(date)
+   *  @param fieldsSeen Database column fields_seen SqlType(int4)
+   *  @param fieldsDropped Database column fields_dropped SqlType(int4)
+   *  @param medianBefore Database column median_before SqlType(numeric), Default(None)
+   *  @param medianNow Database column median_now SqlType(numeric), Default(None)
+   *  @param comparisonBasis Database column comparison_basis SqlType(varchar), Length(300,true), Default(None)
+   *  @param dictAlertStatusId Database column dict_alert_status_id SqlType(uuid)
+   *  @param note Database column note SqlType(varchar), Length(500,true), Default(None)
+   *  @param actionedBy Database column actioned_by SqlType(uuid), Default(None)
+   *  @param actionedAt Database column actioned_at SqlType(timestamptz), Default(None)
+   *  @param createdAt Database column created_at SqlType(timestamptz) */
+  case class CropAreaAlertRow(id: java.util.UUID, villageId: java.util.UUID, seasonId: java.util.UUID, dictCropId: java.util.UUID, observedOn: java.sql.Date, fieldsSeen: Int, fieldsDropped: Int, medianBefore: Option[scala.math.BigDecimal] = None, medianNow: Option[scala.math.BigDecimal] = None, comparisonBasis: Option[String] = None, dictAlertStatusId: java.util.UUID, note: Option[String] = None, actionedBy: Option[java.util.UUID] = None, actionedAt: Option[java.sql.Timestamp] = None, createdAt: java.sql.Timestamp)
+  /** Table description of table crop_area_alert. Objects of this class serve as prototypes for rows in queries. */
+  class CropAreaAlert(_tableTag: Tag) extends profile.api.Table[CropAreaAlertRow](_tableTag, "crop_area_alert") {
+    def * = ((id, villageId, seasonId, dictCropId, observedOn, fieldsSeen, fieldsDropped, medianBefore, medianNow, comparisonBasis, dictAlertStatusId, note, actionedBy, actionedAt, createdAt)).mapTo[CropAreaAlertRow]
+    /** Maps whole row to an option. Useful for outer joins. */
+    def ? = ((Rep.Some(id), Rep.Some(villageId), Rep.Some(seasonId), Rep.Some(dictCropId), Rep.Some(observedOn), Rep.Some(fieldsSeen), Rep.Some(fieldsDropped), medianBefore, medianNow, comparisonBasis, Rep.Some(dictAlertStatusId), note, actionedBy, actionedAt, Rep.Some(createdAt))).shaped.<>({r=>import r._; _1.map(_=> (CropAreaAlertRow.apply _).tupled((_1.get, _2.get, _3.get, _4.get, _5.get, _6.get, _7.get, _8, _9, _10, _11.get, _12, _13, _14, _15.get)))}, (_:Any) => throw new Exception("Inserting into ? projection not supported."))
+
+    /** Database column id SqlType(uuid), PrimaryKey */
+    val id: Rep[java.util.UUID] = column[java.util.UUID]("id", O.PrimaryKey)
+    /** Database column village_id SqlType(uuid) */
+    val villageId: Rep[java.util.UUID] = column[java.util.UUID]("village_id")
+    /** Database column season_id SqlType(uuid) */
+    val seasonId: Rep[java.util.UUID] = column[java.util.UUID]("season_id")
+    /** Database column dict_crop_id SqlType(uuid) */
+    val dictCropId: Rep[java.util.UUID] = column[java.util.UUID]("dict_crop_id")
+    /** Database column observed_on SqlType(date) */
+    val observedOn: Rep[java.sql.Date] = column[java.sql.Date]("observed_on")
+    /** Database column fields_seen SqlType(int4) */
+    val fieldsSeen: Rep[Int] = column[Int]("fields_seen")
+    /** Database column fields_dropped SqlType(int4) */
+    val fieldsDropped: Rep[Int] = column[Int]("fields_dropped")
+    /** Database column median_before SqlType(numeric), Default(None) */
+    val medianBefore: Rep[Option[scala.math.BigDecimal]] = column[Option[scala.math.BigDecimal]]("median_before", O.Default(None))
+    /** Database column median_now SqlType(numeric), Default(None) */
+    val medianNow: Rep[Option[scala.math.BigDecimal]] = column[Option[scala.math.BigDecimal]]("median_now", O.Default(None))
+    /** Database column comparison_basis SqlType(varchar), Length(300,true), Default(None) */
+    val comparisonBasis: Rep[Option[String]] = column[Option[String]]("comparison_basis", O.Length(300,varying=true), O.Default(None))
+    /** Database column dict_alert_status_id SqlType(uuid) */
+    val dictAlertStatusId: Rep[java.util.UUID] = column[java.util.UUID]("dict_alert_status_id")
+    /** Database column note SqlType(varchar), Length(500,true), Default(None) */
+    val note: Rep[Option[String]] = column[Option[String]]("note", O.Length(500,varying=true), O.Default(None))
+    /** Database column actioned_by SqlType(uuid), Default(None) */
+    val actionedBy: Rep[Option[java.util.UUID]] = column[Option[java.util.UUID]]("actioned_by", O.Default(None))
+    /** Database column actioned_at SqlType(timestamptz), Default(None) */
+    val actionedAt: Rep[Option[java.sql.Timestamp]] = column[Option[java.sql.Timestamp]]("actioned_at", O.Default(None))
+    /** Database column created_at SqlType(timestamptz) */
+    val createdAt: Rep[java.sql.Timestamp] = column[java.sql.Timestamp]("created_at")
+
+    /** Foreign key referencing CropSeason (database name crop_area_alert_season_id_fkey) */
+    lazy val cropSeasonFk = foreignKey("crop_area_alert_season_id_fkey", seasonId, CropSeason)(r => r.id, onUpdate=ForeignKeyAction.NoAction, onDelete=ForeignKeyAction.NoAction)
+    /** Foreign key referencing DictAlertStatus (database name crop_area_alert_dict_alert_status_id_fkey) */
+    lazy val dictAlertStatusFk = foreignKey("crop_area_alert_dict_alert_status_id_fkey", dictAlertStatusId, DictAlertStatus)(r => r.id, onUpdate=ForeignKeyAction.NoAction, onDelete=ForeignKeyAction.NoAction)
+    /** Foreign key referencing DictCrop (database name crop_area_alert_dict_crop_id_fkey) */
+    lazy val dictCropFk = foreignKey("crop_area_alert_dict_crop_id_fkey", dictCropId, DictCrop)(r => r.id, onUpdate=ForeignKeyAction.NoAction, onDelete=ForeignKeyAction.NoAction)
+    /** Foreign key referencing UserRole (database name crop_area_alert_actioned_by_fkey) */
+    lazy val userRoleFk = foreignKey("crop_area_alert_actioned_by_fkey", actionedBy, UserRole)(r => Rep.Some(r.id), onUpdate=ForeignKeyAction.NoAction, onDelete=ForeignKeyAction.NoAction)
+    /** Foreign key referencing Village (database name crop_area_alert_village_id_fkey) */
+    lazy val villageFk = foreignKey("crop_area_alert_village_id_fkey", villageId, Village)(r => r.id, onUpdate=ForeignKeyAction.NoAction, onDelete=ForeignKeyAction.NoAction)
+
+    /** Index over (seasonId,villageId) (database name idx_crop_area_alert_season) */
+    val index1 = index("idx_crop_area_alert_season", (seasonId, villageId))
+    /** Uniqueness Index over (villageId,seasonId,dictCropId,observedOn) (database name unq_crop_area_alert) */
+    val index2 = index("unq_crop_area_alert", (villageId, seasonId, dictCropId, observedOn), unique=true)
+  }
+  /** Collection-like TableQuery object for table CropAreaAlert */
+  lazy val CropAreaAlert = new TableQuery(tag => new CropAreaAlert(tag))
 
   /** Entity class storing rows of table CropBooking
    *  @param id Database column id SqlType(uuid), PrimaryKey
@@ -331,21 +404,86 @@ trait Tables {
   /** Collection-like TableQuery object for table CropPrediction */
   lazy val CropPrediction = new TableQuery(tag => new CropPrediction(tag))
 
+  /** Entity class storing rows of table CropRecord
+   *  @param id Database column id SqlType(uuid), PrimaryKey
+   *  @param parcelId Database column parcel_id SqlType(uuid)
+   *  @param seasonId Database column season_id SqlType(uuid)
+   *  @param dictCropId Database column dict_crop_id SqlType(uuid)
+   *  @param sownAreaHa Database column sown_area_ha SqlType(numeric), Default(None)
+   *  @param sowingDate Database column sowing_date SqlType(date), Default(None)
+   *  @param recordedByRole Database column recorded_by_role SqlType(varchar), Length(40,true), Default(None)
+   *  @param sourceReference Database column source_reference SqlType(varchar), Length(200,true)
+   *  @param batchId Database column batch_id SqlType(uuid)
+   *  @param importedBy Database column imported_by SqlType(uuid)
+   *  @param createdAt Database column created_at SqlType(timestamptz)
+   *  @param updatedAt Database column updated_at SqlType(timestamptz), Default(None) */
+  case class CropRecordRow(id: java.util.UUID, parcelId: java.util.UUID, seasonId: java.util.UUID, dictCropId: java.util.UUID, sownAreaHa: Option[scala.math.BigDecimal] = None, sowingDate: Option[java.sql.Date] = None, recordedByRole: Option[String] = None, sourceReference: String, batchId: java.util.UUID, importedBy: java.util.UUID, createdAt: java.sql.Timestamp, updatedAt: Option[java.sql.Timestamp] = None)
+  /** Table description of table crop_record. Objects of this class serve as prototypes for rows in queries. */
+  class CropRecord(_tableTag: Tag) extends profile.api.Table[CropRecordRow](_tableTag, "crop_record") {
+    def * = ((id, parcelId, seasonId, dictCropId, sownAreaHa, sowingDate, recordedByRole, sourceReference, batchId, importedBy, createdAt, updatedAt)).mapTo[CropRecordRow]
+    /** Maps whole row to an option. Useful for outer joins. */
+    def ? = ((Rep.Some(id), Rep.Some(parcelId), Rep.Some(seasonId), Rep.Some(dictCropId), sownAreaHa, sowingDate, recordedByRole, Rep.Some(sourceReference), Rep.Some(batchId), Rep.Some(importedBy), Rep.Some(createdAt), updatedAt)).shaped.<>({r=>import r._; _1.map(_=> (CropRecordRow.apply _).tupled((_1.get, _2.get, _3.get, _4.get, _5, _6, _7, _8.get, _9.get, _10.get, _11.get, _12)))}, (_:Any) => throw new Exception("Inserting into ? projection not supported."))
+
+    /** Database column id SqlType(uuid), PrimaryKey */
+    val id: Rep[java.util.UUID] = column[java.util.UUID]("id", O.PrimaryKey)
+    /** Database column parcel_id SqlType(uuid) */
+    val parcelId: Rep[java.util.UUID] = column[java.util.UUID]("parcel_id")
+    /** Database column season_id SqlType(uuid) */
+    val seasonId: Rep[java.util.UUID] = column[java.util.UUID]("season_id")
+    /** Database column dict_crop_id SqlType(uuid) */
+    val dictCropId: Rep[java.util.UUID] = column[java.util.UUID]("dict_crop_id")
+    /** Database column sown_area_ha SqlType(numeric), Default(None) */
+    val sownAreaHa: Rep[Option[scala.math.BigDecimal]] = column[Option[scala.math.BigDecimal]]("sown_area_ha", O.Default(None))
+    /** Database column sowing_date SqlType(date), Default(None) */
+    val sowingDate: Rep[Option[java.sql.Date]] = column[Option[java.sql.Date]]("sowing_date", O.Default(None))
+    /** Database column recorded_by_role SqlType(varchar), Length(40,true), Default(None) */
+    val recordedByRole: Rep[Option[String]] = column[Option[String]]("recorded_by_role", O.Length(40,varying=true), O.Default(None))
+    /** Database column source_reference SqlType(varchar), Length(200,true) */
+    val sourceReference: Rep[String] = column[String]("source_reference", O.Length(200,varying=true))
+    /** Database column batch_id SqlType(uuid) */
+    val batchId: Rep[java.util.UUID] = column[java.util.UUID]("batch_id")
+    /** Database column imported_by SqlType(uuid) */
+    val importedBy: Rep[java.util.UUID] = column[java.util.UUID]("imported_by")
+    /** Database column created_at SqlType(timestamptz) */
+    val createdAt: Rep[java.sql.Timestamp] = column[java.sql.Timestamp]("created_at")
+    /** Database column updated_at SqlType(timestamptz), Default(None) */
+    val updatedAt: Rep[Option[java.sql.Timestamp]] = column[Option[java.sql.Timestamp]]("updated_at", O.Default(None))
+
+    /** Foreign key referencing CropSeason (database name crop_record_season_id_fkey) */
+    lazy val cropSeasonFk = foreignKey("crop_record_season_id_fkey", seasonId, CropSeason)(r => r.id, onUpdate=ForeignKeyAction.NoAction, onDelete=ForeignKeyAction.NoAction)
+    /** Foreign key referencing DictCrop (database name crop_record_dict_crop_id_fkey) */
+    lazy val dictCropFk = foreignKey("crop_record_dict_crop_id_fkey", dictCropId, DictCrop)(r => r.id, onUpdate=ForeignKeyAction.NoAction, onDelete=ForeignKeyAction.NoAction)
+    /** Foreign key referencing LandParcel (database name crop_record_parcel_id_fkey) */
+    lazy val landParcelFk = foreignKey("crop_record_parcel_id_fkey", parcelId, LandParcel)(r => r.id, onUpdate=ForeignKeyAction.NoAction, onDelete=ForeignKeyAction.NoAction)
+    /** Foreign key referencing UserRole (database name crop_record_imported_by_fkey) */
+    lazy val userRoleFk = foreignKey("crop_record_imported_by_fkey", importedBy, UserRole)(r => r.id, onUpdate=ForeignKeyAction.NoAction, onDelete=ForeignKeyAction.NoAction)
+
+    /** Index over (batchId) (database name idx_crop_record_batch) */
+    val index1 = index("idx_crop_record_batch", batchId)
+    /** Uniqueness Index over (parcelId,seasonId,dictCropId) (database name unq_crop_record) */
+    val index2 = index("unq_crop_record", (parcelId, seasonId, dictCropId), unique=true)
+  }
+  /** Collection-like TableQuery object for table CropRecord */
+  lazy val CropRecord = new TableQuery(tag => new CropRecord(tag))
+
   /** Entity class storing rows of table CropSeason
    *  @param id Database column id SqlType(uuid), PrimaryKey
    *  @param dictSeasonTypeId Database column dict_season_type_id SqlType(uuid)
    *  @param agriYear Database column agri_year SqlType(varchar)
    *  @param startDate Database column start_date SqlType(date)
    *  @param endDate Database column end_date SqlType(date)
-   *  @param bookingOpen Database column booking_open SqlType(bool), Default(true)
+   *  @param bookingOpen Database column booking_open SqlType(bool), Default(false)
    *  @param active Database column active SqlType(bool), Default(true)
-   *  @param createdAt Database column created_at SqlType(timestamptz) */
-  case class CropSeasonRow(id: java.util.UUID, dictSeasonTypeId: java.util.UUID, agriYear: String, startDate: java.sql.Date, endDate: java.sql.Date, bookingOpen: Boolean = true, active: Boolean = true, createdAt: java.sql.Timestamp)
+   *  @param createdAt Database column created_at SqlType(timestamptz)
+   *  @param bookingOpenedAt Database column booking_opened_at SqlType(timestamptz), Default(None)
+   *  @param bookingClosedAt Database column booking_closed_at SqlType(timestamptz), Default(None)
+   *  @param updatedAt Database column updated_at SqlType(timestamptz), Default(None) */
+  case class CropSeasonRow(id: java.util.UUID, dictSeasonTypeId: java.util.UUID, agriYear: String, startDate: java.sql.Date, endDate: java.sql.Date, bookingOpen: Boolean = false, active: Boolean = true, createdAt: java.sql.Timestamp, bookingOpenedAt: Option[java.sql.Timestamp] = None, bookingClosedAt: Option[java.sql.Timestamp] = None, updatedAt: Option[java.sql.Timestamp] = None)
   /** Table description of table crop_season. Objects of this class serve as prototypes for rows in queries. */
   class CropSeason(_tableTag: Tag) extends profile.api.Table[CropSeasonRow](_tableTag, "crop_season") {
-    def * = ((id, dictSeasonTypeId, agriYear, startDate, endDate, bookingOpen, active, createdAt)).mapTo[CropSeasonRow]
+    def * = ((id, dictSeasonTypeId, agriYear, startDate, endDate, bookingOpen, active, createdAt, bookingOpenedAt, bookingClosedAt, updatedAt)).mapTo[CropSeasonRow]
     /** Maps whole row to an option. Useful for outer joins. */
-    def ? = ((Rep.Some(id), Rep.Some(dictSeasonTypeId), Rep.Some(agriYear), Rep.Some(startDate), Rep.Some(endDate), Rep.Some(bookingOpen), Rep.Some(active), Rep.Some(createdAt))).shaped.<>({r=>import r._; _1.map(_=> (CropSeasonRow.apply _).tupled((_1.get, _2.get, _3.get, _4.get, _5.get, _6.get, _7.get, _8.get)))}, (_:Any) => throw new Exception("Inserting into ? projection not supported."))
+    def ? = ((Rep.Some(id), Rep.Some(dictSeasonTypeId), Rep.Some(agriYear), Rep.Some(startDate), Rep.Some(endDate), Rep.Some(bookingOpen), Rep.Some(active), Rep.Some(createdAt), bookingOpenedAt, bookingClosedAt, updatedAt)).shaped.<>({r=>import r._; _1.map(_=> (CropSeasonRow.apply _).tupled((_1.get, _2.get, _3.get, _4.get, _5.get, _6.get, _7.get, _8.get, _9, _10, _11)))}, (_:Any) => throw new Exception("Inserting into ? projection not supported."))
 
     /** Database column id SqlType(uuid), PrimaryKey */
     val id: Rep[java.util.UUID] = column[java.util.UUID]("id", O.PrimaryKey)
@@ -357,12 +495,18 @@ trait Tables {
     val startDate: Rep[java.sql.Date] = column[java.sql.Date]("start_date")
     /** Database column end_date SqlType(date) */
     val endDate: Rep[java.sql.Date] = column[java.sql.Date]("end_date")
-    /** Database column booking_open SqlType(bool), Default(true) */
-    val bookingOpen: Rep[Boolean] = column[Boolean]("booking_open", O.Default(true))
+    /** Database column booking_open SqlType(bool), Default(false) */
+    val bookingOpen: Rep[Boolean] = column[Boolean]("booking_open", O.Default(false))
     /** Database column active SqlType(bool), Default(true) */
     val active: Rep[Boolean] = column[Boolean]("active", O.Default(true))
     /** Database column created_at SqlType(timestamptz) */
     val createdAt: Rep[java.sql.Timestamp] = column[java.sql.Timestamp]("created_at")
+    /** Database column booking_opened_at SqlType(timestamptz), Default(None) */
+    val bookingOpenedAt: Rep[Option[java.sql.Timestamp]] = column[Option[java.sql.Timestamp]]("booking_opened_at", O.Default(None))
+    /** Database column booking_closed_at SqlType(timestamptz), Default(None) */
+    val bookingClosedAt: Rep[Option[java.sql.Timestamp]] = column[Option[java.sql.Timestamp]]("booking_closed_at", O.Default(None))
+    /** Database column updated_at SqlType(timestamptz), Default(None) */
+    val updatedAt: Rep[Option[java.sql.Timestamp]] = column[Option[java.sql.Timestamp]]("updated_at", O.Default(None))
 
     /** Foreign key referencing DictSeasonType (database name crop_season_dict_season_type_id_fkey) */
     lazy val dictSeasonTypeFk = foreignKey("crop_season_dict_season_type_id_fkey", dictSeasonTypeId, DictSeasonType)(r => r.id, onUpdate=ForeignKeyAction.NoAction, onDelete=ForeignKeyAction.NoAction)
@@ -434,6 +578,8 @@ trait Tables {
 
     /** Index over (parcelId,seasonId) (database name idx_crop_stress_alert_parcel) */
     val index1 = index("idx_crop_stress_alert_parcel", (parcelId, seasonId))
+    /** Uniqueness Index over (parcelId,seasonId,observationId,metric) (database name unq_crop_stress_alert_obs) */
+    val index2 = index("unq_crop_stress_alert_obs", (parcelId, seasonId, observationId, metric), unique=true)
   }
   /** Collection-like TableQuery object for table CropStressAlert */
   lazy val CropStressAlert = new TableQuery(tag => new CropStressAlert(tag))
@@ -532,13 +678,16 @@ trait Tables {
    *  @param produce Database column produce SqlType(varchar)
    *  @param source Database column source SqlType(varchar)
    *  @param isAssumption Database column is_assumption SqlType(bool), Default(true)
-   *  @param createdAt Database column created_at SqlType(timestamptz) */
-  case class CropYieldNormRow(id: java.util.UUID, districtId: Option[java.util.UUID] = None, dictCropId: java.util.UUID, dictSeasonTypeId: java.util.UUID, yieldTPerHa: scala.math.BigDecimal, produce: String, source: String, isAssumption: Boolean = true, createdAt: java.sql.Timestamp)
+   *  @param createdAt Database column created_at SqlType(timestamptz)
+   *  @param harvestEarliestDay Database column harvest_earliest_day SqlType(int4), Default(None)
+   *  @param harvestTypicalDay Database column harvest_typical_day SqlType(int4), Default(None)
+   *  @param harvestLatestDay Database column harvest_latest_day SqlType(int4), Default(None) */
+  case class CropYieldNormRow(id: java.util.UUID, districtId: Option[java.util.UUID] = None, dictCropId: java.util.UUID, dictSeasonTypeId: java.util.UUID, yieldTPerHa: scala.math.BigDecimal, produce: String, source: String, isAssumption: Boolean = true, createdAt: java.sql.Timestamp, harvestEarliestDay: Option[Int] = None, harvestTypicalDay: Option[Int] = None, harvestLatestDay: Option[Int] = None)
   /** Table description of table crop_yield_norm. Objects of this class serve as prototypes for rows in queries. */
   class CropYieldNorm(_tableTag: Tag) extends profile.api.Table[CropYieldNormRow](_tableTag, "crop_yield_norm") {
-    def * = ((id, districtId, dictCropId, dictSeasonTypeId, yieldTPerHa, produce, source, isAssumption, createdAt)).mapTo[CropYieldNormRow]
+    def * = ((id, districtId, dictCropId, dictSeasonTypeId, yieldTPerHa, produce, source, isAssumption, createdAt, harvestEarliestDay, harvestTypicalDay, harvestLatestDay)).mapTo[CropYieldNormRow]
     /** Maps whole row to an option. Useful for outer joins. */
-    def ? = ((Rep.Some(id), districtId, Rep.Some(dictCropId), Rep.Some(dictSeasonTypeId), Rep.Some(yieldTPerHa), Rep.Some(produce), Rep.Some(source), Rep.Some(isAssumption), Rep.Some(createdAt))).shaped.<>({r=>import r._; _1.map(_=> (CropYieldNormRow.apply _).tupled((_1.get, _2, _3.get, _4.get, _5.get, _6.get, _7.get, _8.get, _9.get)))}, (_:Any) => throw new Exception("Inserting into ? projection not supported."))
+    def ? = ((Rep.Some(id), districtId, Rep.Some(dictCropId), Rep.Some(dictSeasonTypeId), Rep.Some(yieldTPerHa), Rep.Some(produce), Rep.Some(source), Rep.Some(isAssumption), Rep.Some(createdAt), harvestEarliestDay, harvestTypicalDay, harvestLatestDay)).shaped.<>({r=>import r._; _1.map(_=> (CropYieldNormRow.apply _).tupled((_1.get, _2, _3.get, _4.get, _5.get, _6.get, _7.get, _8.get, _9.get, _10, _11, _12)))}, (_:Any) => throw new Exception("Inserting into ? projection not supported."))
 
     /** Database column id SqlType(uuid), PrimaryKey */
     val id: Rep[java.util.UUID] = column[java.util.UUID]("id", O.PrimaryKey)
@@ -558,6 +707,12 @@ trait Tables {
     val isAssumption: Rep[Boolean] = column[Boolean]("is_assumption", O.Default(true))
     /** Database column created_at SqlType(timestamptz) */
     val createdAt: Rep[java.sql.Timestamp] = column[java.sql.Timestamp]("created_at")
+    /** Database column harvest_earliest_day SqlType(int4), Default(None) */
+    val harvestEarliestDay: Rep[Option[Int]] = column[Option[Int]]("harvest_earliest_day", O.Default(None))
+    /** Database column harvest_typical_day SqlType(int4), Default(None) */
+    val harvestTypicalDay: Rep[Option[Int]] = column[Option[Int]]("harvest_typical_day", O.Default(None))
+    /** Database column harvest_latest_day SqlType(int4), Default(None) */
+    val harvestLatestDay: Rep[Option[Int]] = column[Option[Int]]("harvest_latest_day", O.Default(None))
 
     /** Foreign key referencing DictCrop (database name crop_yield_norm_dict_crop_id_fkey) */
     lazy val dictCropFk = foreignKey("crop_yield_norm_dict_crop_id_fkey", dictCropId, DictCrop)(r => r.id, onUpdate=ForeignKeyAction.NoAction, onDelete=ForeignKeyAction.NoAction)
@@ -1501,6 +1656,48 @@ trait Tables {
   /** Collection-like TableQuery object for table DictTaskStatus */
   lazy val DictTaskStatus = new TableQuery(tag => new DictTaskStatus(tag))
 
+  /** Entity class storing rows of table DictTenure
+   *  @param id Database column id SqlType(uuid), PrimaryKey
+   *  @param code Database column code SqlType(varchar)
+   *  @param description Database column description SqlType(varchar)
+   *  @param displayName Database column display_name SqlType(varchar)
+   *  @param displayNameTe Database column display_name_te SqlType(varchar), Default(None)
+   *  @param sortOrder Database column sort_order SqlType(int4), Default(0)
+   *  @param dictionaryTypeId Database column dictionary_type_id SqlType(uuid)
+   *  @param active Database column active SqlType(bool), Default(true)
+   *  @param inactivateDate Database column inactivate_date SqlType(timestamp), Default(None) */
+  case class DictTenureRow(id: java.util.UUID, code: String, description: String, displayName: String, displayNameTe: Option[String] = None, sortOrder: Int = 0, dictionaryTypeId: java.util.UUID, active: Boolean = true, inactivateDate: Option[java.sql.Timestamp] = None)
+  /** Table description of table dict_tenure. Objects of this class serve as prototypes for rows in queries. */
+  class DictTenure(_tableTag: Tag) extends profile.api.Table[DictTenureRow](_tableTag, "dict_tenure") {
+    def * = ((id, code, description, displayName, displayNameTe, sortOrder, dictionaryTypeId, active, inactivateDate)).mapTo[DictTenureRow]
+    /** Maps whole row to an option. Useful for outer joins. */
+    def ? = ((Rep.Some(id), Rep.Some(code), Rep.Some(description), Rep.Some(displayName), displayNameTe, Rep.Some(sortOrder), Rep.Some(dictionaryTypeId), Rep.Some(active), inactivateDate)).shaped.<>({r=>import r._; _1.map(_=> (DictTenureRow.apply _).tupled((_1.get, _2.get, _3.get, _4.get, _5, _6.get, _7.get, _8.get, _9)))}, (_:Any) => throw new Exception("Inserting into ? projection not supported."))
+
+    /** Database column id SqlType(uuid), PrimaryKey */
+    val id: Rep[java.util.UUID] = column[java.util.UUID]("id", O.PrimaryKey)
+    /** Database column code SqlType(varchar) */
+    val code: Rep[String] = column[String]("code")
+    /** Database column description SqlType(varchar) */
+    val description: Rep[String] = column[String]("description")
+    /** Database column display_name SqlType(varchar) */
+    val displayName: Rep[String] = column[String]("display_name")
+    /** Database column display_name_te SqlType(varchar), Default(None) */
+    val displayNameTe: Rep[Option[String]] = column[Option[String]]("display_name_te", O.Default(None))
+    /** Database column sort_order SqlType(int4), Default(0) */
+    val sortOrder: Rep[Int] = column[Int]("sort_order", O.Default(0))
+    /** Database column dictionary_type_id SqlType(uuid) */
+    val dictionaryTypeId: Rep[java.util.UUID] = column[java.util.UUID]("dictionary_type_id")
+    /** Database column active SqlType(bool), Default(true) */
+    val active: Rep[Boolean] = column[Boolean]("active", O.Default(true))
+    /** Database column inactivate_date SqlType(timestamp), Default(None) */
+    val inactivateDate: Rep[Option[java.sql.Timestamp]] = column[Option[java.sql.Timestamp]]("inactivate_date", O.Default(None))
+
+    /** Uniqueness Index over (code) (database name unq_dict_tenure_code) */
+    val index1 = index("unq_dict_tenure_code", code, unique=true)
+  }
+  /** Collection-like TableQuery object for table DictTenure */
+  lazy val DictTenure = new TableQuery(tag => new DictTenure(tag))
+
   /** Entity class storing rows of table DictVerificationDecision
    *  @param id Database column id SqlType(uuid), PrimaryKey
    *  @param code Database column code SqlType(varchar)
@@ -1550,13 +1747,15 @@ trait Tables {
    *  @param nameTe Database column name_te SqlType(varchar), Default(None)
    *  @param geom Database column geom SqlType(geometry), Default(None)
    *  @param isDemo Database column is_demo SqlType(bool), Default(false)
-   *  @param createdAt Database column created_at SqlType(timestamptz) */
-  case class DistrictRow(id: java.util.UUID, lgdCode: Option[String] = None, name: String, nameTe: Option[String] = None, geom: Option[org.locationtech.jts.geom.Geometry] = None, isDemo: Boolean = false, createdAt: java.sql.Timestamp)
+   *  @param createdAt Database column created_at SqlType(timestamptz)
+   *  @param boundarySource Database column boundary_source SqlType(varchar), Default(None)
+   *  @param updatedAt Database column updated_at SqlType(timestamptz), Default(None) */
+  case class DistrictRow(id: java.util.UUID, lgdCode: Option[String] = None, name: String, nameTe: Option[String] = None, geom: Option[org.locationtech.jts.geom.Geometry] = None, isDemo: Boolean = false, createdAt: java.sql.Timestamp, boundarySource: Option[String] = None, updatedAt: Option[java.sql.Timestamp] = None)
   /** Table description of table district. Objects of this class serve as prototypes for rows in queries. */
   class District(_tableTag: Tag) extends profile.api.Table[DistrictRow](_tableTag, "district") {
-    def * = ((id, lgdCode, name, nameTe, geom, isDemo, createdAt)).mapTo[DistrictRow]
+    def * = ((id, lgdCode, name, nameTe, geom, isDemo, createdAt, boundarySource, updatedAt)).mapTo[DistrictRow]
     /** Maps whole row to an option. Useful for outer joins. */
-    def ? = ((Rep.Some(id), lgdCode, Rep.Some(name), nameTe, geom, Rep.Some(isDemo), Rep.Some(createdAt))).shaped.<>({r=>import r._; _1.map(_=> (DistrictRow.apply _).tupled((_1.get, _2, _3.get, _4, _5, _6.get, _7.get)))}, (_:Any) => throw new Exception("Inserting into ? projection not supported."))
+    def ? = ((Rep.Some(id), lgdCode, Rep.Some(name), nameTe, geom, Rep.Some(isDemo), Rep.Some(createdAt), boundarySource, updatedAt)).shaped.<>({r=>import r._; _1.map(_=> (DistrictRow.apply _).tupled((_1.get, _2, _3.get, _4, _5, _6.get, _7.get, _8, _9)))}, (_:Any) => throw new Exception("Inserting into ? projection not supported."))
 
     /** Database column id SqlType(uuid), PrimaryKey */
     val id: Rep[java.util.UUID] = column[java.util.UUID]("id", O.PrimaryKey)
@@ -1572,6 +1771,10 @@ trait Tables {
     val isDemo: Rep[Boolean] = column[Boolean]("is_demo", O.Default(false))
     /** Database column created_at SqlType(timestamptz) */
     val createdAt: Rep[java.sql.Timestamp] = column[java.sql.Timestamp]("created_at")
+    /** Database column boundary_source SqlType(varchar), Default(None) */
+    val boundarySource: Rep[Option[String]] = column[Option[String]]("boundary_source", O.Default(None))
+    /** Database column updated_at SqlType(timestamptz), Default(None) */
+    val updatedAt: Rep[Option[java.sql.Timestamp]] = column[Option[java.sql.Timestamp]]("updated_at", O.Default(None))
 
     /** Uniqueness Index over (lgdCode) (database name district_lgd_code_key) */
     val index1 = index("district_lgd_code_key", lgdCode, unique=true)
@@ -1585,13 +1788,17 @@ trait Tables {
    *  @param userRoleId Database column user_role_id SqlType(uuid), Default(None)
    *  @param villageId Database column village_id SqlType(uuid), Default(None)
    *  @param isDemo Database column is_demo SqlType(bool), Default(false)
-   *  @param createdAt Database column created_at SqlType(timestamptz) */
-  case class FarmerRow(id: java.util.UUID, personId: java.util.UUID, userRoleId: Option[java.util.UUID] = None, villageId: Option[java.util.UUID] = None, isDemo: Boolean = false, createdAt: java.sql.Timestamp)
+   *  @param createdAt Database column created_at SqlType(timestamptz)
+   *  @param passbookNumber Database column passbook_number SqlType(varchar), Length(40,true), Default(None)
+   *  @param aadhaarLast4 Database column aadhaar_last4 SqlType(bpchar), Length(4,false), Default(None)
+   *  @param sourceReference Database column source_reference SqlType(varchar), Length(200,true), Default(None)
+   *  @param updatedAt Database column updated_at SqlType(timestamptz), Default(None) */
+  case class FarmerRow(id: java.util.UUID, personId: java.util.UUID, userRoleId: Option[java.util.UUID] = None, villageId: Option[java.util.UUID] = None, isDemo: Boolean = false, createdAt: java.sql.Timestamp, passbookNumber: Option[String] = None, aadhaarLast4: Option[String] = None, sourceReference: Option[String] = None, updatedAt: Option[java.sql.Timestamp] = None)
   /** Table description of table farmer. Objects of this class serve as prototypes for rows in queries. */
   class Farmer(_tableTag: Tag) extends profile.api.Table[FarmerRow](_tableTag, "farmer") {
-    def * = ((id, personId, userRoleId, villageId, isDemo, createdAt)).mapTo[FarmerRow]
+    def * = ((id, personId, userRoleId, villageId, isDemo, createdAt, passbookNumber, aadhaarLast4, sourceReference, updatedAt)).mapTo[FarmerRow]
     /** Maps whole row to an option. Useful for outer joins. */
-    def ? = ((Rep.Some(id), Rep.Some(personId), userRoleId, villageId, Rep.Some(isDemo), Rep.Some(createdAt))).shaped.<>({r=>import r._; _1.map(_=> (FarmerRow.apply _).tupled((_1.get, _2.get, _3, _4, _5.get, _6.get)))}, (_:Any) => throw new Exception("Inserting into ? projection not supported."))
+    def ? = ((Rep.Some(id), Rep.Some(personId), userRoleId, villageId, Rep.Some(isDemo), Rep.Some(createdAt), passbookNumber, aadhaarLast4, sourceReference, updatedAt)).shaped.<>({r=>import r._; _1.map(_=> (FarmerRow.apply _).tupled((_1.get, _2.get, _3, _4, _5.get, _6.get, _7, _8, _9, _10)))}, (_:Any) => throw new Exception("Inserting into ? projection not supported."))
 
     /** Database column id SqlType(uuid), PrimaryKey */
     val id: Rep[java.util.UUID] = column[java.util.UUID]("id", O.PrimaryKey)
@@ -1605,6 +1812,14 @@ trait Tables {
     val isDemo: Rep[Boolean] = column[Boolean]("is_demo", O.Default(false))
     /** Database column created_at SqlType(timestamptz) */
     val createdAt: Rep[java.sql.Timestamp] = column[java.sql.Timestamp]("created_at")
+    /** Database column passbook_number SqlType(varchar), Length(40,true), Default(None) */
+    val passbookNumber: Rep[Option[String]] = column[Option[String]]("passbook_number", O.Length(40,varying=true), O.Default(None))
+    /** Database column aadhaar_last4 SqlType(bpchar), Length(4,false), Default(None) */
+    val aadhaarLast4: Rep[Option[String]] = column[Option[String]]("aadhaar_last4", O.Length(4,varying=false), O.Default(None))
+    /** Database column source_reference SqlType(varchar), Length(200,true), Default(None) */
+    val sourceReference: Rep[Option[String]] = column[Option[String]]("source_reference", O.Length(200,varying=true), O.Default(None))
+    /** Database column updated_at SqlType(timestamptz), Default(None) */
+    val updatedAt: Rep[Option[java.sql.Timestamp]] = column[Option[java.sql.Timestamp]]("updated_at", O.Default(None))
 
     /** Foreign key referencing Person (database name farmer_person_id_fkey) */
     lazy val personFk = foreignKey("farmer_person_id_fkey", personId, Person)(r => r.id, onUpdate=ForeignKeyAction.NoAction, onDelete=ForeignKeyAction.NoAction)
@@ -1630,13 +1845,17 @@ trait Tables {
    *  @param verifiedBy Database column verified_by SqlType(uuid), Default(None)
    *  @param validFrom Database column valid_from SqlType(date)
    *  @param validTo Database column valid_to SqlType(date), Default(None)
-   *  @param createdAt Database column created_at SqlType(timestamptz) */
-  case class FarmerLandLinkRow(id: java.util.UUID, farmerId: java.util.UUID, parcelId: java.util.UUID, dictLinkSourceId: java.util.UUID, shareFraction: Option[scala.math.BigDecimal] = None, verifiedBy: Option[java.util.UUID] = None, validFrom: java.sql.Date, validTo: Option[java.sql.Date] = None, createdAt: java.sql.Timestamp)
+   *  @param createdAt Database column created_at SqlType(timestamptz)
+   *  @param dictTenureId Database column dict_tenure_id SqlType(uuid), Default(None)
+   *  @param areaHeldHa Database column area_held_ha SqlType(numeric), Default(None)
+   *  @param sourceReference Database column source_reference SqlType(varchar), Length(200,true), Default(None)
+   *  @param updatedAt Database column updated_at SqlType(timestamptz), Default(None) */
+  case class FarmerLandLinkRow(id: java.util.UUID, farmerId: java.util.UUID, parcelId: java.util.UUID, dictLinkSourceId: java.util.UUID, shareFraction: Option[scala.math.BigDecimal] = None, verifiedBy: Option[java.util.UUID] = None, validFrom: java.sql.Date, validTo: Option[java.sql.Date] = None, createdAt: java.sql.Timestamp, dictTenureId: Option[java.util.UUID] = None, areaHeldHa: Option[scala.math.BigDecimal] = None, sourceReference: Option[String] = None, updatedAt: Option[java.sql.Timestamp] = None)
   /** Table description of table farmer_land_link. Objects of this class serve as prototypes for rows in queries. */
   class FarmerLandLink(_tableTag: Tag) extends profile.api.Table[FarmerLandLinkRow](_tableTag, "farmer_land_link") {
-    def * = ((id, farmerId, parcelId, dictLinkSourceId, shareFraction, verifiedBy, validFrom, validTo, createdAt)).mapTo[FarmerLandLinkRow]
+    def * = ((id, farmerId, parcelId, dictLinkSourceId, shareFraction, verifiedBy, validFrom, validTo, createdAt, dictTenureId, areaHeldHa, sourceReference, updatedAt)).mapTo[FarmerLandLinkRow]
     /** Maps whole row to an option. Useful for outer joins. */
-    def ? = ((Rep.Some(id), Rep.Some(farmerId), Rep.Some(parcelId), Rep.Some(dictLinkSourceId), shareFraction, verifiedBy, Rep.Some(validFrom), validTo, Rep.Some(createdAt))).shaped.<>({r=>import r._; _1.map(_=> (FarmerLandLinkRow.apply _).tupled((_1.get, _2.get, _3.get, _4.get, _5, _6, _7.get, _8, _9.get)))}, (_:Any) => throw new Exception("Inserting into ? projection not supported."))
+    def ? = ((Rep.Some(id), Rep.Some(farmerId), Rep.Some(parcelId), Rep.Some(dictLinkSourceId), shareFraction, verifiedBy, Rep.Some(validFrom), validTo, Rep.Some(createdAt), dictTenureId, areaHeldHa, sourceReference, updatedAt)).shaped.<>({r=>import r._; _1.map(_=> (FarmerLandLinkRow.apply _).tupled((_1.get, _2.get, _3.get, _4.get, _5, _6, _7.get, _8, _9.get, _10, _11, _12, _13)))}, (_:Any) => throw new Exception("Inserting into ? projection not supported."))
 
     /** Database column id SqlType(uuid), PrimaryKey */
     val id: Rep[java.util.UUID] = column[java.util.UUID]("id", O.PrimaryKey)
@@ -1656,15 +1875,28 @@ trait Tables {
     val validTo: Rep[Option[java.sql.Date]] = column[Option[java.sql.Date]]("valid_to", O.Default(None))
     /** Database column created_at SqlType(timestamptz) */
     val createdAt: Rep[java.sql.Timestamp] = column[java.sql.Timestamp]("created_at")
+    /** Database column dict_tenure_id SqlType(uuid), Default(None) */
+    val dictTenureId: Rep[Option[java.util.UUID]] = column[Option[java.util.UUID]]("dict_tenure_id", O.Default(None))
+    /** Database column area_held_ha SqlType(numeric), Default(None) */
+    val areaHeldHa: Rep[Option[scala.math.BigDecimal]] = column[Option[scala.math.BigDecimal]]("area_held_ha", O.Default(None))
+    /** Database column source_reference SqlType(varchar), Length(200,true), Default(None) */
+    val sourceReference: Rep[Option[String]] = column[Option[String]]("source_reference", O.Length(200,varying=true), O.Default(None))
+    /** Database column updated_at SqlType(timestamptz), Default(None) */
+    val updatedAt: Rep[Option[java.sql.Timestamp]] = column[Option[java.sql.Timestamp]]("updated_at", O.Default(None))
 
     /** Foreign key referencing DictLinkSource (database name farmer_land_link_dict_link_source_id_fkey) */
     lazy val dictLinkSourceFk = foreignKey("farmer_land_link_dict_link_source_id_fkey", dictLinkSourceId, DictLinkSource)(r => r.id, onUpdate=ForeignKeyAction.NoAction, onDelete=ForeignKeyAction.NoAction)
+    /** Foreign key referencing DictTenure (database name farmer_land_link_dict_tenure_id_fkey) */
+    lazy val dictTenureFk = foreignKey("farmer_land_link_dict_tenure_id_fkey", dictTenureId, DictTenure)(r => Rep.Some(r.id), onUpdate=ForeignKeyAction.NoAction, onDelete=ForeignKeyAction.NoAction)
     /** Foreign key referencing Farmer (database name farmer_land_link_farmer_id_fkey) */
     lazy val farmerFk = foreignKey("farmer_land_link_farmer_id_fkey", farmerId, Farmer)(r => r.id, onUpdate=ForeignKeyAction.NoAction, onDelete=ForeignKeyAction.NoAction)
     /** Foreign key referencing LandParcel (database name farmer_land_link_parcel_id_fkey) */
     lazy val landParcelFk = foreignKey("farmer_land_link_parcel_id_fkey", parcelId, LandParcel)(r => r.id, onUpdate=ForeignKeyAction.NoAction, onDelete=ForeignKeyAction.NoAction)
     /** Foreign key referencing UserRole (database name farmer_land_link_verified_by_fkey) */
     lazy val userRoleFk = foreignKey("farmer_land_link_verified_by_fkey", verifiedBy, UserRole)(r => Rep.Some(r.id), onUpdate=ForeignKeyAction.NoAction, onDelete=ForeignKeyAction.NoAction)
+
+    /** Uniqueness Index over (farmerId,parcelId) (database name unq_farmer_land_link_current) */
+    val index1 = index("unq_farmer_land_link_current", (farmerId, parcelId), unique=true)
   }
   /** Collection-like TableQuery object for table FarmerLandLink */
   lazy val FarmerLandLink = new TableQuery(tag => new FarmerLandLink(tag))
@@ -1970,13 +2202,15 @@ trait Tables {
    *  @param nameTe Database column name_te SqlType(varchar), Default(None)
    *  @param geom Database column geom SqlType(geometry), Default(None)
    *  @param isDemo Database column is_demo SqlType(bool), Default(false)
-   *  @param createdAt Database column created_at SqlType(timestamptz) */
-  case class MandalRow(id: java.util.UUID, districtId: java.util.UUID, lgdCode: Option[String] = None, name: String, nameTe: Option[String] = None, geom: Option[org.locationtech.jts.geom.Geometry] = None, isDemo: Boolean = false, createdAt: java.sql.Timestamp)
+   *  @param createdAt Database column created_at SqlType(timestamptz)
+   *  @param boundarySource Database column boundary_source SqlType(varchar), Default(None)
+   *  @param updatedAt Database column updated_at SqlType(timestamptz), Default(None) */
+  case class MandalRow(id: java.util.UUID, districtId: java.util.UUID, lgdCode: Option[String] = None, name: String, nameTe: Option[String] = None, geom: Option[org.locationtech.jts.geom.Geometry] = None, isDemo: Boolean = false, createdAt: java.sql.Timestamp, boundarySource: Option[String] = None, updatedAt: Option[java.sql.Timestamp] = None)
   /** Table description of table mandal. Objects of this class serve as prototypes for rows in queries. */
   class Mandal(_tableTag: Tag) extends profile.api.Table[MandalRow](_tableTag, "mandal") {
-    def * = ((id, districtId, lgdCode, name, nameTe, geom, isDemo, createdAt)).mapTo[MandalRow]
+    def * = ((id, districtId, lgdCode, name, nameTe, geom, isDemo, createdAt, boundarySource, updatedAt)).mapTo[MandalRow]
     /** Maps whole row to an option. Useful for outer joins. */
-    def ? = ((Rep.Some(id), Rep.Some(districtId), lgdCode, Rep.Some(name), nameTe, geom, Rep.Some(isDemo), Rep.Some(createdAt))).shaped.<>({r=>import r._; _1.map(_=> (MandalRow.apply _).tupled((_1.get, _2.get, _3, _4.get, _5, _6, _7.get, _8.get)))}, (_:Any) => throw new Exception("Inserting into ? projection not supported."))
+    def ? = ((Rep.Some(id), Rep.Some(districtId), lgdCode, Rep.Some(name), nameTe, geom, Rep.Some(isDemo), Rep.Some(createdAt), boundarySource, updatedAt)).shaped.<>({r=>import r._; _1.map(_=> (MandalRow.apply _).tupled((_1.get, _2.get, _3, _4.get, _5, _6, _7.get, _8.get, _9, _10)))}, (_:Any) => throw new Exception("Inserting into ? projection not supported."))
 
     /** Database column id SqlType(uuid), PrimaryKey */
     val id: Rep[java.util.UUID] = column[java.util.UUID]("id", O.PrimaryKey)
@@ -1994,6 +2228,10 @@ trait Tables {
     val isDemo: Rep[Boolean] = column[Boolean]("is_demo", O.Default(false))
     /** Database column created_at SqlType(timestamptz) */
     val createdAt: Rep[java.sql.Timestamp] = column[java.sql.Timestamp]("created_at")
+    /** Database column boundary_source SqlType(varchar), Default(None) */
+    val boundarySource: Rep[Option[String]] = column[Option[String]]("boundary_source", O.Default(None))
+    /** Database column updated_at SqlType(timestamptz), Default(None) */
+    val updatedAt: Rep[Option[java.sql.Timestamp]] = column[Option[java.sql.Timestamp]]("updated_at", O.Default(None))
 
     /** Foreign key referencing District (database name mandal_district_id_fkey) */
     lazy val districtFk = foreignKey("mandal_district_id_fkey", districtId, District)(r => r.id, onUpdate=ForeignKeyAction.NoAction, onDelete=ForeignKeyAction.NoAction)
@@ -2701,13 +2939,14 @@ trait Tables {
    *  @param nameTe Database column name_te SqlType(varchar), Default(None)
    *  @param geom Database column geom SqlType(geometry), Default(None)
    *  @param isDemo Database column is_demo SqlType(bool), Default(false)
-   *  @param createdAt Database column created_at SqlType(timestamptz) */
-  case class VillageRow(id: java.util.UUID, mandalId: java.util.UUID, lgdCode: Option[String] = None, name: String, nameTe: Option[String] = None, geom: Option[org.locationtech.jts.geom.Geometry] = None, isDemo: Boolean = false, createdAt: java.sql.Timestamp)
+   *  @param createdAt Database column created_at SqlType(timestamptz)
+   *  @param updatedAt Database column updated_at SqlType(timestamptz), Default(None) */
+  case class VillageRow(id: java.util.UUID, mandalId: java.util.UUID, lgdCode: Option[String] = None, name: String, nameTe: Option[String] = None, geom: Option[org.locationtech.jts.geom.Geometry] = None, isDemo: Boolean = false, createdAt: java.sql.Timestamp, updatedAt: Option[java.sql.Timestamp] = None)
   /** Table description of table village. Objects of this class serve as prototypes for rows in queries. */
   class Village(_tableTag: Tag) extends profile.api.Table[VillageRow](_tableTag, "village") {
-    def * = ((id, mandalId, lgdCode, name, nameTe, geom, isDemo, createdAt)).mapTo[VillageRow]
+    def * = ((id, mandalId, lgdCode, name, nameTe, geom, isDemo, createdAt, updatedAt)).mapTo[VillageRow]
     /** Maps whole row to an option. Useful for outer joins. */
-    def ? = ((Rep.Some(id), Rep.Some(mandalId), lgdCode, Rep.Some(name), nameTe, geom, Rep.Some(isDemo), Rep.Some(createdAt))).shaped.<>({r=>import r._; _1.map(_=> (VillageRow.apply _).tupled((_1.get, _2.get, _3, _4.get, _5, _6, _7.get, _8.get)))}, (_:Any) => throw new Exception("Inserting into ? projection not supported."))
+    def ? = ((Rep.Some(id), Rep.Some(mandalId), lgdCode, Rep.Some(name), nameTe, geom, Rep.Some(isDemo), Rep.Some(createdAt), updatedAt)).shaped.<>({r=>import r._; _1.map(_=> (VillageRow.apply _).tupled((_1.get, _2.get, _3, _4.get, _5, _6, _7.get, _8.get, _9)))}, (_:Any) => throw new Exception("Inserting into ? projection not supported."))
 
     /** Database column id SqlType(uuid), PrimaryKey */
     val id: Rep[java.util.UUID] = column[java.util.UUID]("id", O.PrimaryKey)
@@ -2725,6 +2964,8 @@ trait Tables {
     val isDemo: Rep[Boolean] = column[Boolean]("is_demo", O.Default(false))
     /** Database column created_at SqlType(timestamptz) */
     val createdAt: Rep[java.sql.Timestamp] = column[java.sql.Timestamp]("created_at")
+    /** Database column updated_at SqlType(timestamptz), Default(None) */
+    val updatedAt: Rep[Option[java.sql.Timestamp]] = column[Option[java.sql.Timestamp]]("updated_at", O.Default(None))
 
     /** Foreign key referencing Mandal (database name village_mandal_id_fkey) */
     lazy val mandalFk = foreignKey("village_mandal_id_fkey", mandalId, Mandal)(r => r.id, onUpdate=ForeignKeyAction.NoAction, onDelete=ForeignKeyAction.NoAction)

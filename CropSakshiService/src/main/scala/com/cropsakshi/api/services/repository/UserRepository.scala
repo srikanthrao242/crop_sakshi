@@ -3,7 +3,6 @@ package com.cropsakshi.api.services.repository
 import com.cropsakshi.api.data.entity.*
 import com.cropsakshi.api.data.error.CSError
 import com.cropsakshi.api.services.persistence.Db
-import com.cropsakshi.api.services.persistence.PlainSql.{ given, * }
 import com.cropsakshi.api.services.persistence.MyPostgresDriver.api.*
 import com.cropsakshi.api.services.security.Crypto
 import com.cropsakshi.api.table.Tables
@@ -53,18 +52,22 @@ final case class UserRepositoryImpl(db: Db, scope: ScopeRepository, audit: Audit
   private def scopesOf(ids: Seq[UUID]): DBIO[Map[UUID, List[ScopeDto]]] =
     // Village rows store only village_id and mandal rows only mandal_id; fill in the parents so the edit form can
     // show district -> mandal -> villages.
-    sql"""SELECT s.user_role_id, l.code, d.id, m.id, v.id,
-                 coalesce(v.name, m.name, d.name, CASE WHEN l.code = 'STATE' THEN 'Telangana' END)
-          FROM user_geo_scope s
-          JOIN dict_geo_level l ON l.id = s.dict_geo_level_id
-          LEFT JOIN village v ON v.id = s.village_id
-          LEFT JOIN mandal m ON m.id = coalesce(s.mandal_id, v.mandal_id)
-          LEFT JOIN district d ON d.id = coalesce(s.district_id, m.district_id)
-          WHERE s.user_role_id = ANY(#${uuidArray(ids)})"""
-      .as[(UUID, String, Option[String], Option[String], Option[String], Option[String])]
-      .map(_.groupBy(_._1).view.mapValues(_.map { case (_, level, d, m, v, name) =>
-        ScopeDto(level, d.map(UUID.fromString), m.map(UUID.fromString), v.map(UUID.fromString), name)
-      }.toList).toMap)
+    for {
+      rows <- (Tables.UserGeoScope.filter(_.userRoleId inSet ids) join Tables.DictGeoLevel on (_.dictGeoLevelId === _.id))
+                .map { case (s, l) => (s, l.code) }.result
+      vs   <- Tables.Village.filter(_.id inSet rows.flatMap(_._1.villageId)).map(v => (v.id, (v.mandalId, v.name))).result.map(_.toMap)
+      ms   <- Tables.Mandal.filter(_.id inSet (rows.flatMap(_._1.mandalId) ++ vs.values.map(_._1)))
+                .map(m => (m.id, (m.districtId, m.name))).result.map(_.toMap)
+      ds   <- Tables.District.filter(_.id inSet (rows.flatMap(_._1.districtId) ++ ms.values.map(_._1)))
+                .map(d => (d.id, d.name)).result.map(_.toMap)
+    } yield rows.groupBy(_._1.userRoleId).view.mapValues(_.map { case (s, level) =>
+      val v = s.villageId
+      val m = s.mandalId.orElse(v.flatMap(vs.get).map(_._1))
+      val d = s.districtId.orElse(m.flatMap(ms.get).map(_._1))
+      val name = v.flatMap(vs.get).map(_._2).orElse(m.flatMap(ms.get).map(_._2)).orElse(d.flatMap(ds.get))
+        .orElse(Option.when(level == "STATE")("Telangana"))
+      ScopeDto(level, d, m, v, name)
+    }.toList.sortBy(_.name.getOrElse(""))).toMap
 
   private def summaries(rows: Seq[Tables.VUserRow]): DBIO[List[UserSummary]] =
     scopesOf(rows.flatMap(_.id)).map { scopes =>
@@ -91,12 +94,11 @@ final case class UserRepositoryImpl(db: Db, scope: ScopeRepository, audit: Audit
   private def visibleUserIds(session: CSSession): Task[Set[UUID]] =
     scope.villageIds(session).flatMap { vs =>
       db.run(
-        sql"""SELECT DISTINCT u.id FROM user_role u
-              LEFT JOIN farmer f ON f.user_role_id = u.id
-              WHERE f.village_id = ANY(#${uuidArray(vs)})
-                 OR EXISTS (SELECT 1 FROM cs_user_village_ids(u.id) x WHERE x.village_id = ANY(#${uuidArray(vs)}))"""
-          .as[UUID],
-      ).map(_.toSet)
+        for {
+          farmers  <- Tables.Farmer.filter(_.villageId inSet vs).map(_.userRoleId).result
+          officers <- Tables.UserRole.filter(u => ScopeRepository.villageIdsOf(u.id).filter(_ inSet vs).exists).map(_.id).result
+        } yield farmers.flatten.toSet ++ officers,
+      )
     }
 
   override def list(session: CSSession, filter: UserFilter, limit: Int, offset: Int): Task[(List[UserSummary], Int)] =
@@ -140,7 +142,7 @@ final case class UserRepositoryImpl(db: Db, scope: ScopeRepository, audit: Audit
               .unless(session.groupCode == "CS_SYS_ADMIN").unit
           case "DISTRICT" =>
             need(districtId, "districtId").flatMap(d =>
-              db.run(sql"SELECT v.id FROM village v JOIN mandal m ON m.id = v.mandal_id WHERE m.district_id = $d".as[UUID])
+              db.run((Tables.Village join Tables.Mandal.filter(_.districtId === d) on (_.mandalId === _.id)).map(_._1.id).result)
                 .flatMap(vs => ZIO.fail(CSError.OutOfScope("District")).unless(vs.nonEmpty && vs.forall(mine.contains)).unit),
             )
           case "MANDAL"   =>

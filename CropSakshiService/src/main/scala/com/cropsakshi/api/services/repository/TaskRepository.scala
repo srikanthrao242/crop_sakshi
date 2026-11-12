@@ -4,8 +4,6 @@ import com.cropsakshi.api.data.entity.*
 import com.cropsakshi.api.data.error.CSError
 import com.cropsakshi.api.services.persistence.Db
 import com.cropsakshi.api.services.persistence.MyPostgresDriver.api.*
-import com.cropsakshi.api.services.persistence.PlainSql.{ given, * }
-import slick.jdbc.GetResult
 import com.cropsakshi.api.table.Tables
 import com.cropsakshi.api.util.Time.*
 import io.circe.Json
@@ -149,8 +147,8 @@ final case class TaskRepositoryImpl(db: Db, scope: ScopeRepository, audit: Audit
       _       <- ZIO.fail(CSError.Validation("Tasks can only be assigned to field officers", Some("assigneeId")))
                    .unless(group.contains("CS_FIELD_OFFICER"))
       village <- db.run(Tables.LandParcel.filter(_.id === parcelId).map(_.villageId).result.head)
-      covered <- db.run(sql"SELECT count(*) FROM cs_user_village_ids(CAST(${assigneeId.toString} AS uuid)) WHERE village_id = CAST(${village.toString} AS uuid)".as[Int].head)
-      _       <- ZIO.fail(CSError.Validation("Field officer is not assigned to this parcel's village", Some("assigneeId"))).when(covered == 0)
+      covered <- db.run(ScopeRepository.villageIdsOf(assigneeId).filter(_ === village).exists.result)
+      _       <- ZIO.fail(CSError.Validation("Field officer is not assigned to this parcel's village", Some("assigneeId"))).unless(covered)
     } yield ()
 
   override def create(session: CSSession, req: CreateTaskReq): Task[UUID] =
@@ -216,16 +214,17 @@ final case class TaskRepositoryImpl(db: Db, scope: ScopeRepository, audit: Audit
     scope.villageIds(session).flatMap { mine =>
       val villages = villageId.filter(mine.contains).map(Set(_)).getOrElse(mine)
       db.run(
-        sql"""SELECT u.id, p.full_name, p.full_name_te,
-                     (SELECT count(*) FROM inspection_task t WHERE t.assigned_to = u.id AND t.resolved_at IS NULL)::int
-              FROM user_role u
-              JOIN person p ON p.id = u.person_id
-              JOIN dict_permission_group g ON g.id = u.dict_permission_group_id
-              WHERE g.code = 'CS_FIELD_OFFICER' AND u.active
-                AND EXISTS (SELECT 1 FROM cs_user_village_ids(u.id) x
-                            WHERE x.village_id = ANY(#${com.cropsakshi.api.services.persistence.PlainSql.uuidArray(villages)}))
-              ORDER BY p.full_name""".as[(String, String, Option[String], Int)],
-      ).map(_.map { case (id, n, nt, c) => Assignee(UUID.fromString(id), n, nt, c) }.toList)
+        for {
+          officers <- (for {
+                        u <- Tables.UserRole if u.active && ScopeRepository.villageIdsOf(u.id).filter(_ inSet villages).exists
+                        g <- Tables.DictPermissionGroup if g.id === u.dictPermissionGroupId && g.code === "CS_FIELD_OFFICER"
+                        p <- Tables.Person if p.id === u.personId
+                      } yield (u.id, p.fullName, p.fullNameTe)).sortBy(_._2).result
+          open     <- Tables.InspectionTask.filter(t => t.resolvedAt.isEmpty && t.assignedTo.inSet(officers.map(_._1)))
+                        .groupBy(_.assignedTo).map { case (a, g) => (a, g.length) }.result
+                        .map(_.collect { case (Some(a), n) => a -> n }.toMap)
+        } yield officers.toList.map { case (id, n, nt) => Assignee(id, n, nt, open.getOrElse(id, 0)) },
+      )
     }
 
   // ------------------------------------------------------------------ stress alerts
@@ -292,31 +291,28 @@ final case class TaskRepositoryImpl(db: Db, scope: ScopeRepository, audit: Audit
     } yield true
 
   // ---------------------------------------------------------------- area-wide drops (crop_area_alert)
-  private given GetResult[AreaStressAlertDto] = GetResult { r =>
-    AreaStressAlertDto(
-      id = UUID.fromString(r.nextString()), villageId = UUID.fromString(r.nextString()), villageName = r.nextString(),
-      mandalName = r.nextString(), cropCode = r.nextString(), observedOn = r.nextString(), fieldsSeen = r.nextInt(),
-      fieldsDropped = r.nextInt(), medianBefore = r.nextBigDecimalOption(), medianNow = r.nextBigDecimalOption(),
-      comparisonBasis = r.nextStringOption(), statusCode = r.nextString(), note = r.nextStringOption(),
-      actionedBy = r.nextStringOption(), actionedAt = r.nextStringOption(),
-    )
-  }
-
   override def areaStressList(session: CSSession, q: StressQuery): Task[List[AreaStressAlertDto]] =
     scope.villageIds(session).flatMap { villages =>
-      val status = q.statusCode.filter(_.matches("[A-Z_]{1,40}")).fold("TRUE")(c => s"st.code = '$c'")
+      val at = java.time.format.DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm").withZone(java.time.ZoneId.systemDefault())
       db.run(
-        sql"""SELECT a.id, v.id, v.name, m.name, c.code, a.observed_on::text, a.fields_seen, a.fields_dropped, a.median_before,
-                     a.median_now, a.comparison_basis, st.code, a.note, ur.username, to_char(a.actioned_at, 'YYYY-MM-DD HH24:MI')
-              FROM crop_area_alert a
-                       JOIN village v ON v.id = a.village_id
-                       JOIN mandal m ON m.id = v.mandal_id
-                       JOIN dict_crop c ON c.id = a.dict_crop_id
-                       JOIN dict_alert_status st ON st.id = a.dict_alert_status_id
-                       LEFT JOIN user_role ur ON ur.id = a.actioned_by
-              WHERE a.season_id = ${q.seasonId} AND a.village_id = ANY(#${uuidArray(villages)}) AND #$status
-              ORDER BY a.observed_on DESC, v.name, c.code""".as[AreaStressAlertDto],
-      ).map(_.toList)
+        Tables.CropAreaAlert.filter(a => a.seasonId === q.seasonId && a.villageId.inSet(villages))
+          .join(Tables.Village).on(_.villageId === _.id)
+          .join(Tables.Mandal).on(_._2.mandalId === _.id)
+          .join(Tables.DictCrop).on(_._1._1.dictCropId === _.id)
+          .join(Tables.DictAlertStatus).on(_._1._1._1.dictAlertStatusId === _.id)
+          .joinLeft(Tables.UserRole).on(_._1._1._1._1.actionedBy === _.id)
+          .filterOpt(q.statusCode) { case ((((((_, _), _), _), st), _), code) => st.code === code }
+          .sortBy { case (((((a, v), _), c), _), _) => (a.observedOn.desc, v.name, c.code) }
+          .map { case (((((a, v), m), c), st), u) => (a, v.name, m.name, c.code, st.code, u.map(_.username)) }
+          .result,
+      ).map(_.toList.map { case (a, villageName, mandalName, crop, status, by) =>
+        AreaStressAlertDto(
+          id = a.id, villageId = a.villageId, villageName = villageName, mandalName = mandalName, cropCode = crop,
+          observedOn = a.observedOn.toString, fieldsSeen = a.fieldsSeen, fieldsDropped = a.fieldsDropped,
+          medianBefore = a.medianBefore, medianNow = a.medianNow, comparisonBasis = a.comparisonBasis, statusCode = status,
+          note = a.note, actionedBy = by, actionedAt = a.actionedAt.map(t => at.format(t.toInstant)),
+        )
+      })
     }
 
   override def areaStressAction(session: CSSession, req: AreaStressActionReq): Task[Boolean] =
@@ -327,14 +323,14 @@ final case class TaskRepositoryImpl(db: Db, scope: ScopeRepository, audit: Audit
                    case other       => ZIO.fail(CSError.Validation(s"Unknown action '$other'", Some("action")))
                  }
       _       <- ZIO.fail(CSError.Validation("Say what was found or why it is dismissed", Some("note"))).when(req.note.isBlank)
-      village <- db.run(sql"SELECT village_id FROM crop_area_alert WHERE id = ${req.alertId}".as[UUID].headOption)
+      village <- db.run(Tables.CropAreaAlert.filter(_.id === req.alertId).map(_.villageId).result.headOption)
                    .someOrFail(CSError.NotFound("Area alert"))
       _       <- scope.requireVillageAccess(session, village)
       _       <- db.tx(for {
                    st <- Dict.id(Dict.AlertStatus, code)
                    note = req.note.trim.take(500)
-                   _  <- sqlu"""UPDATE crop_area_alert SET dict_alert_status_id = $st, note = $note,
-                                      actioned_by = ${session.userRoleId}, actioned_at = now() WHERE id = ${req.alertId}"""
+                   _  <- Tables.CropAreaAlert.filter(_.id === req.alertId).map(a => (a.dictAlertStatusId, a.note, a.actionedBy, a.actionedAt))
+                           .update((st, Some(note), Some(session.userRoleId), Some(now())))
                    _  <- audit.action(session, s"AREA_STRESS_$code", "crop_area_alert", Some(req.alertId), Json.fromString(note))
                  } yield ())
     } yield true

@@ -772,3 +772,35 @@ The apps translate what they display:
 `CropSakshiWeb/src/i18n/serverText.ts` is the master copy; `CropSakshiMobile/src/serverText.ts` is an identical copy.
 Unknown text falls back to English. **When you add or reword a server message or an ML explanation, add its Telugu
 there too** — e.g. a new `stress.py` basis needs a matching pattern, or it will show in English.
+
+## 19. How the backend talks to the database (typed Slick)
+
+Every query is written in Scala against the generated table classes in `api/table/Tables.scala`, never as an SQL
+string. The compiler then checks column names and types: rename a column in a migration, regenerate, and every query
+that used it fails to compile instead of failing at run time.
+
+```
+migration (SQL, Flyway)  →  sbt "CropSakshiGenerators/runMain schema.SchemaGenerator"  →  Tables.scala
+                                                                                          ↓
+                                            repository code: Tables.CropBooking.filter(_.parcelId === id).result
+                                                                                          ↓
+                                                     Slick writes the SQL, binds the values, maps rows to case classes
+```
+
+Patterns used across the repositories:
+
+| Need | How it is written | Example |
+|---|---|---|
+| Rows by a condition | `filter`, `map`, `result` | `SeasonRepository.load` |
+| Join / outer join | `join … on`, `joinLeft … on` | `TaskRepository.areaStressList` |
+| Counts / sums per group | `groupBy(…).map { case (k, g) => (k, g.length, g.map(_.x).sum) }` | `DashboardRepository.summary` |
+| Optional filter | `filterOpt(maybeValue)(_.column === _)` | `FarmerRepository.query` |
+| "The caller's villages" | `ScopeRepository.villageIdsOf(userRoleId)` as a subquery (`in`) | `InsightRepository.geographyBrowse` |
+| Dictionary code → id | `Dict.id(Dict.TaskStatus, "OPEN")` | everywhere |
+| Insert or update by a business key | look the key up, then `update` or `+=` in one transaction | `InsuranceUploadRepository`, `CropRecordRepository` |
+| PostGIS | slick-pg methods (`geom.pointOnSurface.within(v.geom)`) and `PostGis` (`areaHa`, `polygons`) | `InsightRepository.importParcels` |
+| Ranking that SQL did with window functions | fetch the candidate rows, choose in Scala | `MlRepository.labels` |
+
+The one place still on SQL is `InsightRepository.rebuildBoundaries`: it updates mandal/district outlines from a
+spatial union (`ST_Union` aggregate inside `UPDATE … FROM`) with a per-transaction planner setting — neither can be
+expressed in Slick's typed API.

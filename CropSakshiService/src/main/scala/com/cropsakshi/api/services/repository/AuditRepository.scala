@@ -1,6 +1,6 @@
 package com.cropsakshi.api.services.repository
 
-import com.cropsakshi.api.data.entity.{ AuditEntry, CSSession }
+import com.cropsakshi.api.data.entity.{ AuditEntry, CSSession, GeoFileImport }
 import com.cropsakshi.api.services.persistence.Db
 import com.cropsakshi.api.services.persistence.MyPostgresDriver.api.*
 import com.cropsakshi.api.table.Tables
@@ -21,6 +21,25 @@ trait AuditRepository {
 
 object AuditRepository {
   val live: ZLayer[Db, Nothing, AuditRepository] = ZLayer.fromFunction(AuditRepositoryImpl.apply)
+
+  /** The last 200 files an import screen logged under `action` (GEOGRAPHY_FILE_IMPORTED, FARMER_FILE_IMPORTED), newest first. */
+  def fileImports(action: String): DBIO[Seq[GeoFileImport]] =
+    Tables.AuditLog.filter(_.action === action)
+      .joinLeft(Tables.UserRole).on(_.actorId === _.id)
+      .joinLeft(Tables.Person).on(_._2.map(_.personId) === _.id)
+      .sortBy(_._1._1.occurredAt.desc).take(200)
+      .map { case ((a, u), p) => (a.occurredAt, u.map(_.username), p.map(_.fullName), a.detail) }.result
+      .map(_.map { case (at, user, name, detail) =>
+        val j = detail.getOrElse(Json.obj()).hcursor
+        GeoFileImport(
+          occurredAt = at.toInstant, username = user, fullName = name,
+          level = j.get[String]("level").getOrElse(""), fileName = j.get[String]("fileName").getOrElse(""),
+          format = j.get[String]("format").getOrElse(""), rowsRead = j.get[Int]("rowsRead").getOrElse(0),
+          imported = j.get[Int]("imported").getOrElse(0), skipped = j.get[Int]("skipped").getOrElse(0),
+          withBoundary = j.get[Int]("withBoundary").getOrElse(0), outcome = j.get[String]("outcome").getOrElse(""),
+          problems = j.get[List[String]]("problems").getOrElse(Nil),
+        )
+      })
 }
 
 final case class AuditRepositoryImpl(db: Db) extends AuditRepository {

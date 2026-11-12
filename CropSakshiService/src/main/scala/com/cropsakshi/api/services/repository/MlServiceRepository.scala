@@ -4,7 +4,7 @@ import com.cropsakshi.api.data.entity.*
 import com.cropsakshi.api.data.error.CSError
 import com.cropsakshi.api.services.persistence.Db
 import com.cropsakshi.api.services.persistence.MyPostgresDriver.api.*
-import com.cropsakshi.api.services.persistence.PlainSql.{ given, * }
+import com.cropsakshi.api.table.Tables
 import com.cropsakshi.config.AppConfig
 import io.circe.Json
 import io.circe.parser.parse
@@ -15,7 +15,6 @@ import java.net.URI
 import java.net.http.{ HttpClient, HttpRequest, HttpResponse }
 import java.time.Duration
 import java.util.UUID
-import scala.concurrent.ExecutionContext.Implicits.global
 
 /** Lets officers start a satellite update or a training run from the web instead of the command line.
   *
@@ -83,13 +82,13 @@ final case class MlServiceRepositoryImpl(config: AppConfig, db: Db, scope: Scope
 
   override def runSeason(session: CSSession, r: SeasonRunReq): Task[MlRun] =
     for {
-      season  <- db.run(sql"SELECT end_date < current_date FROM crop_season WHERE id = ${r.seasonId}".as[Boolean].headOption)
-                   .someOrFail(CSError.NotFound("Season"))
+      season  <- db.run(Tables.CropSeason.filter(_.id === r.seasonId).map(_.endDate).result.headOption)
+                   .someOrFail(CSError.NotFound("Season")).map(_.toLocalDate.isBefore(java.time.LocalDate.now()))
       mine    <- scope.villageIds(session)
       _       <- ZIO.fail(CSError.OutOfScope("Village")).when(r.villageIds.exists(_.exists(v => !mine.contains(v))))
       // No villages given = every village in the caller's area that has mapped survey numbers.
       vids    <- r.villageIds.filter(_.nonEmpty).fold(
-                   db.run(sql"""SELECT DISTINCT village_id FROM land_parcel WHERE active AND village_id = ANY(#${uuidArray(mine)})""".as[UUID]).map(_.toList),
+                   db.run(Tables.LandParcel.filter(p => p.active && p.villageId.inSet(mine)).map(_.villageId).distinct.result).map(_.toList),
                  )(ZIO.succeed(_))
       _       <- ZIO.fail(CSError.Validation("No mapped survey numbers in the chosen area")).when(vids.isEmpty)
       _       <- ZIO.fail(CSError.Validation(s"${vids.size} villages at once is too many for one run; pick a mandal or fewer villages (max 200)")).when(vids.size > 200)

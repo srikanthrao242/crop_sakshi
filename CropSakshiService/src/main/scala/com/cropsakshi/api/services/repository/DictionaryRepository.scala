@@ -4,7 +4,6 @@ import com.cropsakshi.api.data.entity.*
 import com.cropsakshi.api.data.error.CSError
 import com.cropsakshi.api.services.persistence.Db
 import com.cropsakshi.api.services.persistence.MyPostgresDriver.api.*
-import com.cropsakshi.api.services.persistence.PlainSql.given
 import com.cropsakshi.api.table.Tables
 import zio.*
 
@@ -50,9 +49,8 @@ final case class DictionaryRepositoryImpl(db: Db, audit: AuditRepository) extend
       id     = UUID.randomUUID()
       table  = t.tableNameX
       _     <- db.tx(
-                 sqlu"""INSERT INTO #$table (id, code, description, display_name, display_name_te, sort_order, dictionary_type_id)
-                        VALUES ($id, $code, ${req.description.getOrElse(req.displayName)}, ${req.displayName},
-                                ${req.displayNameTe}, ${req.sortOrder.getOrElse(100)}, ${t.id})""" >>
+                 (Dict.table(table) += Tables.DictionaryRow(id, code, req.description.getOrElse(req.displayName), req.displayName,
+                   req.displayNameTe, req.sortOrder.getOrElse(100), t.id)) >>
                    audit.action(session, "DICTIONARY_CREATE", table, Some(id), io.circe.Json.fromString(code)),
                )
       row   <- db.run(Tables.Dictionary.filter(_.id === id).result.head)
