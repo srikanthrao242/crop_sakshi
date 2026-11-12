@@ -9,7 +9,7 @@ import { useNotify } from "../../context/NotifyContext";
 import { INK, STATUS } from "../Common/viz";
 import { useLoad } from "../Common/useLoad";
 import { fmtDate } from "./GeographyTiles";
-import { tr } from "../../i18n/tr";
+import { bi, tr } from "../../i18n/tr";
 
 /* Seasons — walkthrough step 5.
  * A season (e.g. Kharif 2026-27) is what farmers book crops against and what satellite runs, verification and reports are
@@ -28,10 +28,10 @@ const agriYear = (y: number) => `${y}-${String((y + 1) % 100).padStart(2, "0")}`
 const fmtDay = (d: string) => new Date(`${d}T00:00:00`).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" });
 
 function state(s: SeasonDetail): { text: string; color: string } {
-    if (!s.active) return { text: "Retired", color: STATUS.neutral };
-    if (s.bookingOpen) return { text: "Booking open", color: STATUS.good };
-    if (s.endDate < today()) return { text: "Ended", color: STATUS.neutral };
-    return { text: "Booking closed", color: STATUS.warning };
+    if (!s.active) return { text: bi("Retired", "విరమించబడింది"), color: STATUS.neutral };
+    if (s.bookingOpen) return { text: bi("Booking open", "నమోదు తెరిచి ఉంది"), color: STATUS.good };
+    if (s.endDate < today()) return { text: tr("Ended"), color: STATUS.neutral };
+    return { text: bi("Booking closed", "నమోదు మూసి ఉంది"), color: STATUS.warning };
 }
 
 function SeasonCard({ s, canEdit, onChanged, onEdit }: { s: SeasonDetail; canEdit: boolean; onChanged: () => void; onEdit: () => void }) {
@@ -52,8 +52,8 @@ function SeasonCard({ s, canEdit, onChanged, onEdit }: { s: SeasonDetail; canEdi
                     </Stack>
                     <Typography variant="body2" sx={{ color: INK.secondary }}>
                         {fmtDay(s.startDate)} – {fmtDay(s.endDate)}
-                        {s.bookingOpenedAt && ` · booking opened ${fmtDate(s.bookingOpenedAt)}`}
-                        {s.bookingClosedAt && !s.bookingOpen && ` · closed ${fmtDate(s.bookingClosedAt)}`}
+                        {s.bookingOpenedAt && bi(` · booking opened ${fmtDate(s.bookingOpenedAt)}`, ` · నమోదు తెరిచింది ${fmtDate(s.bookingOpenedAt)}`)}
+                        {s.bookingClosedAt && !s.bookingOpen && bi(` · closed ${fmtDate(s.bookingClosedAt)}`, ` · మూసింది ${fmtDate(s.bookingClosedAt)}`)}
                     </Typography>
                     <Box sx={{ mt: 1.5, maxWidth: 520 }}>
                         <Stack direction="row" sx={{ justifyContent: "space-between" }}>
@@ -70,7 +70,7 @@ function SeasonCard({ s, canEdit, onChanged, onEdit }: { s: SeasonDetail; canEdi
                     <Stack direction={{ xs: "row", sm: "column" }} spacing={1} sx={{ minWidth: 160 }}>
                         {s.active && (s.bookingOpen || s.endDate >= today()) && (
                             <Button variant={s.bookingOpen ? "outlined" : "contained"} color={s.bookingOpen ? "warning" : "success"} onClick={toggle}>
-                                {s.bookingOpen ? "Close booking" : "Open booking"}
+                                {s.bookingOpen ? bi("Close booking", "నమోదు మూసివేయి") : bi("Open booking", "నమోదు తెరువు")}
                             </Button>
                         )}
                         <Button variant="text" onClick={onEdit}>{tr("Change dates")}</Button>
@@ -101,7 +101,7 @@ function SeasonDialog({ season, existing, onClose }: { season: SeasonDetail | nu
 
     return (
         <Dialog open onClose={() => onClose(false)} fullWidth maxWidth="sm">
-            <DialogTitle>{season ? `${season.seasonName} ${season.agriYear}` : "New season"}</DialogTitle>
+            <DialogTitle>{season ? `${bi(season.seasonName, season.seasonNameTe || season.seasonName)} ${season.agriYear}` : tr("New season")}</DialogTitle>
             <DialogContent>
                 <Stack spacing={2} sx={{ mt: 1 }}>
                     {!season && (
@@ -118,22 +118,24 @@ function SeasonDialog({ season, existing, onClose }: { season: SeasonDetail | nu
                         <TextField type="date" label={tr("Starts")} value={dates[0]} sx={{ flex: 1 }} InputLabelProps={{ shrink: true }}
                             onChange={e => setDates([e.target.value, dates[1]])} />
                         <TextField type="date" label={tr("Ends")} value={dates[1]} sx={{ flex: 1 }} InputLabelProps={{ shrink: true }} error={!datesOk}
-                            helperText={!datesOk ? "Must be after the start" : " "} onChange={e => setDates([dates[0], e.target.value])} />
+                            helperText={!datesOk ? bi("Must be after the start", "ప్రారంభం తర్వాత ఉండాలి") : " "} onChange={e => setDates([dates[0], e.target.value])} />
                     </Stack>
                     <Typography variant="body2" sx={{ color: INK.secondary }}>
-                        A farmer's sowing date must fall between these dates. {season ? "Dates can't be moved away from sowing dates already booked." : "The usual window for this season is filled in; adjust if this year differs."}
+                        {bi("A farmer's sowing date must fall between these dates.", "రైతు విత్తిన తేదీ ఈ తేదీల మధ్య ఉండాలి.")}{" "}
+                        {season ? bi("Dates can't be moved away from sowing dates already booked.", "ఇప్పటికే నమోదైన విత్తిన తేదీలకు దూరంగా తేదీలను మార్చలేరు.")
+                            : bi("The usual window for this season is filled in; adjust if this year differs.", "ఈ సీజన్ సాధారణ కాలం నింపబడింది; ఈ సంవత్సరం వేరైతే మార్చండి.")}
                     </Typography>
                     {season && (
                         <FormControlLabel control={<Switch checked={active} disabled={season.bookingOpen} onChange={e => setActive(e.target.checked)} />}
-                            label={season.bookingOpen ? "Active (close booking before retiring)" : active ? "Active" : "Retired: hidden from season pickers"} />
+                            label={season.bookingOpen ? bi("Active (close booking before retiring)", "క్రియాశీలం (విరమించే ముందు నమోదు మూసివేయండి)") : active ? tr("Active") : bi("Retired: hidden from season pickers", "విరమించబడింది: సీజన్ ఎంపికలో కనిపించదు")} />
                     )}
-                    {duplicate && <Alert severity="warning">{label("CS_SEASON_TYPE", code)} {agriYear(year)} already exists.</Alert>}
+                    {duplicate && <Alert severity="warning">{label("CS_SEASON_TYPE", code)} {agriYear(year)} {bi("already exists.", "ఇప్పటికే ఉంది.")}</Alert>}
                     {!season && <Alert severity="info">{tr("The season is created with booking closed. Open booking when farmers should start reporting crops.")}</Alert>}
                 </Stack>
             </DialogContent>
             <DialogActions>
                 <Button onClick={() => onClose(false)}>{tr("Cancel")}</Button>
-                <Button variant="contained" disabled={!datesOk || duplicate} onClick={save}>{season ? "Save" : "Create season"}</Button>
+                <Button variant="contained" disabled={!datesOk || duplicate} onClick={save}>{season ? tr("Save") : bi("Create season", "సీజన్ సృష్టించు")}</Button>
             </DialogActions>
         </Dialog>
     );
@@ -161,7 +163,8 @@ export function SeasonsTile() {
                 </Stack>
                 {list.loading && <LinearProgress />}
                 {!list.loading && seasons.length === 0 && (
-                    <Alert severity="info">No seasons yet. {canEdit ? "Create the current season (e.g. Kharif) and open booking when farmers should start reporting." : "The State Admin creates them."}</Alert>
+                    <Alert severity="info">{bi("No seasons yet.", "ఇంకా సీజన్లు లేవు.")} {canEdit ? bi("Create the current season (e.g. Kharif) and open booking when farmers should start reporting.", "ప్రస్తుత సీజన్ (ఉదా. వానాకాలం) సృష్టించి, రైతులు నమోదు ప్రారంభించాల్సినప్పుడు నమోదు తెరవండి.")
+                        : bi("The State Admin creates them.", "రాష్ట్ర నిర్వాహకులు వాటిని సృష్టిస్తారు.")}</Alert>
                 )}
                 {seasons.map(s => <SeasonCard key={s.id} s={s} canEdit={canEdit} onChanged={changed} onEdit={() => setEditing(s)} />)}
             </Stack>

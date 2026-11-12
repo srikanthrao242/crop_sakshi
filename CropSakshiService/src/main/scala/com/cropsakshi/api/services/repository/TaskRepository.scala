@@ -103,6 +103,7 @@ final case class TaskRepositoryImpl(db: Db, scope: ScopeRepository, audit: Audit
           surveyNumber = p.surveyNumber.getOrElse(""),
           subdivision = p.subdivision.getOrElse(""),
           villageName = p.villageName.getOrElse(""),
+          villageNameTe = p.villageNameTe,
           reasonCode = reason,
           statusCode = status,
           priority = t.priority,
@@ -240,6 +241,7 @@ final case class TaskRepositoryImpl(db: Db, scope: ScopeRepository, audit: Audit
     StressAlertDto(
       a.id, a.parcelId, p.surveyNumber.getOrElse(""), p.subdivision.getOrElse(""), p.villageName.getOrElse(""), a.metric,
       a.observedValue, a.expectedValue, a.zScore, a.comparisonBasis, status, a.taskId, a.isIllustrative, a.createdAt.instant,
+      villageNameTe = p.villageNameTe,
     )
 
   override def stressList(session: CSSession, q: StressQuery): Task[List[StressAlertDto]] =

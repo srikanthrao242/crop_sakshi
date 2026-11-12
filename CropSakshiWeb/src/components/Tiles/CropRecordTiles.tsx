@@ -10,7 +10,7 @@ import { useNotify } from "../../context/NotifyContext";
 import { INK, STATUS } from "../Common/viz";
 import { useLoad } from "../Common/useLoad";
 import { csvCell, download, fmtDate, parseCsv, Stat } from "./GeographyTiles";
-import { tr } from "../../i18n/tr";
+import { bi, srv, tr } from "../../i18n/tr";
 
 /* Past crop records — extra training labels for the crop classifier.
  * The department already knows what grew on many survey numbers in earlier seasons (its crop booking / pahani crop
@@ -131,11 +131,13 @@ export function CropRecordsTile() {
             setServer(fromServer);
             const skippedN = checked.problems.length + fromServer.filter(p => p.kind === "skipped").length;
             const warnN = fromServer.filter(p => p.kind === "warning").length;
-            setResult({ ok: true, text: `${added} record(s) added, ${updated} updated.` + (skippedN ? ` ${skippedN} row(s) skipped.` : "") + (warnN ? ` ${warnN} warning(s) to review.` : "") });
+            setResult({ ok: true, text: bi(`${added} record(s) added, ${updated} updated.` + (skippedN ? ` ${skippedN} row(s) skipped.` : "") + (warnN ? ` ${warnN} warning(s) to review.` : ""),
+                `${added} రికార్డులు జోడించబడ్డాయి, ${updated} నవీకరించబడ్డాయి.` + (skippedN ? ` ${skippedN} వరుసలు వదిలివేయబడ్డాయి.` : "") + (warnN ? ` ${warnN} హెచ్చరికలు చూడాలి.` : "")) });
             notify.success(tr("Crop records imported"));
         } catch (e) {
             notify.error(e);
-            setResult({ ok: false, text: "Stopped part-way. Calls before it are saved; importing the same file again is safe (records are matched by season, survey number and crop)." });
+            setResult({ ok: false, text: bi("Stopped part-way. Calls before it are saved; importing the same file again is safe (records are matched by season, survey number and crop).",
+                "మధ్యలో ఆగిపోయింది. అంతకు ముందువి సేవ్ అయ్యాయి; అదే ఫైల్‌ను మళ్ళీ దిగుమతి చేయడం సురక్షితం (రికార్డులు సీజన్, సర్వే నంబర్, పంటతో సరిపోల్చబడతాయి).") });
         } finally {
             setProgress(null);
             setBump(x => x + 1);
@@ -161,9 +163,9 @@ export function CropRecordsTile() {
     const problemCols: GridColDef<Problem & { id: number }>[] = [
         { field: "line", headerName: tr("Line"), width: 70 },
         { field: "kind", headerName: "", width: 100, renderCell: p => (
-            <Chip size="small" variant="outlined" label={p.value === "warning" ? "Warning" : "Skipped"}
+            <Chip size="small" variant="outlined" label={p.value === "warning" ? bi("Warning", "హెచ్చరిక") : bi("Skipped", "వదిలివేయబడింది")}
                 icon={<Box component="span" sx={{ width: 8, height: 8, borderRadius: "50%", bgcolor: p.value === "warning" ? STATUS.warning : STATUS.critical, ml: "8px !important" }} />} />) },
-        { field: "message", headerName: tr("Problem"), flex: 1 },
+        { field: "message", headerName: tr("Problem"), flex: 1, valueGetter: p => srv(p.value) },
     ];
 
     return (
@@ -195,7 +197,7 @@ export function CropRecordsTile() {
                 <Stack direction={{ xs: "column", md: "row" }} spacing={2} sx={{ alignItems: { md: "center" } }}>
                     <TextField size="small" label={tr("Where these records come from")} value={sourceRef} onChange={e => setSourceRef(e.target.value)} sx={{ minWidth: 380 }}
                         placeholder={tr("e.g. DAO Nalgonda crop booking, Kharif 2025-26, letter no. …")} error={sourceRef.trim().length < 3}
-                        helperText={sourceRef.trim().length < 3 ? "Required: kept on every record" : " "} />
+                        helperText={sourceRef.trim().length < 3 ? bi("Required: kept on every record", "తప్పనిసరి: ప్రతి రికార్డులో ఉంచబడుతుంది") : " "} />
                     <input ref={input} type="file" accept=".csv,text/csv" hidden onChange={onFile} />
                     <Button variant="outlined" startIcon={<CloudUploadIcon />} onClick={() => input.current?.click()} disabled={!!progress}>{tr("Choose records file")}</Button>
                     {file && <Typography variant="body2">{file.name} · {file.lines.length.toLocaleString("en-IN")} rows read</Typography>}

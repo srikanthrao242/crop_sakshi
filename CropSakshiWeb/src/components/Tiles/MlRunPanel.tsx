@@ -8,7 +8,7 @@ import { useApp } from "../../context/AppContext";
 import { useAuth } from "../../context/AuthContext";
 import { useNotify } from "../../context/NotifyContext";
 import { INK, STATUS } from "../Common/viz";
-import { tr } from "../../i18n/tr";
+import { bi, srv, tr } from "../../i18n/tr";
 
 /* Start the satellite update and model training from the web (replaces the command line for day-to-day use).
  * browser -> backend (permission + area check, audit) -> geo/ML service (does the work, records a processing job).
@@ -21,22 +21,26 @@ function describe(run: MlRun): string {
     if (run.kind === "train") {
         const m = r.model ?? {};
         const rel = r.metrics?.release;
-        return `Model ${m.name ?? ""} ${m.version ?? ""}: ${m.isExperimental ? "experimental (results stay PROVISIONAL)" : "RELEASED"}`
-            + (rel?.blockedBecause?.length ? `, because ${rel.blockedBecause.join("; ")}` : "")
-            + (m.trainingData ? `. Trained on ${m.trainingData}` : "");
+        return bi(`Model ${m.name ?? ""} ${m.version ?? ""}: `, `నమూనా ${m.name ?? ""} ${m.version ?? ""}: `)
+            + (m.isExperimental ? bi("experimental (results stay PROVISIONAL)", "ప్రయోగాత్మకం (ఫలితాలు తాత్కాలికంగానే ఉంటాయి)") : bi("RELEASED", "విడుదలైంది"))
+            + (rel?.blockedBecause?.length ? bi(`, because ${rel.blockedBecause.join("; ")}`, `, కారణం: ${rel.blockedBecause.join("; ")}`) : "")
+            + (m.trainingData ? bi(`. Trained on ${m.trainingData}`, `. శిక్షణ డేటా: ${m.trainingData}`) : "");
     }
     const i = r.ingest ?? {}, p = r.predict;
     const parts: string[] = [];
-    if (i.parcels != null) parts.push(`${i.parcels} field(s)`);
-    if (i.scenesProcessed != null) parts.push(`${i.scenesProcessed} of ${i.scenesFound ?? "?"} new optical scene(s) read`);
-    if (i.radarScenesProcessed != null) parts.push(`${i.radarScenesProcessed} radar date(s)`);
-    if (i.features != null) parts.push(`${i.features} field readings`);
-    if ((i.scenesFailed?.length ?? 0) + (i.radarScenesFailed?.length ?? 0)) parts.push(`${(i.scenesFailed?.length ?? 0) + (i.radarScenesFailed?.length ?? 0)} scene(s) failed`);
-    if (p) parts.push(`${p.written ?? 0} prediction(s)` + (p.byStatus ? ` (${Object.entries(p.byStatus).map(([k, v]) => `${k} ${v}`).join(", ")})` : ""));
-    if (p?.reviewTasksCreated) parts.push(`${p.reviewTasksCreated} inspection task(s)`);
-    if (p?.stressAlerts != null) parts.push(`${p.stressAlerts} stress alert(s)${p.stressAlertsNew ? `, ${p.stressAlertsNew} new (see Crop stress)` : ""}`);
-    if (p?.areaAlerts) parts.push(`${p.areaAlerts} area-wide drop(s)${p.areaAlertsNew ? `, ${p.areaAlertsNew} new (see Crop stress)` : ""}`);
-    return parts.join(" · ") || "Done";
+    const failed = (i.scenesFailed?.length ?? 0) + (i.radarScenesFailed?.length ?? 0);
+    if (i.parcels != null) parts.push(bi(`${i.parcels} field(s)`, `${i.parcels} పొలాలు`));
+    if (i.scenesProcessed != null) parts.push(bi(`${i.scenesProcessed} of ${i.scenesFound ?? "?"} new optical scene(s) read`, `${i.scenesFound ?? "?"} కొత్త ఉపగ్రహ చిత్రాలలో ${i.scenesProcessed} చదవబడ్డాయి`));
+    if (i.radarScenesProcessed != null) parts.push(bi(`${i.radarScenesProcessed} radar date(s)`, `${i.radarScenesProcessed} రాడార్ తేదీలు`));
+    if (i.features != null) parts.push(bi(`${i.features} field readings`, `${i.features} పొలం రీడింగ్‌లు`));
+    if (failed) parts.push(bi(`${failed} scene(s) failed`, `${failed} చిత్రాలు విఫలమయ్యాయి`));
+    if (p) parts.push(bi(`${p.written ?? 0} prediction(s)`, `${p.written ?? 0} అంచనాలు`) + (p.byStatus ? ` (${Object.entries(p.byStatus).map(([k, v]) => `${k} ${v}`).join(", ")})` : ""));
+    if (p?.reviewTasksCreated) parts.push(bi(`${p.reviewTasksCreated} inspection task(s)`, `${p.reviewTasksCreated} తనిఖీ పనులు`));
+    if (p?.stressAlerts != null) parts.push(bi(`${p.stressAlerts} stress alert(s)`, `${p.stressAlerts} ఒత్తిడి హెచ్చరికలు`)
+        + (p.stressAlertsNew ? bi(`, ${p.stressAlertsNew} new (see Crop stress)`, `, ${p.stressAlertsNew} కొత్తవి (పంట ఒత్తిడి చూడండి)`) : ""));
+    if (p?.areaAlerts) parts.push(bi(`${p.areaAlerts} area-wide drop(s)`, `${p.areaAlerts} ప్రాంతవ్యాప్త తగ్గుదలలు`)
+        + (p.areaAlertsNew ? bi(`, ${p.areaAlertsNew} new (see Crop stress)`, `, ${p.areaAlertsNew} కొత్తవి (పంట ఒత్తిడి చూడండి)`) : ""));
+    return parts.join(" · ") || tr("Done");
 }
 
 export function MlRunPanel({ onFinished }: { onFinished: () => void }) {
@@ -79,7 +83,7 @@ export function MlRunPanel({ onFinished }: { onFinished: () => void }) {
         <Box sx={{ p: 1.5, borderBottom: `1px solid ${INK.grid}` }}>
             {down && (
                 <Alert severity="warning" sx={{ mb: 1.5 }}>
-                    {status!.message}. {status!.configured ? "Ask the system operator to start it (scripts/dev-ml-service.sh in development)." : ""}
+                    {srv(status!.message)}. {status!.configured ? bi("Ask the system operator to start it (scripts/dev-ml-service.sh in development).", "దాన్ని ప్రారంభించమని సిస్టమ్ ఆపరేటర్‌ను అడగండి (డెవలప్‌మెంట్‌లో scripts/dev-ml-service.sh).") : ""}
                 </Alert>
             )}
             <Stack direction={{ xs: "column", lg: "row" }} spacing={3} divider={<Box sx={{ borderLeft: { lg: `1px solid ${INK.grid}` } }} />}>
@@ -87,16 +91,17 @@ export function MlRunPanel({ onFinished }: { onFinished: () => void }) {
                     <Box sx={{ flex: 3 }}>
                         <Typography variant="subtitle2">{tr("Satellite update")}</Typography>
                         <Typography variant="caption" component="div" sx={{ color: INK.secondary, mb: 1 }}>
-                            Fetches new Sentinel-2 and radar images for the season, reads every mapped field, and{" "}
-                            {ended ? "stops there: this season has ended, so its imagery is used for training only." : "writes crop predictions (and inspection tasks where unsure)."}
-                            {" "}Takes a few minutes per village.
+                            {bi("Fetches new Sentinel-2 and radar images for the season, reads every mapped field, and ", "సీజన్‌కు కొత్త Sentinel-2 మరియు రాడార్ చిత్రాలు తెచ్చి, పటంలోని ప్రతి పొలాన్ని చదివి, ")}
+                            {ended ? bi("stops there: this season has ended, so its imagery is used for training only.", "అక్కడే ఆగుతుంది: ఈ సీజన్ ముగిసింది, కాబట్టి దాని చిత్రాలు శిక్షణకు మాత్రమే వాడబడతాయి.")
+                                : bi("writes crop predictions (and inspection tasks where unsure).", "పంట అంచనాలు రాస్తుంది (అనిశ్చితంగా ఉన్నచోట తనిఖీ పనులు కూడా).")}
+                            {" "}{bi("Takes a few minutes per village.", "ఒక్కో గ్రామానికి కొన్ని నిమిషాలు పడుతుంది.")}
                         </Typography>
                         <Stack direction={{ xs: "column", sm: "row" }} spacing={1.5} alignItems={{ sm: "center" }}>
                             <TextField select size="small" label={tr("Season")} value={seasonId} onChange={e => setSeasonId(e.target.value)} sx={{ minWidth: 200 }}>
                                 {seasons.map(s => <MenuItem key={s.id} value={s.id}>{label("CS_SEASON_TYPE", s.seasonCode) || s.seasonName} {s.agriYear}</MenuItem>)}
                             </TextField>
                             <TextField select size="small" label={tr("Where")} value={where} onChange={e => setWhere(e.target.value as any)} sx={{ minWidth: 220 }}>
-                                <MenuItem value="village" disabled={!village}>{village ? `${village.name} (selected village)` : "Selected village"}</MenuItem>
+                                <MenuItem value="village" disabled={!village}>{village ? bi(`${village.name} (selected village)`, `${village.nameTe || village.name} (ఎంచుకున్న గ్రామం)`) : bi("Selected village", "ఎంచుకున్న గ్రామం")}</MenuItem>
                                 <MenuItem value="all">{tr("Every village in my area with fields")}</MenuItem>
                             </TextField>
                             <FormControlLabel control={<Checkbox size="small" checked={reprocess} onChange={e => setReprocess(e.target.checked)} />}
@@ -109,8 +114,8 @@ export function MlRunPanel({ onFinished }: { onFinished: () => void }) {
                     <Box sx={{ flex: 2 }}>
                         <Typography variant="subtitle2">{tr("Train crop model")}</Typography>
                         <Typography variant="caption" component="div" sx={{ color: INK.secondary, mb: 1 }}>
-                            Learns from verified fields (and, if ticked, past records / farmer confirmations). Released only if it passes on
-                            officer-verified fields; otherwise saved as experimental. Check Training readiness first.
+                            {bi("Learns from verified fields (and, if ticked, past records / farmer confirmations). Released only if it passes on officer-verified fields; otherwise saved as experimental. Check Training readiness first.",
+                                "ధృవీకరించిన పొలాల నుండి నేర్చుకుంటుంది (టిక్ చేస్తే పాత రికార్డులు / రైతు నిర్ధారణల నుండి కూడా). అధికారి ధృవీకరించిన పొలాలపై పరీక్షలో నెగ్గితేనే విడుదల అవుతుంది; లేకుంటే ప్రయోగాత్మకంగా సేవ్ అవుతుంది. ముందుగా శిక్షణ సన్నద్ధత చూడండి.")}
                         </Typography>
                         <Stack direction={{ xs: "column", sm: "row" }} spacing={1} alignItems={{ sm: "center" }}>
                             <FormControlLabel control={<Checkbox size="small" checked={records} onChange={e => setRecords(e.target.checked)} />}
@@ -129,9 +134,9 @@ export function MlRunPanel({ onFinished }: { onFinished: () => void }) {
                         <Box component="span" sx={{ width: 8, height: 8, borderRadius: "50%", flexShrink: 0,
                             bgcolor: run.state === "SUCCEEDED" ? STATUS.good : run.state === "FAILED" ? STATUS.critical : STATUS.neutral }} />
                         <Typography variant="body2">
-                            <b>{run.kind === "train" ? "Training" : "Satellite update"}: {run.state === "RUNNING" ? "running…" : run.state.toLowerCase()}</b>
+                            <b>{run.kind === "train" ? tr("Training") : tr("Satellite update")}: {run.state === "RUNNING" ? bi("running…", "నడుస్తోంది…") : run.state === "SUCCEEDED" ? bi("succeeded", "విజయవంతం") : run.state === "FAILED" ? bi("failed", "విఫలమైంది") : run.state.toLowerCase()}</b>
                             {run.state === "SUCCEEDED" && ` · ${describe(run)}`}
-                            {run.state === "FAILED" && ` · ${run.error?.startsWith("NotEnoughLabels:") ? `Not enough labelled fields to train: ${run.error.slice(16).trim()}` : run.error}`}
+                            {run.state === "FAILED" && ` · ${run.error?.startsWith("NotEnoughLabels:") ? bi(`Not enough labelled fields to train: ${run.error.slice(16).trim()}`, `శిక్షణకు సరిపడా ధృవీకరించిన పొలాలు లేవు: ${run.error.slice(16).trim()}`) : run.error}`}
                         </Typography>
                     </Stack>
                     {run.state === "RUNNING" && <Typography variant="caption" sx={{ color: INK.muted }}>{tr("You can leave this page; the job keeps running and appears in the list below.")}</Typography>}

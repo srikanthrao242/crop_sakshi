@@ -1,3 +1,4 @@
+import { serverText } from "./serverText";
 import { Lang } from "./strings";
 
 /* Phrase table for short UI labels (column headers, field labels, buttons) on admin and tool screens.
@@ -6,8 +7,21 @@ import { Lang } from "./strings";
 let current: Lang = "en";
 export const setTrLang = (l: Lang) => { current = l; };
 export const tr = (en: string): string => (current === "te" ? TE[en] ?? en : en);
+/** Inline pair for sentences built with values, usable outside components: bi(`${n} rows`, `${n} వరుసలు`). */
+export const bi = (en: string, te: string): string => (current === "te" ? te : en);
+/** Server / ML / file-check text in the UI language (see serverText.ts). */
+export const srv = (msg: string | null | undefined): string => serverText(msg, current);
 
 const TE: Record<string, string> = {
+    "Built from villages": "గ్రామాల నుండి నిర్మించబడింది", "Parcel": "భూమి", "Training": "శిక్షణ", "Uploaded": "అప్‌లోడ్ చేసినది",
+    "Optional. Use it for official district boundaries or Telugu names; otherwise districts come from the village file.":
+        "ఐచ్ఛికం. అధికారిక జిల్లా సరిహద్దులు లేదా తెలుగు పేర్ల కోసం వాడండి; లేకుంటే జిల్లాలు గ్రామాల ఫైల్ నుండి వస్తాయి.",
+    "Optional. Each mandal names its district by district_code, so import districts first (or import only the village file).":
+        "ఐచ్ఛికం. ప్రతి మండలం district_code తో తన జిల్లాను సూచిస్తుంది, కాబట్టి ముందుగా జిల్లాలు దిగుమతి చేయండి (లేదా గ్రామాల ఫైల్ మాత్రమే).",
+    "Required. Districts and mandals named in the rows are created if missing; outlines not uploaded are built from the villages.":
+        "తప్పనిసరి. వరుసల్లోని జిల్లాలు, మండలాలు లేకుంటే సృష్టించబడతాయి; అప్‌లోడ్ చేయని సరిహద్దులు గ్రామాల నుండి నిర్మించబడతాయి.",
+    "One row per survey number (and sub-division) from the Revenue / SS&LR land records. The village must already be loaded. Rows without a boundary are stored with geometry status MISSING.":
+        "రెవెన్యూ / SS&LR భూ రికార్డుల నుండి ప్రతి సర్వే నంబర్ (మరియు ఉప-విభాగం) కు ఒక వరుస. గ్రామం ముందే లోడ్ అయి ఉండాలి. సరిహద్దు లేని వరుసలు MISSING స్థితితో సేవ్ అవుతాయి.",
     "10+ characters with a letter and a digit": "10+ అక్షరాలు, కనీసం ఒక అక్షరం మరియు ఒక అంకె",
     "10+ characters with a letter and a digit. Signs the user out everywhere.": "10+ అక్షరాలు, కనీసం ఒక అక్షరం మరియు ఒక అంకె. వినియోగదారు అన్ని చోట్లా లాగౌట్ అవుతారు.",
     "A farmer's village comes from the farmer record.": "రైతు గ్రామం రైతు రికార్డు నుండి వస్తుంది.",

@@ -4,7 +4,7 @@ type Simple<A> = { payload: A; message: string };
 export type Season = { id: string; seasonCode: string; seasonName: string; seasonNameTe?: string; agriYear: string; bookingOpen: boolean; startDate: string; endDate: string };
 export type DictEntry = { code: string; displayName: string; displayNameTe?: string };
 export type ParcelSummary = {
-  id: string; villageName: string; surveyNumber: string; subdivision: string; areaHa?: number; isDemo: boolean;
+  id: string; villageName: string; villageNameTe?: string | null; surveyNumber: string; subdivision: string; areaHa?: number; isDemo: boolean;
   farmerCropCode?: string; farmerCropCodes?: string; predictedCropCode?: string; predictedConfidence?: number;
   predictionStatusCode?: string; predictionIsIllustrative?: boolean; farmerVerifiedCropCode?: string; officerCropCode?: string;
   registerCropCode?: string; registerStatus: string; openTaskCount: number; centroidLat?: number; centroidLon?: number;
@@ -14,7 +14,7 @@ export type Booking = { id: string; sowingDate?: string; irrigationCode?: string
 export type Verification = { id: string; sourceCode: string; decisionCode: string; cropCode: string; uploadedAt: string };
 export type ParcelDetail = { summary: ParcelSummary; bookings: Booking[]; predictions: Prediction[]; verifications: Verification[] };
 export type Task = {
-  id: string; parcelId: string; seasonId: string; surveyNumber: string; subdivision: string; villageName: string; reasonCode: string;
+  id: string; parcelId: string; seasonId: string; surveyNumber: string; subdivision: string; villageName: string; villageNameTe?: string | null; reasonCode: string;
   statusCode: string; priority: number; dueDate?: string; predictedCropCode?: string; farmerCropCode?: string; centroidLat?: number; centroidLon?: number;
 };
 

@@ -8,7 +8,7 @@ import { useAuth } from "../../context/AuthContext";
 import { useNotify } from "../../context/NotifyContext";
 import { useLoad } from "../Common/useLoad";
 import { INK } from "../Common/viz";
-import { tr } from "../../i18n/tr";
+import { bi, tr } from "../../i18n/tr";
 
 /*
  * Step 3 of a deployment: the State Admin creates the officers and gives each an area.
@@ -58,7 +58,7 @@ export function AreaPicker({ groupCode, value, onChange }: { groupCode: string; 
     return (
         <Stack spacing={2}>
             <TextField select label={tr("Works at")} value={levels.includes(value.level) ? value.level : ""} disabled={levels.length < 2}
-                helperText={levels.length < 2 ? "Set by the role" : undefined}
+                helperText={levels.length < 2 ? bi("Set by the role", "పాత్ర ద్వారా నిర్ణయించబడింది") : undefined}
                 onChange={e => onChange({ level: e.target.value as Level, villageIds: [] })}>
                 {levels.map(l => <MenuItem key={l} value={l}>{label("CS_GEO_LEVEL", l)}</MenuItem>)}
             </TextField>
@@ -78,8 +78,9 @@ export function AreaPicker({ groupCode, value, onChange }: { groupCode: string; 
                     getOptionLabel={withCount} isOptionEqualToValue={(a, b) => a.id === b.id}
                     onChange={(_, vs) => onChange({ ...value, villageIds: vs.map(v => v.id) })}
                     renderTags={(vs, getTagProps) => vs.map((v, i) => <Chip size="small" label={v.name} {...getTagProps({ index: i })} key={v.id} />)}
-                    renderInput={p => <TextField {...p} label={groupCode === "CS_FARMER" ? "Village" : "Villages (cluster)"}
-                        helperText={chosen.length ? `${chosen.length} village${chosen.length === 1 ? "" : "s"}, ${chosenParcels.toLocaleString("en-IN")} land parcels` : "Pick one or more villages"} />} />
+                    renderInput={p => <TextField {...p} label={groupCode === "CS_FARMER" ? tr("Village") : bi("Villages (cluster)", "గ్రామాలు (సమూహం)")}
+                        helperText={chosen.length ? bi(`${chosen.length} village${chosen.length === 1 ? "" : "s"}, ${chosenParcels.toLocaleString("en-IN")} land parcels`, `${chosen.length} గ్రామాలు, ${chosenParcels.toLocaleString("en-IN")} భూములు`)
+                            : bi("Pick one or more villages", "ఒకటి లేదా ఎక్కువ గ్రామాలు ఎంచుకోండి")} />} />
             )}
         </Stack>
     );
@@ -93,10 +94,11 @@ const areaOf = (u: UserSummary): Area => {
     };
 };
 const areaText = (u: UserSummary) => {
-    if (!u.scopes.length) return "No area";
+    if (!u.scopes.length) return bi("No area", "ప్రాంతం లేదు");
     const lv = u.scopes[0].level;
-    if (lv === "VILLAGE" && u.scopes.length > 1) return `${u.scopes.length} villages: ${u.scopes.slice(0, 3).map(s => s.name).join(", ")}${u.scopes.length > 3 ? "…" : ""}`;
-    return u.scopes.map(s => `${s.level[0]}${s.level.slice(1).toLowerCase()}: ${s.name ?? ""}`).join(", ");
+    const lvName = (l: string) => bi(`${l[0]}${l.slice(1).toLowerCase()}`, ({ STATE: "రాష్ట్రం", DISTRICT: "జిల్లా", MANDAL: "మండలం", VILLAGE: "గ్రామం" } as Record<string, string>)[l] ?? l);
+    if (lv === "VILLAGE" && u.scopes.length > 1) return bi(`${u.scopes.length} villages`, `${u.scopes.length} గ్రామాలు`) + `: ${u.scopes.slice(0, 3).map(s => s.name).join(", ")}${u.scopes.length > 3 ? "…" : ""}`;
+    return u.scopes.map(s => `${lvName(s.level)}: ${s.name ?? ""}`).join(", ");
 };
 
 export function UsersTile() {
@@ -211,7 +213,7 @@ function EditUserDialog({ user: u, onClose }: { user: UserSummary; onClose: (cha
 
                     <Divider />
                     <Typography variant="subtitle2">{tr("Area")}</Typography>
-                    <Typography variant="body2" sx={{ color: INK.secondary, mt: "4px !important" }}>Now: {areaText(u)}</Typography>
+                    <Typography variant="body2" sx={{ color: INK.secondary, mt: "4px !important" }}>{bi("Now", "ఇప్పుడు")}: {areaText(u)}</Typography>
                     {isFarmer
                         ? <Typography variant="body2" sx={{ color: INK.secondary }}>{tr("A farmer's village comes from the farmer record.")}</Typography>
                         : <>

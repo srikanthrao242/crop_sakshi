@@ -8,7 +8,7 @@ import { theme } from '../../theme/theme';
 
 /** Farmer parcel view: satellite estimate vs own report, with confirm / correct. */
 export default function ParcelScreen({ parcelId }: { parcelId: string }) {
-  const { t, season, label, navigate, back } = useSession();
+  const { t, season, label, navigate, back, vname, srv } = useSession();
   const [d, setD] = useState<ParcelDetail | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [correcting, setCorrecting] = useState(false);
@@ -16,7 +16,7 @@ export default function ParcelScreen({ parcelId }: { parcelId: string }) {
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
-    if (season) Data.parcelDetail(parcelId, season.id).then(r => setD(r.payload)).catch(e => setError((e as Error).message));
+    if (season) Data.parcelDetail(parcelId, season.id).then(r => setD(r.payload)).catch(e => setError(srv((e as Error).message)));
   }, [parcelId, season]);
 
   if (error) return <View style={{ padding: 18 }}><Banner text={error} tone="error" /><Button title={t('back')} kind="secondary" onPress={back} /></View>;
@@ -37,13 +37,13 @@ export default function ParcelScreen({ parcelId }: { parcelId: string }) {
       Alert.alert(t('appName'), res === 'sent' ? t('saved') : t('queued'));
       back();
     } catch (e) {
-      Alert.alert(t('appName'), (e as Error).message);
+      Alert.alert(t('appName'), srv((e as Error).message));
     } finally { setBusy(false); }
   };
 
   return (
     <ScrollView contentContainerStyle={{ padding: 18, paddingBottom: 110 }}>
-      <Text style={styles.muted}>{p.villageName} · {p.areaHa != null ? `${Number(p.areaHa).toFixed(2)} ${t('ha')}` : ''}</Text>
+      <Text style={styles.muted}>{vname(p)} · {p.areaHa != null ? `${Number(p.areaHa).toFixed(2)} ${t('ha')}` : ''}</Text>
       <Text style={[styles.big, { marginBottom: 8 }]}>{t('survey')} {p.surveyNumber}{p.subdivision ? '/' + p.subdivision : ''}</Text>
       <View style={{ marginBottom: 14 }}><StatusPill status={p.registerStatus} /></View>
       {p.isDemo && <Banner text={t('demo')} />}

@@ -9,7 +9,7 @@ import { useApp } from "../../context/AppContext";
 import { useNotify } from "../../context/NotifyContext";
 import { INK, STATUS } from "../Common/viz";
 import { csvCell, download, parseCsv } from "./GeographyTiles";
-import { tr } from "../../i18n/tr";
+import { bi, srv, tr } from "../../i18n/tr";
 
 /* Insurance declarations from the insurer / scheme portal: one row per policy (survey number, crop insured, area).
  * The Insurance integrity report then compares each declaration with the register and the mapped field. */
@@ -81,7 +81,9 @@ export function InsuranceUploadDialog({ onClose }: { onClose: (changed: boolean)
                     ...local.filter(x => x.msg).map(x => ({ rowNo: x.l.line, message: x.msg!, kind: "Skipped" })),
                     ...p.skipped.map(x => ({ ...x, kind: "Skipped" })), ...p.warnings.map(x => ({ ...x, kind: "Warning" })),
                 ].sort((a, b) => a.rowNo - b.rowNo);
-                setResult({ text: `${p.added} declaration(s) added, ${p.updated} updated` + (problems.length ? `; ${problems.filter(x => x.kind === "Skipped").length} skipped, ${problems.filter(x => x.kind === "Warning").length} warning(s)` : ""), problems });
+                const nSkip = problems.filter(x => x.kind === "Skipped").length, nWarn = problems.filter(x => x.kind === "Warning").length;
+                setResult({ text: bi(`${p.added} declaration(s) added, ${p.updated} updated`, `${p.added} ప్రకటనలు జోడించబడ్డాయి, ${p.updated} నవీకరించబడ్డాయి`)
+                    + (problems.length ? bi(`; ${nSkip} skipped, ${nWarn} warning(s)`, `; ${nSkip} వదిలివేయబడ్డాయి, ${nWarn} హెచ్చరికలు`) : ""), problems });
                 notify.success(r.message);
             }).catch(notify.error).finally(() => setBusy(false));
     };
@@ -89,14 +91,14 @@ export function InsuranceUploadDialog({ onClose }: { onClose: (changed: boolean)
     const cols: GridColDef<{ id: number; rowNo: number; message: string; kind: string }>[] = [
         { field: "rowNo", headerName: tr("Line"), width: 70 },
         { field: "kind", headerName: "", width: 100, renderCell: p => (
-            <Chip size="small" variant="outlined" label={p.value}
+            <Chip size="small" variant="outlined" label={p.value === "Warning" ? bi("Warning", "హెచ్చరిక") : bi("Skipped", "వదిలివేయబడింది")}
                 icon={<Box component="span" sx={{ width: 8, height: 8, borderRadius: "50%", bgcolor: p.value === "Warning" ? STATUS.warning : STATUS.critical, ml: "8px !important" }} />} />) },
-        { field: "message", headerName: tr("Problem"), flex: 1 },
+        { field: "message", headerName: tr("Problem"), flex: 1, valueGetter: p => srv(p.value) },
     ];
 
     return (
         <Dialog open onClose={() => onClose(!!result)} fullWidth maxWidth="md">
-            <DialogTitle>Upload insurance declarations · {season?.seasonName} {season?.agriYear}</DialogTitle>
+            <DialogTitle>{bi("Upload insurance declarations", "బీమా ప్రకటనలు అప్‌లోడ్")} · {bi(season?.seasonName ?? "", season?.seasonNameTe || season?.seasonName || "")} {season?.agriYear}</DialogTitle>
             <DialogContent>
                 <Stack spacing={2} sx={{ mt: 1 }}>
                     <Typography variant="body2" sx={{ color: INK.secondary }}>
@@ -104,7 +106,7 @@ export function InsuranceUploadDialog({ onClose }: { onClose: (changed: boolean)
                     </Typography>
                     <Stack direction="row" sx={{ flexWrap: "wrap", gap: 0.5 }}>
                         {REQUIRED.map(c => <Chip key={c} size="small" label={c} sx={{ fontFamily: "monospace" }} />)}
-                        {OPTIONAL.map(c => <Chip key={c} size="small" variant="outlined" label={`${c} (optional)`} sx={{ fontFamily: "monospace" }} />)}
+                        {OPTIONAL.map(c => <Chip key={c} size="small" variant="outlined" label={bi(`${c} (optional)`, `${c} (ఐచ్ఛికం)`)} sx={{ fontFamily: "monospace" }} />)}
                     </Stack>
                     <Box>
                         <Button size="small" startIcon={<DownloadIcon />} onClick={() => download("insurance_SIMULATED_kokkirala.csv",
@@ -123,8 +125,8 @@ export function InsuranceUploadDialog({ onClose }: { onClose: (changed: boolean)
                         <input ref={input} type="file" accept=".csv,text/csv" hidden onChange={onFile} />
                         <Button variant="outlined" startIcon={<CloudUploadIcon />} onClick={() => input.current?.click()}>{tr("Choose file")}</Button>
                     </Stack>
-                    {file && <Typography variant="body2">{file.name} · {file.lines.length} row(s) · {ok.length} ready</Typography>}
-                    {file?.error && <Alert severity="error">{file.error}</Alert>}
+                    {file && <Typography variant="body2">{file.name} · {bi(`${file.lines.length} row(s) · ${ok.length} ready`, `${file.lines.length} వరుసలు · ${ok.length} సిద్ధం`)}</Typography>}
+                    {file?.error && <Alert severity="error">{srv(file.error)}</Alert>}
                     {!simulated && <Alert severity="info">{tr("Real declarations: make sure the data agreement allows this use. Names are shown only to officers in the area.")}</Alert>}
                     {result && <Alert severity="success">{result.text}</Alert>}
                     {result && result.problems.length > 0 && (
@@ -133,9 +135,9 @@ export function InsuranceUploadDialog({ onClose }: { onClose: (changed: boolean)
                 </Stack>
             </DialogContent>
             <DialogActions>
-                <Button onClick={() => onClose(!!result)}>{result ? "Close" : "Cancel"}</Button>
+                <Button onClick={() => onClose(!!result)}>{result ? tr("Close") : tr("Cancel")}</Button>
                 <Button variant="contained" disabled={busy || !file || !!file.error || !ok.length || source.trim().length < 3} onClick={upload}>
-                    Upload {ok.length || ""} declaration(s)
+                    {bi(`Upload ${ok.length || ""} declaration(s)`, `${ok.length || ""} ప్రకటనలు అప్‌లోడ్`)}
                 </Button>
             </DialogActions>
         </Dialog>

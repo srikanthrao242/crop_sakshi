@@ -41,7 +41,7 @@ export interface Season {
 export type RegisterStatus = "RESOLVED" | "OFFICER_VERIFIED" | "FARMER_CONFIRMED" | "DISPUTED" | "AWAITING_FARMER" | "REPORTED_ONLY" | "NO_DATA";
 
 export interface ParcelSummary {
-    id: string; villageId: string; villageName: string; surveyNumber: string; subdivision: string; areaHa?: number;
+    id: string; villageId: string; villageName: string; villageNameTe?: string | null; surveyNumber: string; subdivision: string; areaHa?: number;
     isDemo: boolean; farmerCropCode?: string; farmerCropCodes?: string; predictedCropCode?: string;
     predictedConfidence?: number; predictionStatusCode?: string; predictionIsIllustrative?: boolean;
     farmerVerifiedCropCode?: string; officerCropCode?: string; registerCropCode?: string;
@@ -68,13 +68,13 @@ export interface Verification {
     uploadedAt: string; taskId?: string;
 }
 export interface TaskDto {
-    id: string; parcelId: string; seasonId: string; surveyNumber: string; subdivision: string; villageName: string;
+    id: string; parcelId: string; seasonId: string; surveyNumber: string; subdivision: string; villageName: string; villageNameTe?: string | null;
     reasonCode: string; statusCode: string; priority: number; assignedTo?: string; assignedToName?: string; dueDate?: string;
     predictedCropCode?: string; farmerCropCode?: string; resolutionCropCode?: string; resolutionNote?: string;
     centroidLat?: number; centroidLon?: number; createdAt: string;
 }
 export interface StressAlert {
-    id: string; parcelId: string; surveyNumber: string; subdivision: string; villageName: string; metric: string;
+    id: string; parcelId: string; surveyNumber: string; subdivision: string; villageName: string; villageNameTe?: string | null; metric: string;
     observedValue?: number; expectedValue?: number; zScore?: number; comparisonBasis?: string; statusCode: string;
     taskId?: string; isIllustrative: boolean; createdAt: string;
 }

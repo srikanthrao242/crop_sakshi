@@ -8,6 +8,7 @@ import { errorMessage } from "../api/AuthWrapper";
 import { useAuth } from "../context/AuthContext";
 import { Lang } from "../i18n/strings";
 import { themeFor } from "../theme";
+import { serverText } from "../i18n/serverText";
 
 // Same storage key as AppContext, so the choice made here carries into the app after sign-in.
 const LANG_KEY = "cropsakshi.lang";
@@ -38,7 +39,7 @@ export default function LoginPage() {
     const submit = (e: FormEvent) => {
         e.preventDefault();
         setBusy(true); setError(null);
-        login(username, password).catch(err => setError(err instanceof Error && !("response" in err) ? err.message : errorMessage(err))).finally(() => setBusy(false));
+        login(username, password).catch(err => setError(serverText(err instanceof Error && !("response" in err) ? err.message : errorMessage(err), lang))).finally(() => setBusy(false));
     };
     return (
         <ThemeProvider theme={theme}>

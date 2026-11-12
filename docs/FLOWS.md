@@ -580,6 +580,7 @@ itself a signal for decision makers; reporting it as an area alert is a possible
 | 10,000 Crop Field Boundaries across India (Zenodo 7315090) | research parcels | **CC-BY-4.0** — cite the Zenodo record | `data/fields_india_10k/` |
 | Survey of India village boundaries (National Water Data Portal) | geography | Government open data | `data/telangana_villages/` |
 | Telangana Open Data mandal-wise crop areas | official statistics | Government Open Data Licence – India | `data/telangana_crop_areas/` |
+| Local Government Directory (lgdirectory.gov.in) via ramseraph.github.io/opendata/lgd Parquet mirror | Telugu village / mandal names (§18) | Government of India public data | used once, not stored |
 
 `data/` is gitignored; re-download from the sources above.
 
@@ -712,3 +713,62 @@ Why: the first version credited "the first linked farmer", which is wrong on sur
 
 Not done (future work, not in the challenge brief): a "cultivator rule" so an owner's booking can't replace a tenant's —
 today a new booking for the same parcel and season replaces the previous one whoever made it; history keeps both.
+
+## 18. Telugu place names (from the Local Government Directory)
+
+**Why:** in Telugu mode, the app should show village, mandal and district names in Telugu. Our geography came from
+Survey of India boundaries, which have English names only.
+
+**Source:** the Local Government Directory (lgdirectory.gov.in, Government of India). Its own CSV download sits behind a
+captcha, so we use the daily Parquet mirror at https://ramseraph.github.io/opendata/lgd/. The mirror's
+`data/metadata.json` lists every file with its sha256, and we check that checksum after each download.
+
+| Our table | LGD file / column | How it is joined | Result (12 Nov 2026) |
+|---|---|---|---|
+| village | `villages.parquet` → "Village Name (In Local)" | `village.lgd_code` = LGD village code (exact) | 10,607 of 10,650 (the rest are towns / reserved forest with no LGD village code) |
+| mandal | `blocks.parquet` → "Development Block Name (In Local)" | LGD has no local name for sub-districts, so: same district + same English name (exact, or a clear best fuzzy match ≥ 0.8 that beats the next by ≥ 0.1) | 431 of 439; 8 ambiguous ones left empty and listed |
+| district | none in LGD | only where a block in the district has exactly the district's name (its headquarters) | 13 of 33 |
+
+**Flow:**
+```
+LGD Parquet ──(sha256 check)──► scripts/lgd_telugu_names.py ◄── TSV export of our village / mandal / district
+                                         │
+                                         ▼
+                 SQL file:  UPDATE … SET name_te = … WHERE lgd_code = … AND name_te IS NULL
+                                         │  (never overwrites a name someone typed in the UI)
+                                         ▼
+       PostGIS ─► v_land_parcel.village_name_te ─► API villageNameTe (parcels, tasks, stress alerts)
+                                                   ├─► web: AppContext.place(villageId, name, nameTe)
+                                                   └─► mobile: SessionContext.vname(row)
+```
+Web tables that only carry a `villageId` get the Telugu name from the village list loaded at start-up (`GeoUnit.nameTe`).
+
+**Re-run** (for example after importing more villages):
+```
+docker exec cropsakshi-postgis-1 psql -U postgres -d cropsakshi -AtF$'\t' -c "select lgd_code,name,name_te from village" > villages.tsv
+docker exec cropsakshi-postgis-1 psql -U postgres -d cropsakshi -AtF$'\t' -c "select m.lgd_code,m.name,d.lgd_code,m.name_te from mandal m join district d on d.id=m.district_id" > mandals.tsv
+docker exec cropsakshi-postgis-1 psql -U postgres -d cropsakshi -AtF$'\t' -c "select lgd_code,name from district" > districts.tsv
+python scripts/lgd_telugu_names.py <dir with villages.parquet, blocks.parquet> villages.tsv mandals.tsv districts.tsv > names_te.sql
+docker exec -i cropsakshi-postgis-1 psql -U postgres -d cropsakshi -v ON_ERROR_STOP=1 < names_te.sql
+```
+(`pip install pyarrow` in a throw-away venv.) LGD spellings are used as published: e.g. Kokkirala Gouraram is
+"కౌక్కిరాయల గౌరారం" in LGD. If the Revenue department prefers another spelling, an admin can edit it in Geography,
+and re-running the script will not undo that change.
+
+### 18.1 Server and satellite text in Telugu
+
+The backend and the ML service write English only, so the database, audit log and server logs stay in one language.
+The apps translate what they display:
+
+| Text | Where it comes from | Translated by |
+|---|---|---|
+| Labels, buttons, help text | the app itself | `strings.ts` keys (`t()`), `tr("…")` phrase table, `tx()` / `bi(en, te)` for sentences with numbers |
+| Toasts, errors, OTP notice | API `message` | `serverText()` — exact sentences, then patterns with numbers/names |
+| Import problems ("Line 7: …") | the browser's file check and the API | same `serverText()` (Problem columns call `srv()`) |
+| Prediction reason, stress "why flagged" | ML service (`classify.py`, `stress.py`) | `serverText()` splits on "; " and translates each part |
+| Crop, status and other codes | dictionaries | `display_name_te` (`label()`) |
+| Place names | LGD (§18) | `name_te` (`place()` / `vname()`) |
+
+`CropSakshiWeb/src/i18n/serverText.ts` is the master copy; `CropSakshiMobile/src/serverText.ts` is an identical copy.
+Unknown text falls back to English. **When you add or reword a server message or an ML explanation, add its Telugu
+there too** — e.g. a new `stress.py` basis needs a matching pattern, or it will show in English.

@@ -30,6 +30,7 @@ object ParcelRepository {
       id = s.parcelId.get,
       villageId = s.villageId.get,
       villageName = p.villageName.getOrElse(""),
+      villageNameTe = p.villageNameTe,
       surveyNumber = s.surveyNumber.getOrElse(""),
       subdivision = s.subdivision.getOrElse(""),
       areaHa = s.areaHa,

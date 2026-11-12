@@ -296,6 +296,10 @@ user was told to rotate them. CropSakshi does not use them.
 - **Procurement:** one combined forecast; each week split into verified (register) and not-yet-verified tonnes, with
   "% verified" headline. Basis shown per table row.
 - **Telugu:** login page language toggle; remaining admin/dialog paragraphs via tr(); stress table columns readable.
-  Geography has no Telugu names (0 of 10,650 villages); the official source is the LGD directory (needs a download).
+  Telugu place names DONE (12 Nov, user approved the LGD download): `scripts/lgd_telugu_names.py` + docs/FLOWS.md §18.
+  Dev DB now has name_te for 10,607/10,650 villages, 431/439 mandals, 13/33 districts (LGD has no district local names).
+  API: villageNameTe on ParcelSummary/TaskDto/StressAlertDto; web AppContext.place(), mobile SessionContext.vname().
+  Telugu for server/ML text: i18n/serverText.ts (web master, mobile copy) via srv(); remaining English UI on admin screens
+  (farmers, geography, seasons, users, crop records, insurance upload, satellite panel) moved to tr()/bi(). docs/FLOWS.md §18.1.
 - **Mobile:** emoji tab icons replaced by drawn line icons (src/components/Icons.tsx) with an active pill; "ha" -> "హె." in Telugu.
 - **Phone-width web** checked by rendering pages in 390 px iframes (window could not be resized); Insurance header now stacks.

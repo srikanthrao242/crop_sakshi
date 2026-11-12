@@ -86,6 +86,7 @@ final case class ParcelSummary(
   openTaskCount: Long,
   centroidLat: Option[Double],
   centroidLon: Option[Double],
+  villageNameTe: Option[String] = None, // Telugu village name (LGD), for the Telugu UI
 )
 final case class ParcelSearch(seasonId: UUID, villageId: Option[UUID], mandalId: Option[UUID], surveyNumber: Option[String])
 final case class ParcelFilter(registerStatus: Option[String], predictionStatusCode: Option[String], cropCode: Option[String])
@@ -245,6 +246,7 @@ final case class TaskDto(
   centroidLat: Option[Double],
   centroidLon: Option[Double],
   createdAt: Instant,
+  villageNameTe: Option[String] = None, // Telugu village name (LGD), for the Telugu UI
 )
 final case class TaskQuery(seasonId: UUID, mine: Boolean)
 final case class TaskFilter(statusCode: Option[String], reasonCode: Option[String], villageId: Option[UUID])
@@ -269,6 +271,7 @@ final case class StressAlertDto(
   taskId: Option[UUID],
   isIllustrative: Boolean,
   createdAt: Instant,
+  villageNameTe: Option[String] = None, // Telugu village name (LGD), for the Telugu UI
 )
 final case class StressQuery(seasonId: UUID, statusCode: Option[String])
 final case class StressAssignReq(alertId: UUID, assigneeId: UUID, dueDate: Option[LocalDate])

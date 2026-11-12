@@ -131,7 +131,7 @@ function CheckChip({ code, onClick, selected }: { code: string; onClick?: () => 
 }
 
 export function InsuranceTile() {
-    const { t, tx, lang, label, season, villageId, refreshKey, selectParcel } = useApp();
+    const { t, tx, lang, label, season, villageId, refreshKey, selectParcel, place } = useApp();
     const { has } = useAuth();
     const notify = useNotify();
     const [cropCheck, setCropCheck] = useState<string | undefined>();
@@ -148,7 +148,7 @@ export function InsuranceTile() {
             .then(res => { notify.success(res.message); setRequested(s => new Set(s).add(r.id)); }).catch(notify.error);
     const cols: GridColDef<InsuranceCheckRow>[] = [
         { field: "externalRef", headerName: "Ref", width: 120 },
-        { field: "villageName", headerName: t("village"), width: 120 },
+        { field: "villageName", headerName: t("village"), width: 120, valueGetter: p => place(p.row.villageId, p.row.villageName) },
         { field: "surveyNumber", headerName: t("survey"), width: 85 },
         { field: "declaredCropCode", headerName: t("declaredCrop"), width: 105, valueGetter: p => label("CS_CROP", p.value) },
         { field: "predictedCropCode", headerName: t("predicted"), width: 110, valueGetter: p => (p.value ? label("CS_CROP", p.value) : "—") },
