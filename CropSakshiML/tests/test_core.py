@@ -464,3 +464,24 @@ def test_sowing_features_need_a_sowing_date_and_never_extrapolate():
     assert maize["ndvi_das45"] > cotton["ndvi_das45"] + 0.2          # maize closes its canopy weeks earlier
     assert maize["ndvi_rise_das15_60"] > cotton["ndvi_rise_das15_60"]
     assert maize["das_greenup"] < cotton["das_greenup"]
+
+
+# ---------------------------------------------------------------- simulated training data
+def test_simulated_model_is_experimental_and_never_used_for_real_predictions(tmp_path):
+    from cropsakshi_ml import simtrain
+    out = simtrain.run(tmp_path, n_fields=150, n_villages=4, seed=1)
+    assert out["meta"].experimental and out["meta"].name == simtrain.MODEL_NAME
+    assert "SIMULATED" in out["metrics"]["dataBasis"]
+    assert out["path"].startswith(str(tmp_path / "simulated"))
+    assert isinstance(classify.load_model(tmp_path), classify.RulesModel)   # the prediction run never picks it up
+    assert classify.load_model(tmp_path / "simulated").meta.name == simtrain.MODEL_NAME
+
+
+def test_simulated_fields_are_reproducible_and_paddy_floods():
+    from cropsakshi_ml import simtrain
+    a = simtrain.generate(40, 2, seed=5)
+    b = simtrain.generate(40, 2, seed=5)
+    assert a[0] == b[0]
+    paddy = [l["parcelId"] for l in a[0] if l["cropCode"] == "PADDY"]
+    series = a[1]["SIMULATED-SEASON"]
+    assert paddy and any(p.get("extra", {}).get("waterFraction", 0) > 0.2 for pid in paddy for p in series[pid])

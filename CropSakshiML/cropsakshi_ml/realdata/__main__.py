@@ -6,6 +6,9 @@ Steps (run in this order; each is idempotent):
   stats       official mandal-wise crop areas (Telangana Open Data CSVs)
   pilot       wall-to-wall satellite area estimate for pilot mandals -> area_estimate
   insurance   SIMULATED insurance declarations for the research fields
+  zindi-files real labelled Telangana fields (Zindi Telangana Crop Health Challenge, Kharif 2023) -> upload files for
+              the web UI (parcels GeoJSON + past crop records CSV, full and STARTER) in data/demo_upload/; needs
+              data/zindi_tchc/Train.csv and data/demo_upload/01_villages_telangana.geojson (see zindi.py)
 
 Default file locations are the repo's gitignored data/ folder (see docs/FLOWS.md for the download sources).
 """
@@ -25,13 +28,15 @@ from shapely.geometry import mapping
 from .. import classify
 from ..client import CropSakshiClient
 from ..config import Settings
-from . import grid, simulate, sources
+from . import grid, simulate, sources, zindi
 
 DATA = Path(__file__).resolve().parents[3] / "data"
 VILLAGES = DATA / "telangana_villages/extracted/vb_soi_ts.shp"
 FIELDS = DATA / "fields_india_10k/india_10k_fields.shp"
 STATS = DATA / "telangana_crop_areas"
 STATS_URL = "https://data.telangana.gov.in"
+ZINDI = DATA / "zindi_tchc/Train.csv"
+UPLOAD = DATA / "demo_upload"
 PILOT_DISTRICT = "Peddapalli"
 PILOT_MANDALS = ["Sulthanabad", "Manthani"]
 log = logging.getLogger("cropsakshi_ml.realdata")
@@ -164,7 +169,7 @@ def step_insurance(client: CropSakshiClient, agri_year: str) -> dict:
 
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(prog="cropsakshi_ml.realdata")
-    ap.add_argument("step", choices=["geography", "fields", "stats", "pilot", "insurance"])
+    ap.add_argument("step", choices=["geography", "fields", "stats", "pilot", "insurance", "zindi-files"])
     ap.add_argument("--agri-year", default=None, help="pilot default 2018-19, insurance default 2026-27")
     ap.add_argument("--mandal", action="append", help=f"pilot mandal in {PILOT_DISTRICT} (repeatable)")
     ap.add_argument("--cell", type=int, default=100, help="grid cell size in metres (multiple of 10)")
@@ -172,6 +177,10 @@ def main(argv: list[str] | None = None) -> int:
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
     for noisy in ("httpx", "rasterio"):
         logging.getLogger(noisy).setLevel(logging.WARNING)
+
+    if args.step == "zindi-files":  # offline: no backend needed
+        print(json.dumps(zindi.write_upload_files(ZINDI, UPLOAD / "01_villages_telangana.geojson", UPLOAD), indent=2))
+        return 0
 
     settings = Settings()
     client = CropSakshiClient(settings.api_url, settings.username, settings.require_password())
