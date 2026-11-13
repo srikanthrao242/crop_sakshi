@@ -127,6 +127,7 @@ export const MlServiceActions = {
     train: (includeRecords: boolean, includeFarmerConfirmed: boolean, seasonIds: string[] | null = null): R<T.MlRun> =>
         post("ml/service/train", Payload({ seasonIds, includeRecords, includeFarmerConfirmed })),
     run: (id: string): R<T.MlRun> => post("ml/service/run", Payload(id)),
+    stop: (id: string): R<T.MlRun> => post("ml/service/stop", Payload(id)),
 };
 
 /** Past-season crop records imported as extra training labels (never verifications or bookings). */

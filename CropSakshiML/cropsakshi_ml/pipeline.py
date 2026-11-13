@@ -3,6 +3,7 @@ processing_job in the backend so operators can see what ran, with which paramete
 from __future__ import annotations
 
 import logging
+import threading
 import traceback
 from collections import Counter, defaultdict
 from concurrent.futures import ThreadPoolExecutor, as_completed
@@ -20,6 +21,19 @@ from .phenology import compute, harvest_date
 
 log = logging.getLogger("cropsakshi_ml")
 PRE_SEASON_DAYS = 30
+
+# Set by the service's "stop" request; long loops check it between scenes and sites. Scenes already being read finish,
+# queued ones are dropped, and everything stored so far stays: running the same update again continues from there.
+STOP = threading.Event()
+
+
+class Stopped(RuntimeError):
+    pass
+
+
+def _check_stop(where: str) -> None:
+    if STOP.is_set():
+        raise Stopped(f"Stopped by the operator at {where}; run the same update again to continue (stored scenes are skipped)")
 
 
 def _season(client: CropSakshiClient, season_id: str) -> dict:
@@ -50,6 +64,9 @@ def _job(client: CropSakshiClient, type_code: str, params: dict, body: Callable[
     job = client.start_job(type_code, params)
     try:
         result = body()
+    except Stopped as e:
+        client.finish_job(job["id"], False, error=str(e))
+        raise
     except Exception as e:  # record the failure, then re-raise for the caller
         client.finish_job(job["id"], False, error=f"{type(e).__name__}: {e}\n{traceback.format_exc(limit=3)}")
         raise
@@ -76,6 +93,9 @@ def _radar_site(client: CropSakshiClient, n: int, n_sites: int, site: list[dict]
     with ThreadPoolExecutor(max_workers=workers) as pool:
         futures = {pool.submit(s1.extract_scene, r, geoms, aoi): r for r in todo}
         for fut in as_completed(futures):
+            if STOP.is_set():
+                pool.shutdown(wait=False, cancel_futures=True)
+                _check_stop(f"site {n} of {n_sites} (radar)")
             r = futures[fut]
             try:
                 rows = fut.result()
@@ -118,6 +138,7 @@ def ingest(settings: Settings, client: CropSakshiClient, season_id: str, village
         observations: dict[str, str] = {}
         radar: dict = {}
         for n, site in enumerate(sites, 1):
+            _check_stop(f"site {n} of {len(sites)}")
             aoi = _aoi(site)
             geoms = [ParcelGeom(p["id"], p["geojson"]) for p in site]
             try:
@@ -137,6 +158,9 @@ def ingest(settings: Settings, client: CropSakshiClient, season_id: str, village
             with ThreadPoolExecutor(max_workers=settings.workers) as pool:
                 futures = {pool.submit(extract_scene, s, geoms, aoi): s for s in todo}
                 for fut in as_completed(futures):
+                    if STOP.is_set():
+                        pool.shutdown(wait=False, cancel_futures=True)
+                        _check_stop(f"site {n} of {len(sites)}")
                     scene = futures[fut]
                     try:
                         rows = fut.result()

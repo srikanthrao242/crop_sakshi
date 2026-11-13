@@ -485,3 +485,29 @@ def test_simulated_fields_are_reproducible_and_paddy_floods():
     paddy = [l["parcelId"] for l in a[0] if l["cropCode"] == "PADDY"]
     series = a[1]["SIMULATED-SEASON"]
     assert paddy and any(p.get("extra", {}).get("waterFraction", 0) > 0.2 for pid in paddy for p in series[pid])
+
+
+# ---------------------------------------------------------------- stopping a run
+def test_stop_ends_a_job_as_stopped_with_a_resume_hint():
+    from cropsakshi_ml import pipeline
+
+    class Fake:
+        finished = None
+        def start_job(self, *_): return {"id": "j1"}
+        def finish_job(self, job_id, ok, result=None, error=None): Fake.finished = (job_id, ok, error)
+
+    def body():
+        for n in range(1, 4):
+            pipeline._check_stop(f"site {n} of 3")
+            if n == 2:
+                pipeline.STOP.set()          # the operator presses Stop while site 2 is being processed
+        return {}
+
+    pipeline.STOP.clear()
+    try:
+        with pytest.raises(pipeline.Stopped):
+            pipeline._job(Fake(), "FEATURE_EXTRACTION", {}, body)
+    finally:
+        pipeline.STOP.clear()
+    job_id, ok, error = Fake.finished
+    assert job_id == "j1" and not ok and error.startswith("Stopped by the operator at site 3 of 3") and "again to continue" in error

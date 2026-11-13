@@ -1,5 +1,6 @@
 import PlayArrowIcon from "@mui/icons-material/PlayArrow";
 import SchoolIcon from "@mui/icons-material/School";
+import StopIcon from "@mui/icons-material/Stop";
 import { Alert, Box, Button, Checkbox, FormControlLabel, LinearProgress, MenuItem, Stack, TextField, Typography } from "@mui/material";
 import { useEffect, useState } from "react";
 import { MlServiceActions } from "../../api/actions/Actions";
@@ -58,12 +59,17 @@ export function MlRunPanel({ onFinished }: { onFinished: () => void }) {
 
     useEffect(() => { if (!seasonId && season) setSeasonId(season.id); }, [season, seasonId]);
     useEffect(() => { MlServiceActions.status().then(r => setStatus(r.payload)).catch(() => undefined); }, [run?.state]);
+    // A job started elsewhere (another tab, the command line, before a page reload): follow it so it can be stopped here.
+    useEffect(() => {
+        if (!run && status?.busy && status.runId) MlServiceActions.run(status.runId).then(r => setRun(r.payload)).catch(() => undefined);
+    }, [run, status]);
+    const live = (s?: string) => s === "RUNNING" || s === "STOPPING";
     // Poll the running job.
     useEffect(() => {
-        if (!run || run.state !== "RUNNING") return;
+        if (!run || !live(run.state)) return;
         const t = setInterval(() => MlServiceActions.run(run.id).then(r => {
             setRun(r.payload);
-            if (r.payload.state !== "RUNNING") onFinished();
+            if (!live(r.payload.state)) onFinished();
         }).catch(e => { notify.error(e); setRun(null); }), 5000);
         return () => clearInterval(t);
     }, [run, notify, onFinished]);
@@ -71,11 +77,15 @@ export function MlRunPanel({ onFinished }: { onFinished: () => void }) {
     const chosen = seasons.find(s => s.id === seasonId);
     const ended = chosen ? chosen.endDate < today() : false;
     const village = villages.find(v => v.id === villageId);
-    const busy = run?.state === "RUNNING" || !!status?.busy;
+    const busy = live(run?.state) || !!status?.busy;
+    // An ended season is fetched only to train on, so the useful choice is every village with labels for it (the
+    // backend picks them); a single selected village is rarely what is meant there.
+    useEffect(() => { setWhere(ended ? "all" : "village"); }, [seasonId, ended]);
     const down = status && (!status.configured || !status.reachable);
 
     const startSeason = () => MlServiceActions.runSeason(seasonId, where === "village" && villageId ? [villageId] : null, reprocess)
         .then(r => { setRun(r.payload); notify.success(r.message); onFinished(); }).catch(notify.error);
+    const stop = () => run && MlServiceActions.stop(run.id).then(r => { setRun(r.payload); notify.success(r.message); }).catch(notify.error);
     const startTrain = () => MlServiceActions.train(records, farmer)
         .then(r => { setRun(r.payload); notify.success(r.message); onFinished(); }).catch(notify.error);
 
@@ -102,7 +112,7 @@ export function MlRunPanel({ onFinished }: { onFinished: () => void }) {
                             </TextField>
                             <TextField select size="small" label={tr("Where")} value={where} onChange={e => setWhere(e.target.value as any)} sx={{ minWidth: 220 }}>
                                 <MenuItem value="village" disabled={!village}>{village ? bi(`${village.name} (selected village)`, `${village.nameTe || village.name} (ఎంచుకున్న గ్రామం)`) : bi("Selected village", "ఎంచుకున్న గ్రామం")}</MenuItem>
-                                <MenuItem value="all">{tr("Every village in my area with fields")}</MenuItem>
+                                <MenuItem value="all">{ended ? bi("Every village with crop records for this season", "ఈ సీజన్ పంట రికార్డులు ఉన్న అన్ని గ్రామాలు") : tr("Every village in my area with fields")}</MenuItem>
                             </TextField>
                             <FormControlLabel control={<Checkbox size="small" checked={reprocess} onChange={e => setReprocess(e.target.checked)} />}
                                 label={<Typography variant="body2">{tr("Re-read images already done")}</Typography>} />
@@ -129,15 +139,22 @@ export function MlRunPanel({ onFinished }: { onFinished: () => void }) {
             </Stack>
             {run && (
                 <Box sx={{ mt: 1.5 }}>
-                    {run.state === "RUNNING" && <LinearProgress sx={{ mb: 0.5 }} />}
+                    {live(run.state) && <LinearProgress sx={{ mb: 0.5 }} />}
                     <Stack direction="row" spacing={1} alignItems="center">
                         <Box component="span" sx={{ width: 8, height: 8, borderRadius: "50%", flexShrink: 0,
                             bgcolor: run.state === "SUCCEEDED" ? STATUS.good : run.state === "FAILED" ? STATUS.critical : STATUS.neutral }} />
                         <Typography variant="body2">
-                            <b>{run.kind === "train" ? tr("Training") : tr("Satellite update")}: {run.state === "RUNNING" ? bi("running…", "నడుస్తోంది…") : run.state === "SUCCEEDED" ? bi("succeeded", "విజయవంతం") : run.state === "FAILED" ? bi("failed", "విఫలమైంది") : run.state.toLowerCase()}</b>
+                            <b>{run.kind === "train" ? tr("Training") : tr("Satellite update")}: {run.state === "RUNNING" ? bi("running…", "నడుస్తోంది…")
+                                : run.state === "STOPPING" ? bi("stopping after the scenes being read…", "చదువుతున్న చిత్రాలు పూర్తయ్యాక ఆగుతోంది…")
+                                : run.state === "STOPPED" ? bi("stopped", "ఆపివేయబడింది")
+                                : run.state === "SUCCEEDED" ? bi("succeeded", "విజయవంతం") : run.state === "FAILED" ? bi("failed", "విఫలమైంది") : run.state.toLowerCase()}</b>
                             {run.state === "SUCCEEDED" && ` · ${describe(run)}`}
+                            {run.state === "STOPPED" && ` · ${bi("Everything read so far is kept. Run the same update again to continue from here.", "ఇప్పటివరకు చదివినవన్నీ ఉంటాయి. ఇక్కడి నుండి కొనసాగించడానికి అదే అప్‌డేట్‌ను మళ్లీ నడపండి.")}`}
                             {run.state === "FAILED" && ` · ${run.error?.startsWith("NotEnoughLabels:") ? bi(`Not enough labelled fields to train: ${run.error.slice(16).trim()}`, `శిక్షణకు సరిపడా ధృవీకరించిన పొలాలు లేవు: ${run.error.slice(16).trim()}`) : run.error}`}
                         </Typography>
+                        {run.state === "RUNNING" && run.kind === "season" && (canRun || canTrain) && (
+                            <Button size="small" color="warning" variant="outlined" startIcon={<StopIcon />} onClick={stop} sx={{ ml: "auto" }}>{bi("Stop", "ఆపు")}</Button>
+                        )}
                     </Stack>
                     {run.state === "RUNNING" && <Typography variant="caption" sx={{ color: INK.muted }}>{tr("You can leave this page; the job keeps running and appears in the list below.")}</Typography>}
                 </Box>

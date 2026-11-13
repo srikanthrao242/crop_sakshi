@@ -28,9 +28,15 @@ trait MlServiceRepository {
   def runSeason(session: CSSession, req: SeasonRunReq): Task[MlRun]
   def train(session: CSSession, req: TrainRunReq): Task[MlRun]
   def run(id: String): Task[MlRun]
+  /** Ask the running job to stop between scenes; what it stored stays, and running the same update again continues. */
+  def stop(session: CSSession, id: String): Task[MlRun]
 }
 
 object MlServiceRepository {
+  /** Villages in one satellite run. The service works through them site by site and a re-run skips scenes already
+    * stored, so a long run is safe; the cap only keeps one request (and one job) to a sensible size. */
+  val MaxRunVillages = 1000
+
   val live: ZLayer[AppConfig & Db & ScopeRepository & AuditRepository, Nothing, MlServiceRepository] =
     ZLayer.fromFunction(MlServiceRepositoryImpl.apply)
 }
@@ -73,7 +79,7 @@ final case class MlServiceRepositoryImpl(config: AppConfig, db: Db, scope: Scope
     else
       call("GET", "/health", None).map { case (_, j) =>
         val busy = j.hcursor.get[Boolean]("busy").getOrElse(false)
-        MlServiceStatus(true, true, busy, if (busy) "A job is running" else "Ready")
+        MlServiceStatus(true, true, busy, if (busy) "A job is running" else "Ready", j.hcursor.get[String]("runId").toOption.filter(_ => busy))
       }.catchAll(e => ZIO.succeed(MlServiceStatus(true, false, false, e.getMessage)))
 
   private def audited(session: CSSession, kind: String, params: Json)(run: MlRun): Task[MlRun] =
@@ -86,12 +92,20 @@ final case class MlServiceRepositoryImpl(config: AppConfig, db: Db, scope: Scope
                    .someOrFail(CSError.NotFound("Season")).map(_.toLocalDate.isBefore(java.time.LocalDate.now()))
       mine    <- scope.villageIds(session)
       _       <- ZIO.fail(CSError.OutOfScope("Village")).when(r.villageIds.exists(_.exists(v => !mine.contains(v))))
-      // No villages given = every village in the caller's area that has mapped survey numbers.
+      // No villages given = every village in the caller's area that has mapped survey numbers. For a season that has
+      // ended, the imagery is only used for training, so only villages with a label for that season (imported crop
+      // record or field verification) are fetched: other fields' imagery for a past season would never be used.
+      labelled = Tables.CropRecord.filter(_.seasonId === r.seasonId).map(_.parcelId) ++
+                   Tables.CropVerification.filter(_.seasonId === r.seasonId).map(_.parcelId)
       vids    <- r.villageIds.filter(_.nonEmpty).fold(
-                   db.run(Tables.LandParcel.filter(p => p.active && p.villageId.inSet(mine)).map(_.villageId).distinct.result).map(_.toList),
+                   db.run((if (season) Tables.LandParcel.filter(p => p.active && p.villageId.inSet(mine) && p.id.in(labelled))
+                           else Tables.LandParcel.filter(p => p.active && p.villageId.inSet(mine))).map(_.villageId).distinct.result).map(_.toList),
                  )(ZIO.succeed(_))
-      _       <- ZIO.fail(CSError.Validation("No mapped survey numbers in the chosen area")).when(vids.isEmpty)
-      _       <- ZIO.fail(CSError.Validation(s"${vids.size} villages at once is too many for one run; pick a mandal or fewer villages (max 200)")).when(vids.size > 200)
+      _       <- ZIO.fail(CSError.Validation(
+                   if (season) "This season has ended and none of its fields has a crop record or verification, so there is nothing to train on: import past crop records first"
+                   else "No mapped survey numbers in the chosen area")).when(vids.isEmpty)
+      _       <- ZIO.fail(CSError.Validation(s"${vids.size} villages at once is too many for one run (max ${MlServiceRepository.MaxRunVillages}); choose a village instead"))
+                   .when(vids.size > MlServiceRepository.MaxRunVillages)
       // A finished season gets imagery only (it's for training); predictions are for the running season.
       predict  = r.predict.getOrElse(!season)
       body     = Json.obj("seasonId" -> r.seasonId.toString.asJson, "villageIds" -> vids.map(_.toString).asJson,
@@ -104,6 +118,15 @@ final case class MlServiceRepositoryImpl(config: AppConfig, db: Db, scope: Scope
       "includeRecords" -> r.includeRecords.getOrElse(false).asJson, "includeFarmerConfirmed" -> r.includeFarmerConfirmed.getOrElse(false).asJson)
     start("/runs/train", body).flatMap(audited(session, "train", body))
   }
+
+  override def stop(session: CSSession, id: String): Task[MlRun] =
+    ZIO.fail(CSError.Validation("Bad run id")).unless(id.matches("^[0-9a-f-]{36}$")) *>
+      call("POST", s"/runs/$id/stop", None).flatMap {
+        case (200, j) => ZIO.succeed(toRun(j))
+        case (404, _) => ZIO.fail(CSError.NotFound("Run (the ML service may have restarted; see Processing jobs)"))
+        case (s, j)   => ZIO.fail(CSError.Validation(s"The satellite/ML service answered $s: ${detail(j)}"))
+      }.tap(run => db.run(audit.action(session, "ML_RUN_STOP_REQUESTED", "processing_job", None,
+        Json.obj("runId" -> Json.fromString(id), "kind" -> Json.fromString(run.kind)))))
 
   override def run(id: String): Task[MlRun] =
     ZIO.fail(CSError.Validation("Bad run id")).unless(id.matches("^[0-9a-f-]{36}$")) *>

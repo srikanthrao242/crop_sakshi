@@ -85,7 +85,9 @@ function SeasonDialog({ season, existing, onClose }: { season: SeasonDetail | nu
     const { dict, label } = useApp();
     const notify = useNotify();
     const thisYear = new Date().getFullYear();
-    const years = [thisYear - 1, thisYear, thisYear + 1];
+    // Next year back to 2015 (newest first): past seasons are created to hold imported crop records and the imagery the
+    // crop model trains on (Sentinel-2 L2A over India starts in 2017; radar and Landsat go back further).
+    const years = Array.from({ length: thisYear + 1 - 2015 + 1 }, (_, i) => thisYear + 1 - i);
     const [code, setCode] = useState(season?.seasonCode ?? "KHARIF");
     const [year, setYear] = useState(season ? Number(season.agriYear.slice(0, 4)) : thisYear);
     const [dates, setDates] = useState<[string, string]>(season ? [season.startDate, season.endDate] : DEFAULT_DATES.KHARIF(thisYear));

@@ -204,8 +204,8 @@ export interface CropRecordBatch {
     importedBy: string | null; importedAt: string;
 }
 
-export interface MlServiceStatus { configured: boolean; reachable: boolean; busy: boolean; message: string }
-export interface MlRun { id: string; kind: string; state: "RUNNING" | "SUCCEEDED" | "FAILED" | string; startedAt?: string; finishedAt?: string; error?: string; result?: any }
+export interface MlServiceStatus { configured: boolean; reachable: boolean; busy: boolean; message: string; runId?: string | null }
+export interface MlRun { id: string; kind: string; state: "RUNNING" | "STOPPING" | "STOPPED" | "SUCCEEDED" | "FAILED" | string; startedAt?: string; finishedAt?: string; error?: string; result?: any }
 
 export interface InsuranceFileRow {
     rowNo: number; villageCode: string; surveyNumber: string; subdivision: string | null; scheme: string; policyRef: string;

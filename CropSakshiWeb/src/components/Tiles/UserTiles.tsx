@@ -40,18 +40,25 @@ export function AreaPicker({ groupCode, value, onChange }: { groupCode: string; 
     const { user } = useAuth();
     const { label } = useApp();
     const levels = (ROLE_LEVELS[groupCode] ?? ALL_LEVELS).filter(l => l !== "STATE" || user?.groupCode === "CS_SYS_ADMIN");
-    const districts = useLoad(() => GeoImportActions.browse().then(r => r.payload.children.filter(c => (c.villages ?? 0) > 0)), [], value.level !== "STATE");
-    const mandals = useLoad(() => GeoImportActions.browse(value.districtId).then(r => r.payload.children.filter(c => (c.villages ?? 0) > 0)),
+    // Each list remembers which parent it was loaded for and is shown only while that parent is still selected: a list
+    // left over from the previously chosen district/mandal must never be offered (it showed other mandals' villages).
+    // Places with land parcels come first (then by name), so the villages an officer would work in are at the top.
+    const parcelsFirst = (xs: GeoNode[]) => [...xs].sort((a, b) => Number((b.parcels ?? 0) > 0) - Number((a.parcels ?? 0) > 0) || a.name.localeCompare(b.name));
+    const districts = useLoad(() => GeoImportActions.browse().then(r => parcelsFirst(r.payload.children.filter(c => (c.villages ?? 0) > 0))), [], value.level !== "STATE");
+    const mandals = useLoad(() => GeoImportActions.browse(value.districtId)
+            .then(r => ({ parent: value.districtId, list: parcelsFirst(r.payload.children.filter(c => (c.villages ?? 0) > 0)) })),
         [value.districtId], !!value.districtId && (value.level === "MANDAL" || value.level === "VILLAGE"));
-    const villages = useLoad(() => GeoImportActions.browse(value.districtId, value.mandalId).then(r => r.payload.children),
-        [value.mandalId], !!value.mandalId && value.level === "VILLAGE");
+    const villages = useLoad(() => GeoImportActions.browse(value.districtId, value.mandalId)
+            .then(r => ({ parent: value.mandalId, list: parcelsFirst(r.payload.children) })),
+        [value.districtId, value.mandalId], !!value.mandalId && value.level === "VILLAGE");
+    const mOpts = mandals.data && mandals.data.parent === value.districtId ? mandals.data.list : [];
 
     useEffect(() => {
         if (!levels.includes(value.level) && levels.length) onChange({ level: levels[0], villageIds: [] });
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [groupCode]);
 
-    const vOpts = villages.data ?? [];
+    const vOpts = villages.data && villages.data.parent === value.mandalId ? villages.data.list : [];
     const chosen = vOpts.filter(v => value.villageIds.includes(v.id));
     const chosenParcels = chosen.reduce((s, v) => s + (v.parcels ?? 0), 0);
 
@@ -70,7 +77,7 @@ export function AreaPicker({ groupCode, value, onChange }: { groupCode: string; 
             {(value.level === "MANDAL" || value.level === "VILLAGE") && (
                 <TextField select label={tr("Mandal")} value={value.mandalId ?? ""} disabled={!value.districtId}
                     onChange={e => onChange({ ...value, mandalId: e.target.value, villageIds: [] })}>
-                    {(mandals.data ?? []).map(m => <MenuItem key={m.id} value={m.id}>{withCount(m)}</MenuItem>)}
+                    {mOpts.map(m => <MenuItem key={m.id} value={m.id}>{withCount(m)}</MenuItem>)}
                 </TextField>
             )}
             {value.level === "VILLAGE" && (

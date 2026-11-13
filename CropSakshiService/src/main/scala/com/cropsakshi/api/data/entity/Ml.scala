@@ -124,7 +124,7 @@ final case class JobDto(
 )
 
 /** Starting ML work from the web: the backend forwards to the geo/ML service (CropSakshiML `serve`). */
-final case class MlServiceStatus(configured: Boolean, reachable: Boolean, busy: Boolean, message: String)
+final case class MlServiceStatus(configured: Boolean, reachable: Boolean, busy: Boolean, message: String, runId: Option[String] = None)
 final case class SeasonRunReq(seasonId: UUID, villageIds: Option[List[UUID]], reprocess: Option[Boolean], predict: Option[Boolean])
 final case class TrainRunReq(seasonIds: Option[List[UUID]], includeRecords: Option[Boolean], includeFarmerConfirmed: Option[Boolean])
 /** In-memory progress of one run in the ML service (lost if it restarts; the durable record is processing_job). */
