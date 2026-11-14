@@ -205,7 +205,10 @@ export interface CropRecordBatch {
 }
 
 export interface MlServiceStatus { configured: boolean; reachable: boolean; busy: boolean; message: string; runId?: string | null }
-export interface MlRun { id: string; kind: string; state: "RUNNING" | "STOPPING" | "STOPPED" | "SUCCEEDED" | "FAILED" | string; startedAt?: string; finishedAt?: string; error?: string; result?: any }
+export interface MlRun { id: string; kind: string; state: "RUNNING" | "STOPPING" | "STOPPED" | "SUCCEEDED" | "FAILED" | string; startedAt?: string; finishedAt?: string; error?: string; result?: any; progress?: MlRunProgress }
+/** Live counters of a running satellite update (from the ML service; absent for training and finished runs). */
+export interface MlRunProgress { sitesTotal: number; sitesDone: number; site: number; phase: string; parcelsTotal: number; parcelsDone: number;
+    scenesRead: number; scenesFailed: number; radarRead: number; radarFailed: number; elapsedMinutes?: number; minutesLeft?: number | null }
 
 export interface InsuranceFileRow {
     rowNo: number; villageCode: string; surveyNumber: string; subdivision: string | null; scheme: string; policyRef: string;

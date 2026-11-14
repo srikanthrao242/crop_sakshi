@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import logging
 import threading
+import time
 import traceback
 from collections import Counter, defaultdict
 from concurrent.futures import ThreadPoolExecutor, as_completed
@@ -29,6 +30,31 @@ STOP = threading.Event()
 
 class Stopped(RuntimeError):
     pass
+
+
+# Progress of the running satellite update, read by the service's run-status endpoint (one job at a time).
+PROGRESS: dict = {}
+_progress_lock = threading.Lock()
+
+
+def _bump(**inc: int) -> None:
+    with _progress_lock:
+        for k, v in inc.items():
+            PROGRESS[k] = PROGRESS.get(k, 0) + v
+
+
+def progress_snapshot() -> dict:
+    """Copy of PROGRESS with an estimate of the minutes left (from the average time per finished site)."""
+    with _progress_lock:
+        p = dict(PROGRESS)
+    if not p:
+        return p
+    done, total = p.get("sitesDone", 0), p.get("sitesTotal", 0)
+    elapsed = time.time() - p.get("startedTs", time.time())
+    p["elapsedMinutes"] = round(elapsed / 60, 1)
+    p["minutesLeft"] = round(elapsed / done * (total - done) / 60) if done else None
+    p.pop("startedTs", None)
+    return p
 
 
 def _check_stop(where: str) -> None:
@@ -102,6 +128,7 @@ def _radar_site(client: CropSakshiClient, n: int, n_sites: int, site: list[dict]
             except Exception as e:  # noqa: BLE001 - one bad scene must not sink the season
                 log.warning("radar scene %s failed: %s", r.scene_id, e)
                 res["failed"].append(r.scene_id)
+                _bump(radarFailed=1)
                 continue
             if r.scene_id not in observations:
                 observations[r.scene_id] = client.upsert_observation({
@@ -112,6 +139,7 @@ def _radar_site(client: CropSakshiClient, n: int, n_sites: int, site: list[dict]
             if rows:
                 res["features"] += client.write_features([x | {"observationId": observations[r.scene_id]} for x in rows])
             res["processed"] += 1
+            _bump(radarRead=1)
     return res
 
 
@@ -134,11 +162,17 @@ def ingest(settings: Settings, client: CropSakshiClient, season_id: str, village
             return {"parcels": 0, "scenes": 0, "features": 0}
         done = set() if reprocess else {(f["sceneId"], f["parcelId"]) for f in client.series(season_id, [p["id"] for p in parcels])}
         sites = clusters(parcels)
+        with _progress_lock:
+            PROGRESS.clear()
+            PROGRESS.update(kind="ingest", sitesTotal=len(sites), sitesDone=0, site=0, phase="starting",
+                            parcelsTotal=len(parcels), parcelsDone=0, scenesRead=0, scenesFailed=0, radarRead=0,
+                            radarFailed=0, startedTs=time.time())
         found, processed, written, failed, failed_sites = 0, 0, 0, [], []
         observations: dict[str, str] = {}
         radar: dict = {}
         for n, site in enumerate(sites, 1):
             _check_stop(f"site {n} of {len(sites)}")
+            PROGRESS.update(site=n, phase="optical")
             aoi = _aoi(site)
             geoms = [ParcelGeom(p["id"], p["geojson"]) for p in site]
             try:
@@ -146,6 +180,7 @@ def ingest(settings: Settings, client: CropSakshiClient, season_id: str, village
             except Exception as e:  # catalogue unreachable for this site: skip it, a re-run resumes
                 log.warning("site %d search failed: %s", n, e)
                 failed_sites.append(n)
+                _bump(sitesDone=1, parcelsDone=len(site))
                 continue
             if settings.hls:  # Landsat fills monsoon gaps; a failing catalogue only costs the extra dates
                 try:
@@ -167,6 +202,7 @@ def ingest(settings: Settings, client: CropSakshiClient, season_id: str, village
                     except Exception as e:  # one bad scene must not sink the season
                         log.warning("scene %s failed: %s", scene.scene_id, e)
                         failed.append(scene.scene_id)
+                        _bump(scenesFailed=1)
                         continue
                     if scene.scene_id not in observations:
                         observations[scene.scene_id] = client.upsert_observation({
@@ -180,11 +216,14 @@ def ingest(settings: Settings, client: CropSakshiClient, season_id: str, village
                     if rows:
                         written += client.write_features([r | {"observationId": observations[scene.scene_id]} for r in rows])
                     processed += 1
+                    _bump(scenesRead=1)
             if settings.radar:
+                PROGRESS["phase"] = "radar"
                 r = _radar_site(client, n, len(sites), site, geoms, aoi, start, end, done, observations, settings.workers)
                 for k, v in r.items():
                     radar[k] = radar.get(k, 0) + v if isinstance(v, int) else radar.get(k, []) + v
                 written += r["features"]
+            _bump(sitesDone=1, parcelsDone=len(site))
         out = {"parcels": len(parcels), "sites": len(sites), "scenesFound": found, "scenesProcessed": processed,
                "scenesFailed": failed[:50], "sitesFailed": failed_sites, "features": written}
         if settings.radar:

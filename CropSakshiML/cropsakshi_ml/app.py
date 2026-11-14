@@ -54,6 +54,7 @@ def _launch(kind: str, work) -> dict:
         raise HTTPException(409, "Another job is running")
     global _current
     pipeline.STOP.clear()
+    pipeline.PROGRESS.clear()
     run_id = str(uuid.uuid4())
     _current = run_id
     _runs[run_id] = {"id": run_id, "kind": kind, "state": "RUNNING", "startedAt": datetime.now(timezone.utc).isoformat()}
@@ -117,4 +118,7 @@ def run_stop(run_id: str) -> dict:
 def run_status(run_id: str) -> dict:
     if run_id not in _runs:
         raise HTTPException(404, "Unknown run")
-    return _runs[run_id]
+    run = _runs[run_id]
+    if run["state"] in ("RUNNING", "STOPPING") and run_id == _current:
+        return run | {"progress": pipeline.progress_snapshot()}
+    return run

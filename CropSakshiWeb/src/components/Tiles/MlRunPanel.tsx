@@ -4,7 +4,7 @@ import StopIcon from "@mui/icons-material/Stop";
 import { Alert, Box, Button, Checkbox, FormControlLabel, LinearProgress, MenuItem, Stack, TextField, Typography } from "@mui/material";
 import { useEffect, useState } from "react";
 import { MlServiceActions } from "../../api/actions/Actions";
-import { MlRun, MlServiceStatus } from "../../api/Types";
+import { MlRun, MlRunProgress, MlServiceStatus } from "../../api/Types";
 import { useApp } from "../../context/AppContext";
 import { useAuth } from "../../context/AuthContext";
 import { useNotify } from "../../context/NotifyContext";
@@ -42,6 +42,24 @@ function describe(run: MlRun): string {
     if (p?.areaAlerts) parts.push(bi(`${p.areaAlerts} area-wide drop(s)`, `${p.areaAlerts} ప్రాంతవ్యాప్త తగ్గుదలలు`)
         + (p.areaAlertsNew ? bi(`, ${p.areaAlertsNew} new (see Crop stress)`, `, ${p.areaAlertsNew} కొత్తవి (పంట ఒత్తిడి చూడండి)`) : ""));
     return parts.join(" · ") || tr("Done");
+}
+
+const hm = (m: number) => m >= 60 ? `${Math.floor(m / 60)} h ${Math.round(m % 60)} min` : `${Math.round(m)} min`;
+
+/** "Group 15 of 172 · 140 of 1,074 fields · 312 scenes read · about 6 h 50 min left". */
+function progressLine(p: MlRunProgress): string {
+    if (p.sitesTotal && p.sitesDone >= p.sitesTotal) return bi("All imagery read; estimating crops…", "అన్ని చిత్రాలు చదివాం; పంటలను అంచనా వేస్తోంది…");
+    const parts = [
+        bi(`Group of nearby villages ${p.site || 1} of ${p.sitesTotal}`, `దగ్గరి గ్రామాల సమూహం ${p.sitesTotal}లో ${p.site || 1}`)
+            + (p.phase === "radar" ? bi(" (radar)", " (రాడార్)") : ""),
+        bi(`${p.parcelsDone.toLocaleString()} of ${p.parcelsTotal.toLocaleString()} fields done`, `${p.parcelsTotal.toLocaleString()} పొలాలలో ${p.parcelsDone.toLocaleString()} పూర్తి`),
+        bi(`${p.scenesRead} scene(s) read`, `${p.scenesRead} చిత్రాలు చదివాం`) + (p.radarRead ? bi(`, ${p.radarRead} radar`, `, ${p.radarRead} రాడార్`) : ""),
+    ];
+    const failed = p.scenesFailed + p.radarFailed;
+    if (failed) parts.push(bi(`${failed} failed`, `${failed} విఫలం`));
+    parts.push(p.minutesLeft != null ? bi(`about ${hm(p.minutesLeft)} left`, `సుమారు ${hm(p.minutesLeft)} మిగిలి ఉంది`)
+        : bi("estimating time left…", "మిగిలిన సమయం లెక్కిస్తోంది…"));
+    return parts.join(" · ");
 }
 
 export function MlRunPanel({ onFinished }: { onFinished: () => void }) {
@@ -139,7 +157,9 @@ export function MlRunPanel({ onFinished }: { onFinished: () => void }) {
             </Stack>
             {run && (
                 <Box sx={{ mt: 1.5 }}>
-                    {live(run.state) && <LinearProgress sx={{ mb: 0.5 }} />}
+                    {live(run.state) && (run.progress?.sitesTotal && run.progress.sitesDone < run.progress.sitesTotal
+                        ? <LinearProgress variant="determinate" value={100 * run.progress.parcelsDone / Math.max(1, run.progress.parcelsTotal)} sx={{ mb: 0.5 }} />
+                        : <LinearProgress sx={{ mb: 0.5 }} />)}
                     <Stack direction="row" spacing={1} alignItems="center">
                         <Box component="span" sx={{ width: 8, height: 8, borderRadius: "50%", flexShrink: 0,
                             bgcolor: run.state === "SUCCEEDED" ? STATUS.good : run.state === "FAILED" ? STATUS.critical : STATUS.neutral }} />
@@ -156,6 +176,7 @@ export function MlRunPanel({ onFinished }: { onFinished: () => void }) {
                             <Button size="small" color="warning" variant="outlined" startIcon={<StopIcon />} onClick={stop} sx={{ ml: "auto" }}>{bi("Stop", "ఆపు")}</Button>
                         )}
                     </Stack>
+                    {live(run.state) && run.progress?.sitesTotal ? <Typography variant="body2" sx={{ color: INK.secondary, mt: 0.5 }}>{progressLine(run.progress)}</Typography> : null}
                     {run.state === "RUNNING" && <Typography variant="caption" sx={{ color: INK.muted }}>{tr("You can leave this page; the job keeps running and appears in the list below.")}</Typography>}
                 </Box>
             )}

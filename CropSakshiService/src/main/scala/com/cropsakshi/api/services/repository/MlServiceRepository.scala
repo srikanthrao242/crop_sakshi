@@ -61,7 +61,8 @@ final case class MlServiceRepositoryImpl(config: AppConfig, db: Db, scope: Scope
   private def toRun(j: Json): MlRun = {
     val c = j.hcursor
     MlRun(c.get[String]("id").getOrElse(""), c.get[String]("kind").getOrElse(""), c.get[String]("state").getOrElse(""),
-      c.get[String]("startedAt").toOption, c.get[String]("finishedAt").toOption, c.get[String]("error").toOption, c.downField("result").focus)
+      c.get[String]("startedAt").toOption, c.get[String]("finishedAt").toOption, c.get[String]("error").toOption, c.downField("result").focus,
+      c.downField("progress").focus.filterNot(_.isNull))
   }
 
   private def start(path: String, body: Json): Task[MlRun] =

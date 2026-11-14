@@ -124,7 +124,9 @@ def decide(model, ph: Phenology, *, parcel_id: str, season_id: str, cutoff, is_i
     ranked = sorted(probs.items(), key=lambda kv: kv[1], reverse=True)
     (top, p1), p2 = ranked[0], (ranked[1][1] if len(ranked) > 1 else 0.0)
     if model.meta.experimental:
-        status = "PROVISIONAL"
+        # An unvalidated model never PREDICTS, but a weak guess from it must not look like a confident one either:
+        # below the confidence bar it NEEDS_REVIEW, which opens a low-confidence inspection (CropRepository.writePredictions).
+        status = "PROVISIONAL" if p1 >= PREDICT_MIN_CONFIDENCE else "NEEDS_REVIEW"
     elif p1 >= PREDICT_MIN_CONFIDENCE and p1 - p2 >= PREDICT_MIN_MARGIN:
         status = "PREDICTED"
     else:
