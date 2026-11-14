@@ -17,7 +17,7 @@ const en = {
   captureGps: 'Capture GPS', gpsAccuracy: 'accuracy', gpsNeeded: 'GPS location is required', observedCrop: 'Crop seen in field',
   notes: 'Notes', farmerSays: 'Farmer says', modelSays: 'Model says', reason: 'Reason', due: 'Due',
   language: 'భాష: తెలుగు', signOut: 'Sign out', demo: 'DEMO data — not official records', offline: 'Offline — showing saved data',
-  verified: 'Verified', awaiting: 'Please confirm', disputed: 'Under verification', nodata: 'Not reported',
+  verified: 'Verified', awaiting: 'Please confirm', disputed: 'Under verification', nodata: 'Not reported', ha: 'ha',
 };
 export type StringKey = keyof typeof en;
 
@@ -38,7 +38,7 @@ const te: Record<StringKey, string> = {
   captureGps: 'GPS తీసుకోండి', gpsAccuracy: 'ఖచ్చితత్వం', gpsNeeded: 'GPS స్థానం అవసరం', observedCrop: 'పొలంలో కనిపించిన పంట',
   notes: 'గమనికలు', farmerSays: 'రైతు చెప్పింది', modelSays: 'మోడల్ అంచనా', reason: 'కారణం', due: 'గడువు',
   language: 'Language: English', signOut: 'లాగౌట్', demo: 'డెమో డేటా — అధికారిక రికార్డులు కావు', offline: 'ఆఫ్‌లైన్ — సేవ్ చేసిన సమాచారం',
-  verified: 'ధృవీకరించబడింది', awaiting: 'దయచేసి నిర్ధారించండి', disputed: 'ధృవీకరణలో ఉంది', nodata: 'నమోదు కాలేదు',
+  verified: 'ధృవీకరించబడింది', awaiting: 'దయచేసి నిర్ధారించండి', disputed: 'ధృవీకరణలో ఉంది', nodata: 'నమోదు కాలేదు', ha: 'హె.',
 };
 
 export const strings: Record<Lang, Record<StringKey, string>> = { en, te };

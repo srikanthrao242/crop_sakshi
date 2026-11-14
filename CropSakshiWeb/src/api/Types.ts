@@ -41,7 +41,7 @@ export interface Season {
 export type RegisterStatus = "RESOLVED" | "OFFICER_VERIFIED" | "FARMER_CONFIRMED" | "DISPUTED" | "AWAITING_FARMER" | "REPORTED_ONLY" | "NO_DATA";
 
 export interface ParcelSummary {
-    id: string; villageId: string; villageName: string; surveyNumber: string; subdivision: string; areaHa?: number;
+    id: string; villageId: string; villageName: string; villageNameTe?: string | null; surveyNumber: string; subdivision: string; areaHa?: number;
     isDemo: boolean; farmerCropCode?: string; farmerCropCodes?: string; predictedCropCode?: string;
     predictedConfidence?: number; predictionStatusCode?: string; predictionIsIllustrative?: boolean;
     farmerVerifiedCropCode?: string; officerCropCode?: string; registerCropCode?: string;
@@ -68,13 +68,13 @@ export interface Verification {
     uploadedAt: string; taskId?: string;
 }
 export interface TaskDto {
-    id: string; parcelId: string; seasonId: string; surveyNumber: string; subdivision: string; villageName: string;
+    id: string; parcelId: string; seasonId: string; surveyNumber: string; subdivision: string; villageName: string; villageNameTe?: string | null;
     reasonCode: string; statusCode: string; priority: number; assignedTo?: string; assignedToName?: string; dueDate?: string;
     predictedCropCode?: string; farmerCropCode?: string; resolutionCropCode?: string; resolutionNote?: string;
     centroidLat?: number; centroidLon?: number; createdAt: string;
 }
 export interface StressAlert {
-    id: string; parcelId: string; surveyNumber: string; subdivision: string; villageName: string; metric: string;
+    id: string; parcelId: string; surveyNumber: string; subdivision: string; villageName: string; villageNameTe?: string | null; metric: string;
     observedValue?: number; expectedValue?: number; zScore?: number; comparisonBasis?: string; statusCode: string;
     taskId?: string; isIllustrative: boolean; createdAt: string;
 }
@@ -204,8 +204,8 @@ export interface CropRecordBatch {
     importedBy: string | null; importedAt: string;
 }
 
-export interface MlServiceStatus { configured: boolean; reachable: boolean; busy: boolean; message: string }
-export interface MlRun { id: string; kind: string; state: "RUNNING" | "SUCCEEDED" | "FAILED" | string; startedAt?: string; finishedAt?: string; error?: string; result?: any }
+export interface MlServiceStatus { configured: boolean; reachable: boolean; busy: boolean; message: string; runId?: string | null }
+export interface MlRun { id: string; kind: string; state: "RUNNING" | "STOPPING" | "STOPPED" | "SUCCEEDED" | "FAILED" | string; startedAt?: string; finishedAt?: string; error?: string; result?: any }
 
 export interface InsuranceFileRow {
     rowNo: number; villageCode: string; surveyNumber: string; subdivision: string | null; scheme: string; policyRef: string;

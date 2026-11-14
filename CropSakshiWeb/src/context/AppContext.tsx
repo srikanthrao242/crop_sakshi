@@ -25,6 +25,8 @@ interface IAppContext {
     selectParcel: (id: string | null) => void;
     dict: Record<string, DictionaryEntry[]>;
     label: (typeCode: string, code?: string | null) => string;
+    /** Village name in the UI language: the row's own Telugu name, else the village list's (LGD), else English. */
+    place: (villageId?: string | null, name?: string | null, nameTe?: string | null) => string;
     refreshKey: number;
     refresh: () => void;
     /** Re-read the season list (after a season is created, changed or booking opened/closed). */
@@ -113,6 +115,10 @@ export function AppProvider(props: PropsWithChildren) {
             const e = dict[typeCode]?.find(x => x.code === code);
             if (!e) return code;
             return lang === "te" && e.displayNameTe ? e.displayNameTe : e.displayName;
+        },
+        place: (id, name, nameTe) => {
+            if (lang !== "te") return name ?? "";
+            return nameTe || (id ? villages.find(v => v.id === id)?.nameTe : undefined) || name || "";
         },
         refreshKey,
         refresh: () => setRefreshKey(k => k + 1),

@@ -4,12 +4,12 @@ import com.cropsakshi.api.data.entity.*
 import com.cropsakshi.api.data.error.CSError
 import com.cropsakshi.api.services.persistence.Db
 import com.cropsakshi.api.services.persistence.MyPostgresDriver.api.*
-import com.cropsakshi.api.services.persistence.PlainSql.{ given, * }
+import com.cropsakshi.api.util.Time
 import com.cropsakshi.api.table.Tables
 import io.circe.Json
 import zio.*
 
-import java.sql.{ Date, Timestamp }
+import java.sql.Date
 import java.time.LocalDate
 import java.util.UUID
 import scala.concurrent.ExecutionContext.Implicits.global
@@ -53,24 +53,15 @@ final case class CropRecordRepositoryImpl(db: Db, scope: ScopeRepository, audit:
                     Some("sourceReference"))).when(ref.length < 3 || ref.length > 200)
       today     = LocalDate.now()
       seasons  <- db.run(
-                    sql"""SELECT t.code, s.agri_year, s.id, s.start_date, s.end_date FROM crop_season s
-                          JOIN dict_season_type t ON t.id = s.dict_season_type_id"""
-                      .as[(String, String, UUID, Date, Date)],
+                    (Tables.CropSeason join Tables.DictSeasonType on (_.dictSeasonTypeId === _.id))
+                      .map { case (s, t) => (t.code, s.agriYear, s.id, s.startDate, s.endDate) }.result,
                   ).map(_.map { case (c, y, id, a, b) => (c.toUpperCase, y) -> Season(id, a.toLocalDate, b.toLocalDate) }.toMap)
-      crops    <- db.run(sql"SELECT id, code, display_name, display_name_te FROM dict_crop WHERE active".as[(UUID, String, String, Option[String])])
-                    .map(_.flatMap { case (id, code, en, te) =>
-                      (List(code, en) ++ te.toList).map(_.trim.toUpperCase -> id)
-                    }.toMap)
+      crops    <- db.run(ParcelRepository.cropIdsByName)
       mine     <- scope.villageIds(session)
       codes     = rows.map(_.villageCode.trim).distinct
       villages <- db.run(Tables.Village.filter(_.lgdCode inSet codes).map(v => (v.lgdCode, v.id)).result)
                     .map(_.collect { case (Some(c), id) => c -> id }.toMap)
-      parcels  <- db.run(
-                    sql"""SELECT village_id, upper(trim(survey_number)), upper(coalesce(trim(subdivision), '')), id,
-                                 round((ST_Area(geom::geography) / 10000)::numeric, 4)
-                          FROM land_parcel WHERE active AND village_id = ANY(#${uuidArray(villages.values.filter(mine.contains))})"""
-                      .as[(UUID, String, String, UUID, Option[BigDecimal])],
-                  ).map(_.groupBy(r => (r._1, r._2, r._3)))
+      parcels  <- db.run(ParcelRepository.matchKeys(villages.values.filter(mine.contains)))
 
       checked = rows.map { r =>
                   val sub    = clean(r.subdivision)
@@ -135,14 +126,14 @@ final case class CropRecordRepositoryImpl(db: Db, scope: ScopeRepository, audit:
                    r <- DBIO.sequence(good.map { o =>
                           val sow = o.sowing.map(Date.valueOf)
                           val by  = clean(o.row.recordedByRole)
-                          sql"""INSERT INTO crop_record (parcel_id, season_id, dict_crop_id, sown_area_ha, sowing_date, recorded_by_role,
-                                                         source_reference, batch_id, imported_by)
-                                VALUES (${o.parcelId}, ${o.seasonId}, ${o.cropId}, ${o.row.areaHa}, $sow, $by, $ref, $batchId, ${session.userRoleId})
-                                ON CONFLICT (parcel_id, season_id, dict_crop_id) DO UPDATE SET
-                                  sown_area_ha = excluded.sown_area_ha, sowing_date = excluded.sowing_date,
-                                  recorded_by_role = excluded.recorded_by_role, source_reference = excluded.source_reference,
-                                  batch_id = excluded.batch_id, imported_by = excluded.imported_by, updated_at = now()
-                                RETURNING (xmax = 0)""".as[Boolean].head
+                          // One record per survey number, season and crop: a later file replaces it. Returns true when added.
+                          val same = Tables.CropRecord.filter(c => c.parcelId === o.parcelId && c.seasonId === o.seasonId && c.dictCropId === o.cropId)
+                          same.exists.result.flatMap {
+                            case true  => same.map(c => (c.sownAreaHa, c.sowingDate, c.recordedByRole, c.sourceReference, c.batchId, c.importedBy, c.updatedAt))
+                                            .update((o.row.areaHa, sow, by, ref, batchId, session.userRoleId, Some(Time.now()))).map(_ => false)
+                            case false => (Tables.CropRecord += Tables.CropRecordRow(UUID.randomUUID(), o.parcelId, o.seasonId, o.cropId, o.row.areaHa,
+                                            sow, by, ref, batchId, session.userRoleId, Time.now())).map(_ => true)
+                          }
                         }).map(_.toVector)
                    _ <- audit.action(session, "CROP_RECORD_IMPORT", "crop_record", Some(batchId), Json.obj(
                           "sourceReference" -> Json.fromString(ref), "rows" -> Json.fromInt(rows.size),
@@ -156,25 +147,35 @@ final case class CropRecordRepositoryImpl(db: Db, scope: ScopeRepository, audit:
   override def batches(session: CSSession): Task[List[CropRecordBatch]] =
     scope.villageIds(session).flatMap { mine =>
       db.run(
-        sql"""SELECT r.batch_id, max(r.source_reference), string_agg(DISTINCT t.code || ' ' || s.agri_year, ', '),
-                     count(*)::int, count(DISTINCT r.parcel_id)::int, count(DISTINCT p.village_id)::int, max(u.username), min(r.created_at)
-              FROM crop_record r
-              JOIN land_parcel p ON p.id = r.parcel_id
-              JOIN crop_season s ON s.id = r.season_id JOIN dict_season_type t ON t.id = s.dict_season_type_id
-              LEFT JOIN user_role u ON u.id = r.imported_by
-              WHERE p.village_id = ANY(#${uuidArray(mine)})
-              GROUP BY r.batch_id ORDER BY min(r.created_at) DESC LIMIT 200"""
-          .as[(UUID, String, String, Int, Int, Int, Option[String], Timestamp)],
-      ).map(_.toList.map { case (b, ref, ss, n, sy, v, u, at) =>
-        CropRecordBatch(b, ref, ss.split(", ").toList.sorted, n, sy, v, u, at.toInstant)
-      })
+        for {
+          batches <- (Tables.CropRecord join Tables.LandParcel.filter(_.villageId inSet mine) on (_.parcelId === _.id))
+                       .groupBy(_._1.batchId)
+                       .map { case (b, g) =>
+                         (b, g.map(_._1.sourceReference).max, g.length, g.map(_._1.parcelId).countDistinct, g.map(_._2.villageId).countDistinct,
+                          g.map(_._1.createdAt).min)
+                       }
+                       .sortBy(_._6.desc).take(200).result
+          ids      = batches.map(_._1)
+          seasons <- (for {
+                       r <- Tables.CropRecord if r.batchId inSet ids
+                       s <- Tables.CropSeason if s.id === r.seasonId
+                       t <- Tables.DictSeasonType if t.id === s.dictSeasonTypeId
+                     } yield (r.batchId, t.code, s.agriYear)).distinct.result
+          users   <- (Tables.CropRecord.filter(_.batchId inSet ids) join Tables.UserRole on (_.importedBy === _.id))
+                       .map { case (r, u) => (r.batchId, u.username) }.distinct.result.map(_.toMap)
+        } yield batches.toList.map { case (b, ref, n, sy, v, at) =>
+          CropRecordBatch(b, ref.getOrElse(""), seasons.collect { case (`b`, c, y) => s"$c $y" }.toList.sorted, n, sy, v,
+            users.get(b), at.map(_.toInstant).getOrElse(java.time.Instant.EPOCH))
+        },
+      )
     }
 
   override def deleteBatch(session: CSSession, batchId: UUID): Task[Int] =
     scope.villageIds(session).flatMap { mine =>
       db.tx(for {
-        n <- sqlu"""DELETE FROM crop_record r USING land_parcel p
-                    WHERE p.id = r.parcel_id AND r.batch_id = $batchId AND p.village_id = ANY(#${uuidArray(mine)})"""
+        n <- Tables.CropRecord
+               .filter(r => r.batchId === batchId && r.parcelId.in(Tables.LandParcel.filter(_.villageId inSet mine).map(_.id)))
+               .delete
         _ <- audit.action(session, "CROP_RECORD_WITHDRAW", "crop_record", Some(batchId), Json.obj("deleted" -> Json.fromInt(n)))
       } yield n).flatMap(n => ZIO.fail(CSError.NotFound("Upload")).when(n == 0).as(n))
     }

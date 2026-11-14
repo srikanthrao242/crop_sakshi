@@ -16,6 +16,7 @@ import { CropProbabilities, RadarChart } from "../Common/RadarChart";
 import { INK, SERIES } from "../Common/viz";
 import { BookCropDialog } from "./BookingDialog";
 import { AssignDialog, RequestInspectionDialog, ResolveDialog } from "./TaskDialogs";
+import { srv } from "../../i18n/tr";
 
 function EvidenceColumn({ title, color, icon, children }: { title: string; color: string; icon: JSX.Element; children: React.ReactNode }) {
     return (
@@ -53,7 +54,7 @@ function SatelliteEvidence({ parcelId, prediction }: { parcelId: string; predict
                     <Divider sx={{ my: 1.5 }} />
                     <Typography variant="overline" sx={{ color: INK.secondary }}>{t("whyCrop")}</Typography>
                     <CropProbabilities probabilities={prediction.probabilities} chosen={prediction.cropCode} label={c => label("CS_CROP", c)} />
-                    {prediction.statusReason && <Typography variant="body2" sx={{ mt: 1 }}>{prediction.statusReason}</Typography>}
+                    {prediction.statusReason && <Typography variant="body2" sx={{ mt: 1 }}>{srv(prediction.statusReason)}</Typography>}
                     {prediction.modelIsExperimental && <Typography variant="caption" component="div" sx={{ color: INK.secondary, mt: 0.5 }}>{t("provisionalNote")}</Typography>}
                 </>
             )}
@@ -62,7 +63,7 @@ function SatelliteEvidence({ parcelId, prediction }: { parcelId: string; predict
 }
 
 export default function ParcelDetailTile() {
-    const { t, tx, season, selectedParcelId, refreshKey, refresh, label } = useApp();
+    const { t, tx, season, selectedParcelId, refreshKey, refresh, label, place } = useApp();
     const { has } = useAuth();
     const { data, loading } = useLoad<ParcelDetail>(
         () => ParcelActions.detail(selectedParcelId!, season!.id).then(r => r.payload),
@@ -92,7 +93,7 @@ export default function ParcelDetailTile() {
         <Box sx={{ width: "100%", p: 1.5 }}>
             <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap" useFlexGap>
                 <Typography variant="h6">{tx("Sy.", "సర్వే")} {s.surveyNumber}{s.subdivision && `/${s.subdivision}`}</Typography>
-                <Typography variant="body2" sx={{ color: INK.secondary }}>{s.villageName} · {ha(s.areaHa)}</Typography>
+                <Typography variant="body2" sx={{ color: INK.secondary }}>{place(s.villageId, s.villageName, s.villageNameTe)} · {ha(s.areaHa)}</Typography>
                 <RegisterStatusChip status={s.registerStatus} />
                 {s.isDemo && <Chip size="small" color="warning" variant="outlined" label={label("CS_PARCEL_SOURCE", data.sourceCode)} />}
                 <Box sx={{ flex: 1 }} />
@@ -123,7 +124,7 @@ export default function ParcelDetailTile() {
                     {latest ? (<>
                         <Stack direction="row" spacing={0.5} alignItems="center"><CropChip code={latest.cropCode} />
                             <Typography variant="body2">{pct(latest.confidence)}</Typography></Stack>
-                        <Typography variant="caption" component="div" sx={{ color: INK.secondary }}>{label("CS_PREDICTION_STATUS", latest.statusCode)}{latest.statusReason && ` — ${latest.statusReason}`}</Typography>
+                        <Typography variant="caption" component="div" sx={{ color: INK.secondary }}>{label("CS_PREDICTION_STATUS", latest.statusCode)}{latest.statusReason && ` — ${srv(latest.statusReason)}`}</Typography>
                         <Typography variant="caption" component="div" sx={{ color: INK.secondary }}>{t("observations")}: {latest.observationCount} · {t("evidenceCutoff")} {dt(latest.evidenceCutoff)}</Typography>
                         <Stack direction="row" spacing={0.5} sx={{ mt: 0.5 }}>
                             <IllustrativeChip show={latest.isIllustrative} />

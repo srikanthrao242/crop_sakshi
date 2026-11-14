@@ -5,13 +5,13 @@ import com.cropsakshi.api.data.error.CSError
 import com.cropsakshi.api.table.Tables
 import com.cropsakshi.api.services.persistence.Db
 import com.cropsakshi.api.services.persistence.MyPostgresDriver.api.*
-import com.cropsakshi.api.services.persistence.PlainSql.{ given, * }
+import com.cropsakshi.api.services.persistence.PostGis
+import com.cropsakshi.api.util.Time.now
 import io.circe.Json
-import slick.jdbc.GetResult
 import zio.*
 
-import java.sql.{ Date, Timestamp }
-import java.time.Instant
+import java.sql.Date
+import java.time.{ Instant, LocalDate }
 import java.util.UUID
 import scala.concurrent.ExecutionContext.Implicits.global
 
@@ -49,43 +49,65 @@ final case class InsightRepositoryImpl(db: Db, scope: ScopeRepository, audit: Au
     ZIO.fail(CSError.Validation(s"$field must be 1-60 characters", Some(field))).when(code.isBlank || code.length > 60).unit
 
   // ---------------------------------------------------------------- geography
+  /** Insert by LGD code, or update: names always, Telugu name and outline only when the file has them. */
   override def importGeography(session: CSSession, r: GeoImportReq): Task[GeoImportResult] =
     for {
       _ <- ZIO.fail(CSError.Validation("Nothing to import")).when(r.districts.isEmpty && r.mandals.isEmpty && r.villages.isEmpty)
       _ <- ZIO.fail(CSError.Validation(s"At most ${InsightRepository.MaxBatch} villages per call")).when(r.villages.size > InsightRepository.MaxBatch)
       _ <- ZIO.foreachDiscard(r.districts.map(_.code) ++ r.mandals.map(_.code) ++ r.villages.map(_.code))(requireCode(_, "code"))
-      // Geometry: GeoJSON -> SRID 4326 -> repaired (ST_MakeValid) -> polygons only -> MultiPolygon. NULL stays NULL.
       n <- db.tx(for {
              d <- DBIO.sequence(r.districts.map { x =>
-                    val gj = x.geojson.map(_.noSpaces)
-                    sqlu"""INSERT INTO district (lgd_code, name, name_te, geom, boundary_source) VALUES (${x.code}, ${x.name}, ${x.nameTe},
-                             ST_Multi(ST_CollectionExtract(ST_MakeValid(ST_SetSRID(ST_GeomFromGeoJSON($gj), 4326)), 3)),
-                             CASE WHEN ${gj}::text IS NULL THEN NULL ELSE 'UPLOADED' END)
-                           ON CONFLICT (lgd_code) DO UPDATE SET name = excluded.name, name_te = coalesce(excluded.name_te, district.name_te),
-                             geom = coalesce(excluded.geom, district.geom),
-                             boundary_source = CASE WHEN excluded.geom IS NOT NULL THEN 'UPLOADED' ELSE district.boundary_source END,
-                             updated_at = now()"""
+                    for {
+                      geom <- PostGis.polygons(x.geojson)
+                      old  <- Tables.District.filter(_.lgdCode === x.code).map(d => (d.id, d.nameTe)).result.headOption
+                      _    <- old match {
+                                case Some((id, te)) =>
+                                  val q = Tables.District.filter(_.id === id)
+                                  q.map(d => (d.name, d.nameTe, d.updatedAt)).update((x.name, x.nameTe.orElse(te), Some(now()))) >>
+                                    geom.fold(DBIO.successful(0))(g => q.map(d => (d.geom, d.boundarySource)).update((Some(g), Some("UPLOADED"))))
+                                case None           =>
+                                  Tables.District += Tables.DistrictRow(UUID.randomUUID(), Some(x.code), x.name, x.nameTe, geom, createdAt = now(),
+                                    boundarySource = geom.map(_ => "UPLOADED"), updatedAt = Some(now()))
+                              }
+                    } yield 1
                   })
              m <- DBIO.sequence(r.mandals.map { x =>
-                    val gj = x.geojson.map(_.noSpaces)
-                    sqlu"""INSERT INTO mandal (district_id, lgd_code, name, name_te, geom, boundary_source)
-                           SELECT d.id, ${x.code}, ${x.name}, ${x.nameTe},
-                                  ST_Multi(ST_CollectionExtract(ST_MakeValid(ST_SetSRID(ST_GeomFromGeoJSON($gj), 4326)), 3)),
-                                  CASE WHEN ${gj}::text IS NULL THEN NULL ELSE 'UPLOADED' END
-                           FROM district d WHERE d.lgd_code = ${x.districtCode}
-                           ON CONFLICT (lgd_code) DO UPDATE SET name = excluded.name, name_te = coalesce(excluded.name_te, mandal.name_te),
-                             geom = coalesce(excluded.geom, mandal.geom), district_id = excluded.district_id,
-                             boundary_source = CASE WHEN excluded.geom IS NOT NULL THEN 'UPLOADED' ELSE mandal.boundary_source END,
-                             updated_at = now()"""
+                    Tables.District.filter(_.lgdCode === x.districtCode).map(_.id).result.headOption.flatMap {
+                      case None           => DBIO.successful(0) // unknown district: reported below
+                      case Some(district) =>
+                        for {
+                          geom <- PostGis.polygons(x.geojson)
+                          old  <- Tables.Mandal.filter(_.lgdCode === x.code).map(m => (m.id, m.nameTe)).result.headOption
+                          _    <- old match {
+                                    case Some((id, te)) =>
+                                      val q = Tables.Mandal.filter(_.id === id)
+                                      q.map(m => (m.name, m.nameTe, m.districtId, m.updatedAt)).update((x.name, x.nameTe.orElse(te), district, Some(now()))) >>
+                                        geom.fold(DBIO.successful(0))(g => q.map(m => (m.geom, m.boundarySource)).update((Some(g), Some("UPLOADED"))))
+                                    case None           =>
+                                      Tables.Mandal += Tables.MandalRow(UUID.randomUUID(), district, Some(x.code), x.name, x.nameTe, geom, createdAt = now(),
+                                        boundarySource = geom.map(_ => "UPLOADED"), updatedAt = Some(now()))
+                                  }
+                        } yield 1
+                    }
                   })
              v <- DBIO.sequence(r.villages.map { x =>
-                    val gj = x.geojson.map(_.noSpaces)
-                    sqlu"""INSERT INTO village (mandal_id, lgd_code, name, name_te, geom)
-                           SELECT m.id, ${x.code}, ${x.name}, ${x.nameTe},
-                                  ST_Multi(ST_CollectionExtract(ST_MakeValid(ST_SetSRID(ST_GeomFromGeoJSON($gj), 4326)), 3))
-                           FROM mandal m WHERE m.lgd_code = ${x.mandalCode}
-                           ON CONFLICT (lgd_code) DO UPDATE SET name = excluded.name, name_te = coalesce(excluded.name_te, village.name_te),
-                             geom = coalesce(excluded.geom, village.geom), mandal_id = excluded.mandal_id, updated_at = now()"""
+                    Tables.Mandal.filter(_.lgdCode === x.mandalCode).map(_.id).result.headOption.flatMap {
+                      case None         => DBIO.successful(0)
+                      case Some(mandal) =>
+                        for {
+                          geom <- PostGis.polygons(x.geojson)
+                          old  <- Tables.Village.filter(_.lgdCode === x.code).map(v => (v.id, v.nameTe)).result.headOption
+                          _    <- old match {
+                                    case Some((id, te)) =>
+                                      val q = Tables.Village.filter(_.id === id)
+                                      q.map(v => (v.name, v.nameTe, v.mandalId, v.updatedAt)).update((x.name, x.nameTe.orElse(te), mandal, Some(now()))) >>
+                                        geom.fold(DBIO.successful(0))(g => q.map(_.geom).update(Some(g)))
+                                    case None           =>
+                                      Tables.Village += Tables.VillageRow(UUID.randomUUID(), mandal, Some(x.code), x.name, x.nameTe, geom,
+                                        createdAt = now(), updatedAt = Some(now()))
+                                  }
+                        } yield 1
+                    }
                   })
              _ <- audit.action(session, "GEOGRAPHY_IMPORT", "village", None,
                     Json.obj("districts" -> Json.fromInt(d.sum), "mandals" -> Json.fromInt(m.sum), "villages" -> Json.fromInt(v.sum)))
@@ -94,6 +116,8 @@ final case class InsightRepositoryImpl(db: Db, scope: ScopeRepository, audit: Au
              .when(n.mandals != r.mandals.size || n.villages != r.villages.size)
     } yield n
 
+  /** The one place left on plain SQL: an UPDATE from a spatial union (ST_Union aggregate) per mandal / district, with a
+    * per-transaction planner setting. Slick's typed API can express neither. `code` is bound; `onlyMissing` is a constant. */
   override def rebuildBoundaries(session: CSSession, r: GeoBoundaryRebuildReq): Task[GeoBoundaryRebuildResult] =
     for {
       _ <- ZIO.fail(CSError.Validation("districtCodes is required", Some("districtCodes"))).when(r.districtCodes.isEmpty)
@@ -127,165 +151,147 @@ final case class InsightRepositoryImpl(db: Db, scope: ScopeRepository, audit: Au
            } yield GeoBoundaryRebuildResult(m, d))
     } yield n
 
-  private given GetResult[GeoNode] = GetResult { r =>
-    GeoNode(
-      id = UUID.fromString(r.nextString()),
-      level = r.nextString(),
-      code = r.nextStringOption(),
-      name = r.nextString(),
-      nameTe = r.nextStringOption(),
-      areaHa = r.nextBigDecimalOption(),
-      hasBoundary = r.nextBoolean(),
-      boundarySource = r.nextStringOption(),
-      mandals = r.nextIntOption(),
-      villages = r.nextIntOption(),
-      villagesWithBoundary = r.nextIntOption(),
-      parcels = r.nextIntOption(),
-      createdAt = r.nextTimestamp().toInstant,
-      updatedAt = r.nextTimestampOption().map(_.toInstant),
-    )
-  }
+  // Which districts / mandals the caller sees. Admins (who load geography) see every district / mandal, also ones with
+  // no village yet; officers only those containing at least one of their villages.
+  private def mine(session: CSSession) = ScopeRepository.villageIdsOf(session.userRoleId)
+  private def districtVisible(session: CSSession, d: Rep[UUID]): Rep[Boolean] =
+    if (session.has("CS_EDIT_GEOGRAPHY")) LiteralColumn(true)
+    else (Tables.Village join Tables.Mandal on (_.mandalId === _.id)).filter { case (v, m) => m.districtId === d && (v.id in mine(session)) }.exists
+  private def mandalVisible(session: CSSession, m: Rep[UUID]): Rep[Boolean] =
+    if (session.has("CS_EDIT_GEOGRAPHY")) LiteralColumn(true)
+    else Tables.Village.filter(v => v.mandalId === m && (v.id in mine(session))).exists
 
-  private given GetResult[ParcelNode] = GetResult { r =>
-    ParcelNode(UUID.fromString(r.nextString()), r.nextString(), r.nextString(), r.nextBigDecimalOption(), r.nextBigDecimalOption(), r.nextString(),
-      r.nextString(), r.nextBooleanOption(), r.nextStringOption(), r.nextTimestamp().toInstant)
-  }
-
-  private val area = "round((ST_Area(x.geom::geography) / 10000)::numeric, 1)"
+  private def hectares1(a: Option[BigDecimal]) = a.map(_.setScale(1, BigDecimal.RoundingMode.HALF_UP))
 
   /** Village counts are limited to the caller's scope; district and mandal names are master data and always listed. */
-  override def geographyBrowse(session: CSSession, r: GeoBrowseReq): Task[GeoBrowseResult] =
-    scope.villageIds(session).flatMap { vs =>
-      val inScope = s"v.id = ANY(${uuidArray(vs)})"
-      // Admins (who load geography) see every district / mandal, also ones with no village yet.
-      // Officers see only districts / mandals that contain at least one of their villages.
-      val all     = session.has("CS_EDIT_GEOGRAPHY")
-      val dScope  = if (all) "TRUE" else s"EXISTS (SELECT 1 FROM village v JOIN mandal m ON m.id = v.mandal_id WHERE m.district_id = x.id AND $inScope)"
-      val mScope  = if (all) "TRUE" else s"EXISTS (SELECT 1 FROM village v WHERE v.mandal_id = x.id AND $inScope)"
-      val districts =
-        sql"""SELECT x.id, 'district', x.lgd_code, x.name, x.name_te, #$area, x.geom IS NOT NULL, x.boundary_source,
-                     (SELECT count(*)::int FROM mandal m WHERE m.district_id = x.id),
-                     (SELECT count(*)::int FROM village v JOIN mandal m ON m.id = v.mandal_id WHERE m.district_id = x.id AND #$inScope),
-                     (SELECT count(v.geom)::int FROM village v JOIN mandal m ON m.id = v.mandal_id WHERE m.district_id = x.id AND #$inScope),
-                     (SELECT count(*)::int FROM land_parcel lp JOIN village v ON v.id = lp.village_id JOIN mandal m ON m.id = v.mandal_id
-                      WHERE m.district_id = x.id AND lp.active AND #$inScope),
-                     x.created_at, x.updated_at
-              FROM district x"""
-      val mandals =
-        sql"""SELECT x.id, 'mandal', x.lgd_code, x.name, x.name_te, #$area, x.geom IS NOT NULL, x.boundary_source, NULL::int,
-                     (SELECT count(*)::int FROM village v WHERE v.mandal_id = x.id AND #$inScope),
-                     (SELECT count(v.geom)::int FROM village v WHERE v.mandal_id = x.id AND #$inScope),
-                     (SELECT count(*)::int FROM land_parcel lp JOIN village v ON v.id = lp.village_id WHERE v.mandal_id = x.id AND lp.active AND #$inScope),
-                     x.created_at, x.updated_at
-              FROM mandal x"""
-      val villages =
-        sql"""SELECT x.id, 'village', x.lgd_code, x.name, x.name_te, #$area, x.geom IS NOT NULL,
-                     CASE WHEN x.geom IS NULL THEN NULL ELSE 'UPLOADED' END, NULL::int, NULL::int, NULL::int,
-                     (SELECT count(*)::int FROM land_parcel lp WHERE lp.village_id = x.id AND lp.active), x.created_at, x.updated_at
-              FROM village x"""
-      val q = (r.districtId, r.mandalId, r.villageId) match {
-        case (_, _, Some(v))       =>
-          for {
-            parent  <- (villages concat sql" WHERE x.id = $v AND x.id = ANY(#${uuidArray(vs)})").as[GeoNode].headOption
-            parcels <- sql"""SELECT lp.id, lp.survey_number, lp.subdivision, lp.area_ha, lp.recorded_area_ha, ps.code, gs.code,
-                                     CASE WHEN lp.geom IS NULL OR vv.geom IS NULL THEN NULL ELSE ST_Within(ST_PointOnSurface(lp.geom), vv.geom) END,
-                                     lp.source_reference, lp.updated_at
-                              FROM land_parcel lp JOIN village vv ON vv.id = lp.village_id
-                                   JOIN dict_parcel_source ps ON ps.id = lp.dict_parcel_source_id
-                                   JOIN dict_geometry_status gs ON gs.id = lp.dict_geometry_status_id
-                              WHERE lp.village_id = $v AND lp.active AND vv.id = ANY(#${uuidArray(vs)})
-                              ORDER BY length(lp.survey_number), lp.survey_number, lp.subdivision""".as[ParcelNode]
-          } yield GeoBrowseResult(parent, Nil, parcels.toList)
-        case (_, Some(m), None)    =>
-          for {
-            parent   <- (mandals concat sql" WHERE x.id = $m AND #$mScope").as[GeoNode].headOption
-            children <- (villages concat sql" WHERE x.mandal_id = $m AND x.id = ANY(#${uuidArray(vs)}) ORDER BY x.name").as[GeoNode]
-          } yield GeoBrowseResult(parent, children.toList, Nil)
-        case (Some(d), None, None) =>
-          for {
-            parent   <- (districts concat sql" WHERE x.id = $d AND #$dScope").as[GeoNode].headOption
-            children <- (mandals concat sql" WHERE x.district_id = $d AND #$mScope ORDER BY x.name").as[GeoNode]
-          } yield GeoBrowseResult(parent, children.toList, Nil)
-        case (None, None, None)    =>
-          (districts concat sql" WHERE #$dScope ORDER BY x.name").as[GeoNode].map(cs => GeoBrowseResult(None, cs.toList, Nil))
-      }
-      db.run(q)
-    }
+  override def geographyBrowse(session: CSSession, r: GeoBrowseReq): Task[GeoBrowseResult] = {
+    val villagesInScope = Tables.Village.filter(_.id in mine(session))
+    val activeParcels   = Tables.LandParcel.filter(_.active)
 
-  /** None: all district outlines. A district: its outline + its mandals. A mandal: its outline + its villages.
-    * Feature properties: id, name, code, kind (district | mandal | village). */
-  override def geographyMap(session: CSSession, r: GeoMapReq): Task[Json] = {
-    def feature(kind: String, tol: Double) =
-      s"""json_build_object('type', 'Feature', 'properties', json_build_object('id', x.id, 'name', x.name, 'code', x.lgd_code, 'kind', '$kind'),
-                            'geometry', ST_AsGeoJSON(ST_SimplifyPreserveTopology(x.geom, $tol), 6)::json)"""
-    scope.villageIds(session).flatMap { vs =>
-      val inScope = s"v.id = ANY(${uuidArray(vs)})"
-      val all     = session.has("CS_EDIT_GEOGRAPHY")
-      val dScope  = if (all) "TRUE" else s"EXISTS (SELECT 1 FROM village v JOIN mandal m ON m.id = v.mandal_id WHERE m.district_id = x.id AND $inScope)"
-      val mScope  = if (all) "TRUE" else s"EXISTS (SELECT 1 FROM village v WHERE v.mandal_id = x.id AND $inScope)"
-      val query = (r.districtId, r.mandalId, r.villageId) match {
-        case (_, _, Some(v))       =>
-          sql"""SELECT coalesce(json_agg(f), '[]'::json)::text FROM (
-                  SELECT #${feature("village", 0.00001)} AS f FROM village x WHERE x.id = $v AND x.geom IS NOT NULL AND x.id = ANY(#${uuidArray(vs)})
-                  UNION ALL
-                  SELECT json_build_object('type', 'Feature',
-                           'properties', json_build_object('id', p.id, 'kind', 'parcel', 'code', p.survey_number,
-                                           'name', 'Sy.No ' || p.survey_number || CASE WHEN p.subdivision <> '' THEN '/' || p.subdivision ELSE '' END),
-                           'geometry', ST_AsGeoJSON(p.geom, 7)::json)
-                  FROM land_parcel p WHERE p.village_id = $v AND p.active AND p.geom IS NOT NULL AND p.village_id = ANY(#${uuidArray(vs)})) t""".as[String].head
-        case (_, Some(m), None)    =>
-          sql"""SELECT coalesce(json_agg(f), '[]'::json)::text FROM (
-                  SELECT #${feature("mandal", 0.0001)} AS f FROM mandal x WHERE x.id = $m AND x.geom IS NOT NULL AND #$mScope
-                  UNION ALL
-                  SELECT #${feature("village", 0.00002)} FROM village x
-                  WHERE x.mandal_id = $m AND x.geom IS NOT NULL AND x.id = ANY(#${uuidArray(vs)})) t""".as[String].head
-        case (Some(d), None, None) =>
-          sql"""SELECT coalesce(json_agg(f), '[]'::json)::text FROM (
-                  SELECT #${feature("district", 0.0003)} AS f FROM district x WHERE x.id = $d AND x.geom IS NOT NULL AND #$dScope
-                  UNION ALL
-                  SELECT #${feature("mandal", 0.0001)} FROM mandal x WHERE x.district_id = $d AND x.geom IS NOT NULL AND #$mScope) t""".as[String].head
-        case (None, None, None)    =>
-          sql"""SELECT coalesce(json_agg(f), '[]'::json)::text FROM (
-                  SELECT #${feature("district", 0.0005)} AS f FROM district x WHERE x.geom IS NOT NULL AND #$dScope) t""".as[String].head
-      }
-      db.run(query).map(s =>
-        Json.obj("type" -> Json.fromString("FeatureCollection"), "features" -> io.circe.parser.parse(s).getOrElse(Json.arr())),
-      )
+    def districts(q: Query[Tables.District, Tables.DistrictRow, Seq]): DBIO[Seq[GeoNode]] =
+      q.map { x =>
+        val vs = (villagesInScope join Tables.Mandal on (_.mandalId === _.id)).filter(_._2.districtId === x.id).map(_._1)
+        (x.id, x.lgdCode, x.name, x.nameTe, PostGis.areaHa(x.geom), x.geom.isDefined, x.boundarySource,
+          Tables.Mandal.filter(_.districtId === x.id).length, vs.length, vs.filter(_.geom.isDefined).length,
+          (activeParcels join vs on (_.villageId === _.id)).length, x.createdAt, x.updatedAt)
+      }.result.map(_.map { case (id, code, name, te, area, has, src, ms, vs, vb, ps, at, up) =>
+        GeoNode(id, "district", code, name, te, hectares1(area), has, src, Some(ms), Some(vs), Some(vb), Some(ps), at.toInstant, up.map(_.toInstant))
+      })
+
+    def mandals(q: Query[Tables.Mandal, Tables.MandalRow, Seq]): DBIO[Seq[GeoNode]] =
+      q.map { x =>
+        val vs = villagesInScope.filter(_.mandalId === x.id)
+        (x.id, x.lgdCode, x.name, x.nameTe, PostGis.areaHa(x.geom), x.geom.isDefined, x.boundarySource,
+          vs.length, vs.filter(_.geom.isDefined).length, (activeParcels join vs on (_.villageId === _.id)).length, x.createdAt, x.updatedAt)
+      }.result.map(_.map { case (id, code, name, te, area, has, src, vs, vb, ps, at, up) =>
+        GeoNode(id, "mandal", code, name, te, hectares1(area), has, src, None, Some(vs), Some(vb), Some(ps), at.toInstant, up.map(_.toInstant))
+      })
+
+    def villages(q: Query[Tables.Village, Tables.VillageRow, Seq]): DBIO[Seq[GeoNode]] =
+      q.map(x => (x.id, x.lgdCode, x.name, x.nameTe, PostGis.areaHa(x.geom), x.geom.isDefined,
+          activeParcels.filter(_.villageId === x.id).length, x.createdAt, x.updatedAt))
+        .result.map(_.map { case (id, code, name, te, area, has, ps, at, up) =>
+          GeoNode(id, "village", code, name, te, hectares1(area), has, Option.when(has)("UPLOADED"), None, None, None, Some(ps), at.toInstant,
+            up.map(_.toInstant))
+        })
+
+    val q: DBIO[GeoBrowseResult] = (r.districtId, r.mandalId, r.villageId) match {
+      case (_, _, Some(v))       =>
+        for {
+          parent  <- villages(villagesInScope.filter(_.id === v)).map(_.headOption)
+          parcels <- (for {
+                       lp <- activeParcels if lp.villageId === v
+                       vv <- villagesInScope if vv.id === lp.villageId
+                       ps <- Tables.DictParcelSource if ps.id === lp.dictParcelSourceId
+                       gs <- Tables.DictGeometryStatus if gs.id === lp.dictGeometryStatusId
+                     } yield (lp, ps.code, gs.code, lp.geom.pointOnSurface.within(vv.geom)))
+                       .map { case (lp, ps, gs, inside) =>
+                         (lp.id, lp.surveyNumber, lp.subdivision, lp.areaHa, lp.recordedAreaHa, ps, gs, inside, lp.sourceReference, lp.updatedAt)
+                       }.result
+        } yield GeoBrowseResult(parent, Nil,
+          parcels.toList
+            .sortBy { case (_, sy, sub, _, _, _, _, _, _, _) => (sy.length, sy, sub) }
+            .map { case (id, sy, sub, area, rec, ps, gs, inside, ref, up) => ParcelNode(id, sy, sub, area, rec, ps, gs, inside, ref, up.toInstant) })
+      case (_, Some(m), None)    =>
+        for {
+          parent   <- mandals(Tables.Mandal.filter(x => x.id === m && mandalVisible(session, x.id))).map(_.headOption)
+          children <- villages(villagesInScope.filter(_.mandalId === m).sortBy(_.name))
+        } yield GeoBrowseResult(parent, children.toList, Nil)
+      case (Some(d), None, None) =>
+        for {
+          parent   <- districts(Tables.District.filter(x => x.id === d && districtVisible(session, x.id))).map(_.headOption)
+          children <- mandals(Tables.Mandal.filter(x => x.districtId === d && mandalVisible(session, x.id)).sortBy(_.name))
+        } yield GeoBrowseResult(parent, children.toList, Nil)
+      case (None, None, None)    =>
+        districts(Tables.District.filter(x => districtVisible(session, x.id)).sortBy(_.name)).map(cs => GeoBrowseResult(None, cs.toList, Nil))
     }
+    db.run(q)
   }
 
-  private given GetResult[GeoSearchHit] = GetResult { r =>
-    GeoSearchHit(r.nextString(), UUID.fromString(r.nextString()), r.nextStringOption(), r.nextString(), r.nextStringOption(), r.nextString(),
-      r.nextStringOption().map(UUID.fromString), r.nextStringOption().map(UUID.fromString))
+  /** None: all district outlines. A district: its outline + its mandals. A mandal: its outline + its villages.
+    * Feature properties: id, name, code, kind (district | mandal | village | parcel). Outlines are simplified per zoom level. */
+  override def geographyMap(session: CSSession, r: GeoMapReq): Task[Json] = {
+    type Shape = (UUID, String, Option[String], Option[String]) // id, name, code, GeoJSON geometry
+    def outlines(rows: DBIO[Seq[Shape]], kind: String): DBIO[Seq[Json]] =
+      rows.map(_.map { case (id, name, code, geometry) =>
+        Json.obj(
+          "type" -> Json.fromString("Feature"),
+          "properties" -> Json.obj("id" -> Json.fromString(id.toString), "name" -> Json.fromString(name),
+            "code" -> code.fold(Json.Null)(Json.fromString), "kind" -> Json.fromString(kind)),
+          "geometry" -> geometry.flatMap(io.circe.parser.parse(_).toOption).getOrElse(Json.Null),
+        )
+      })
+    def districts(q: Query[Tables.District, Tables.DistrictRow, Seq], tol: Float) =
+      outlines(q.filter(_.geom.isDefined).map(x => (x.id, x.name, x.lgdCode, x.geom.simplifyPreserveTopology(tol).asGeoJSON(6))).result, "district")
+    def mandals(q: Query[Tables.Mandal, Tables.MandalRow, Seq], tol: Float) =
+      outlines(q.filter(_.geom.isDefined).map(x => (x.id, x.name, x.lgdCode, x.geom.simplifyPreserveTopology(tol).asGeoJSON(6))).result, "mandal")
+    def villages(q: Query[Tables.Village, Tables.VillageRow, Seq], tol: Float) =
+      outlines(q.filter(_.geom.isDefined).map(x => (x.id, x.name, x.lgdCode, x.geom.simplifyPreserveTopology(tol).asGeoJSON(6))).result, "village")
+    val inScope = Tables.Village.filter(_.id in mine(session))
+
+    val features: DBIO[Seq[Json]] = (r.districtId, r.mandalId, r.villageId) match {
+      case (_, _, Some(v))       =>
+        val parcels = Tables.LandParcel.filter(p => p.villageId === v && p.active && p.geom.isDefined && (p.villageId in inScope.map(_.id)))
+          .map(p => (p.id, p.surveyNumber, p.subdivision, p.geom.asGeoJSON(7))).result
+          .map(_.map { case (id, sy, sub, g) => (id, "Sy.No " + sy + (if (sub.nonEmpty) "/" + sub else ""), Some(sy), g) })
+        for { a <- villages(inScope.filter(_.id === v), 0.00001f); b <- outlines(parcels, "parcel") } yield a ++ b
+      case (_, Some(m), None)    =>
+        for {
+          a <- mandals(Tables.Mandal.filter(x => x.id === m && mandalVisible(session, x.id)), 0.0001f)
+          b <- villages(inScope.filter(_.mandalId === m), 0.00002f)
+        } yield a ++ b
+      case (Some(d), None, None) =>
+        for {
+          a <- districts(Tables.District.filter(x => x.id === d && districtVisible(session, x.id)), 0.0003f)
+          b <- mandals(Tables.Mandal.filter(x => x.districtId === d && mandalVisible(session, x.id)), 0.0001f)
+        } yield a ++ b
+      case (None, None, None)    =>
+        districts(Tables.District.filter(x => districtVisible(session, x.id)), 0.0005f)
+    }
+    db.run(features).map(fs => Json.obj("type" -> Json.fromString("FeatureCollection"), "features" -> Json.fromValues(fs)))
   }
 
   override def geographySearch(session: CSSession, r: GeoSearchReq): Task[List[GeoSearchHit]] = {
     val q = r.query.trim
     if (q.length < 2) ZIO.succeed(Nil)
-    else
-      scope.villageIds(session).flatMap { vs =>
-        val all    = session.has("CS_EDIT_GEOGRAPHY")
-        val inV    = s"vv.id = ANY(${uuidArray(vs)})"
-        val dScope = if (all) "TRUE" else s"EXISTS (SELECT 1 FROM village vv JOIN mandal mm ON mm.id = vv.mandal_id WHERE mm.district_id = d.id AND $inV)"
-        val mScope = if (all) "TRUE" else s"EXISTS (SELECT 1 FROM village vv WHERE vv.mandal_id = m.id AND $inV)"
-        val like = s"%${q.toLowerCase.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")}%"
-        db.run(
-          sql"""SELECT * FROM (
-                  SELECT 'district' AS level, d.id, d.lgd_code, d.name, d.name_te, 'Telangana' AS path, NULL::text, NULL::text, 1 AS ord
-                  FROM district d WHERE (lower(d.name) LIKE $like OR d.lgd_code = $q OR d.name_te LIKE $like) AND #$dScope
-                  UNION ALL
-                  SELECT 'mandal', m.id, m.lgd_code, m.name, m.name_te, d.name, d.id::text, NULL::text, 2
-                  FROM mandal m JOIN district d ON d.id = m.district_id
-                  WHERE (lower(m.name) LIKE $like OR m.lgd_code = $q OR m.name_te LIKE $like) AND #$mScope
-                  UNION ALL
-                  SELECT 'village', v.id, v.lgd_code, v.name, v.name_te, d.name || ' › ' || m.name, d.id::text, m.id::text, 3
-                  FROM village v JOIN mandal m ON m.id = v.mandal_id JOIN district d ON d.id = m.district_id
-                  WHERE (lower(v.name) LIKE $like OR v.lgd_code = $q OR v.name_te LIKE $like) AND v.id = ANY(#${uuidArray(vs)})
-                ) t ORDER BY ord, name LIMIT 40""".as[(String, String, Option[String], String, Option[String], String, Option[String], Option[String], Int)],
-        ).map(_.toList.map { case (l, id, c, n, te, p, d, m, _) =>
-          GeoSearchHit(l, UUID.fromString(id), c, n, te, p, d.map(UUID.fromString), m.map(UUID.fromString))
-        })
-      }
+    else {
+      val like = s"%${q.toLowerCase.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")}%"
+      db.run(for {
+        ds <- Tables.District
+                .filter(d => (d.name.toLowerCase.like(like) || d.lgdCode === q || d.nameTe.like(like)) && districtVisible(session, d.id))
+                .sortBy(_.name).take(40).result
+        ms <- (Tables.Mandal join Tables.District on (_.districtId === _.id))
+                .filter { case (m, _) => (m.name.toLowerCase.like(like) || m.lgdCode === q || m.nameTe.like(like)) && mandalVisible(session, m.id) }
+                .sortBy(_._1.name).take(40).result
+        vs <- (Tables.Village.filter(_.id in mine(session)) join Tables.Mandal on (_.mandalId === _.id) join Tables.District on (_._2.districtId === _.id))
+                .filter { case ((v, _), _) => v.name.toLowerCase.like(like) || v.lgdCode === q || v.nameTe.like(like) }
+                .sortBy(_._1._1.name).take(40).result
+      } yield {
+        ds.map(d => GeoSearchHit("district", d.id, d.lgdCode, d.name, d.nameTe, "Telangana", None, None)) ++
+          ms.map { case (m, d) => GeoSearchHit("mandal", m.id, m.lgdCode, m.name, m.nameTe, d.name, Some(d.id), None) } ++
+          vs.map { case ((v, m), d) => GeoSearchHit("village", v.id, v.lgdCode, v.name, v.nameTe, d.name + " › " + m.name, Some(d.id), Some(m.id)) }
+      }.take(40).toList)
+    }
   }
 
   override def logGeographyFile(session: CSSession, r: GeoFileLog): Task[Unit] =
@@ -297,22 +303,7 @@ final case class InsightRepositoryImpl(db: Db, scope: ScopeRepository, audit: Au
     ))).unit
 
   override def geographyImportHistory(session: CSSession): Task[List[GeoFileImport]] =
-    db.run(
-      sql"""SELECT a.occurred_at, u.username, p.full_name, a.detail::text
-            FROM audit_log a LEFT JOIN user_role u ON u.id = a.actor_id LEFT JOIN person p ON p.id = u.person_id
-            WHERE a.action = 'GEOGRAPHY_FILE_IMPORTED' ORDER BY a.occurred_at DESC LIMIT 200"""
-        .as[(Timestamp, Option[String], Option[String], String)],
-    ).map(_.toList.map { case (at, user, name, d) =>
-      val j = io.circe.parser.parse(d).getOrElse(Json.obj()).hcursor
-      GeoFileImport(
-        occurredAt = at.toInstant, username = user, fullName = name,
-        level = j.get[String]("level").getOrElse(""), fileName = j.get[String]("fileName").getOrElse(""),
-        format = j.get[String]("format").getOrElse(""), rowsRead = j.get[Int]("rowsRead").getOrElse(0),
-        imported = j.get[Int]("imported").getOrElse(0), skipped = j.get[Int]("skipped").getOrElse(0),
-        withBoundary = j.get[Int]("withBoundary").getOrElse(0), outcome = j.get[String]("outcome").getOrElse(""),
-        problems = j.get[List[String]]("problems").getOrElse(Nil),
-      )
-    })
+    db.run(AuditRepository.fileImports("GEOGRAPHY_FILE_IMPORTED")).map(_.toList)
 
   // ---------------------------------------------------------------- parcels
   override def importParcels(session: CSSession, rows: List[ParcelImportRow]): Task[ParcelImportResult] =
@@ -343,31 +334,37 @@ final case class InsightRepositoryImpl(db: Db, scope: ScopeRepository, audit: Au
                    statusMissing <- Dict.id(Dict.GeometryStatus, "MISSING")
                    res           <- DBIO.sequence(ok.map { p =>
                                       val vid = villages(p.villageCode)
-                                      val gj  = p.geojson.filterNot(_.isNull).map(_.noSpaces)
+                                      val gj  = p.geojson.filterNot(_.isNull)
                                       val ver = p.sourceVersion.getOrElse("v1")
+                                      val sub = p.subdivision.getOrElse("")
                                       for {
                                         src   <- Dict.id(Dict.ParcelSource, p.sourceCode)
-                                        valid <- gj.fold(DBIO.successful(true): DBIO[Boolean])(g =>
-                                                   sql"SELECT ST_IsValid(ST_SetSRID(ST_GeomFromGeoJSON($g), 4326))".as[Boolean].head)
+                                        valid <- gj.fold(DBIO.successful(true))(PostGis.isValid)
+                                        geom  <- PostGis.polygons(gj)
                                         // Only an authorised cadastral boundary is "VALID"; research / survey boundaries stay UNVERIFIED.
                                         status = if (gj.isEmpty) statusMissing else if (valid && p.sourceCode == "OFFICIAL") statusValid else statusUnver
-                                        row  <- sql"""INSERT INTO land_parcel (village_id, survey_number, subdivision, geom, recorded_area_ha,
-                                                         dict_parcel_source_id, dict_geometry_status_id, source_reference, source_version)
-                                                      VALUES ($vid, ${p.surveyNumber}, ${p.subdivision.getOrElse("")},
-                                                         ST_Multi(ST_CollectionExtract(ST_MakeValid(ST_SetSRID(ST_GeomFromGeoJSON($gj), 4326)), 3)),
-                                                         ${p.recordedAreaHa}, $src, $status, ${p.sourceReference}, $ver)
-                                                      ON CONFLICT (village_id, survey_number, subdivision, source_version) DO UPDATE SET
-                                                         geom = coalesce(excluded.geom, land_parcel.geom),
-                                                         recorded_area_ha = coalesce(excluded.recorded_area_ha, land_parcel.recorded_area_ha),
-                                                         dict_parcel_source_id = excluded.dict_parcel_source_id,
-                                                         dict_geometry_status_id = CASE WHEN excluded.geom IS NULL AND land_parcel.geom IS NOT NULL
-                                                                                        THEN land_parcel.dict_geometry_status_id
-                                                                                        ELSE excluded.dict_geometry_status_id END,
-                                                         source_reference = excluded.source_reference, active = true, updated_at = now()
-                                                      RETURNING id, (xmax = 0),
-                                                         ST_Within(ST_PointOnSurface(geom), (SELECT geom FROM village WHERE id = $vid))"""
-                                                  .as[(UUID, Boolean, Option[Boolean])].head
-                                      } yield (p.sourceReference, row._1, row._2, row._3.contains(false), !valid, gj.isEmpty)
+                                        same   = Tables.LandParcel.filter(x => x.villageId === vid && x.surveyNumber === p.surveyNumber &&
+                                                   x.subdivision === sub && x.sourceVersion === ver)
+                                        old   <- same.map(x => (x.id, x.geom.isDefined, x.recordedAreaHa, x.dictGeometryStatusId)).result.headOption
+                                        id    <- old match {
+                                                   case Some((id, hadGeom, rec, oldStatus)) =>
+                                                     // A file without a boundary keeps the stored one and its status.
+                                                     val q = Tables.LandParcel.filter(_.id === id)
+                                                     for {
+                                                       _ <- q.map(x => (x.recordedAreaHa, x.dictParcelSourceId, x.dictGeometryStatusId, x.sourceReference, x.active, x.updatedAt))
+                                                              .update((p.recordedAreaHa.orElse(rec), src, if (geom.isEmpty && hadGeom) oldStatus else status,
+                                                                Some(p.sourceReference), true, now()))
+                                                       _ <- geom.fold(DBIO.successful(0))(g => q.map(_.geom).update(Some(g)))
+                                                     } yield id
+                                                   case None                                =>
+                                                     val id = UUID.randomUUID()
+                                                     (Tables.LandParcel += Tables.LandParcelRow(id, vid, p.surveyNumber, sub, geom, None, p.recordedAreaHa, src,
+                                                       status, Some(p.sourceReference), ver, now(), None, active = true, createdAt = now(), updatedAt = now()))
+                                                       .map(_ => id)
+                                                 }
+                                        inside <- (Tables.LandParcel.filter(_.id === id) join Tables.Village on (_.villageId === _.id))
+                                                    .map { case (lp, v) => lp.geom.pointOnSurface.within(v.geom) }.result.head
+                                      } yield (p.sourceReference, id, old.isEmpty, inside.contains(false), !valid, gj.isEmpty)
                                     })
                    _             <- audit.action(session, "PARCEL_IMPORT", "land_parcel", None,
                                       Json.obj("rows" -> Json.fromInt(rows.size), "skipped" -> Json.fromInt(skipped.size),
@@ -384,6 +381,7 @@ final case class InsightRepositoryImpl(db: Db, scope: ScopeRepository, audit: Au
     )
 
   // ---------------------------------------------------------------- official statistics
+  /** One row per season type, year, district, mandal and crop name: a re-import replaces the numbers. */
   override def importOfficialAreas(session: CSSession, rows: List[OfficialAreaRow]): Task[ImportCount] =
     for {
       _ <- limit(rows)
@@ -392,19 +390,26 @@ final case class InsightRepositoryImpl(db: Db, scope: ScopeRepository, audit: Au
                .when(r.actualAreaHa.exists(_ < 0) || r.normalAreaHa.exists(_ < 0)),
            )
       n <- db.tx(for {
-             n <- DBIO.sequence(rows.map { r =>
-                    sqlu"""INSERT INTO official_crop_area (dict_season_type_id, agri_year, district_id, mandal_id, district_name, mandal_name,
-                                                           crop_name, dict_crop_id, normal_area_ha, actual_area_ha, source, source_url)
-                           SELECT st.id, ${r.agriYear}, (SELECT id FROM district WHERE lgd_code = ${r.districtCode}),
-                                  (SELECT id FROM mandal WHERE lgd_code = ${r.mandalCode}), ${r.districtName}, ${r.mandalName}, ${r.cropName},
-                                  (SELECT id FROM dict_crop WHERE code = ${r.cropCode}), ${r.normalAreaHa}, ${r.actualAreaHa}, ${r.source}, ${r.sourceUrl}
-                           FROM dict_season_type st WHERE st.code = ${r.seasonTypeCode}
-                           ON CONFLICT (dict_season_type_id, agri_year, district_name, mandal_name, crop_name) DO UPDATE SET
-                             district_id = excluded.district_id, mandal_id = excluded.mandal_id, dict_crop_id = excluded.dict_crop_id,
-                             normal_area_ha = excluded.normal_area_ha, actual_area_ha = excluded.actual_area_ha,
-                             source = excluded.source, source_url = excluded.source_url, imported_at = now()"""
-                  })
-             _ <- audit.action(session, "OFFICIAL_AREA_IMPORT", "official_crop_area", None, Json.fromInt(n.sum))
+             types     <- Tables.DictSeasonType.map(t => (t.code, t.id)).result.map(_.toMap)
+             districts <- Tables.District.filter(_.lgdCode inSet rows.flatMap(_.districtCode)).map(d => (d.lgdCode, d.id)).result
+                            .map(_.collect { case (Some(c), id) => c -> id }.toMap)
+             mandals   <- Tables.Mandal.filter(_.lgdCode inSet rows.flatMap(_.mandalCode)).map(m => (m.lgdCode, m.id)).result
+                            .map(_.collect { case (Some(c), id) => c -> id }.toMap)
+             crops     <- Tables.DictCrop.filter(_.code inSet rows.flatMap(_.cropCode)).map(c => (c.code, c.id)).result.map(_.toMap)
+             n         <- DBIO.sequence(rows.map { r =>
+                            types.get(r.seasonTypeCode).fold(DBIO.successful(0)) { typeId =>
+                              val row  = Tables.OfficialCropAreaRow(UUID.randomUUID(), typeId, r.agriYear, r.districtCode.flatMap(districts.get),
+                                r.mandalCode.flatMap(mandals.get), r.districtName, r.mandalName, r.cropName, r.cropCode.flatMap(crops.get),
+                                r.normalAreaHa, r.actualAreaHa, r.source, r.sourceUrl, now())
+                              val same = Tables.OfficialCropArea.filter(o => o.dictSeasonTypeId === typeId && o.agriYear === r.agriYear &&
+                                o.districtName === r.districtName && o.mandalName === r.mandalName && o.cropName === r.cropName)
+                              same.map(_.id).result.headOption.flatMap {
+                                case Some(id) => same.update(row.copy(id = id))
+                                case None     => Tables.OfficialCropArea += row
+                              }
+                            }
+                          })
+             _         <- audit.action(session, "OFFICIAL_AREA_IMPORT", "official_crop_area", None, Json.fromInt(n.sum))
            } yield n.sum)
       _ <- ZIO.fail(CSError.Validation("Unknown season type code", Some("seasonTypeCode"))).when(n != rows.size)
     } yield ImportCount(n)
@@ -423,56 +428,38 @@ final case class InsightRepositoryImpl(db: Db, scope: ScopeRepository, audit: Au
                 }
       runId   = UUID.randomUUID()
       n      <- db.tx(for {
-                  n <- DBIO.sequence(r.rows.map { x =>
-                         val week = x.harvestWeek.map(Date.valueOf)
-                         sqlu"""INSERT INTO area_estimate (season_id, mandal_id, dict_crop_id, harvest_week, estimated_ha, cells_total,
-                                                          cells_insufficient, cell_size_m, method, model_version_id, run_id, job_id)
-                                SELECT ${r.seasonId}, $mandal, c.id, $week, ${x.estimatedHa}, ${r.cellsTotal}, ${r.cellsInsufficient},
-                                       ${r.cellSizeM}, ${r.method}, $model, $runId, ${r.jobId}
-                                FROM dict_crop c WHERE c.code = ${x.cropCode}"""
-                       })
-                  _ <- audit.action(session, "AREA_ESTIMATE_WRITE", "mandal", Some(mandal), Json.obj("run" -> Json.fromString(runId.toString)))
-                } yield n.sum)
+                  crops <- Tables.DictCrop.filter(_.code inSet r.rows.map(_.cropCode)).map(c => (c.code, c.id)).result.map(_.toMap)
+                  known  = r.rows.flatMap(x => crops.get(x.cropCode).map(x -> _))
+                  _     <- Tables.AreaEstimate ++= known.map { case (x, crop) =>
+                             Tables.AreaEstimateRow(UUID.randomUUID(), r.seasonId, mandal, crop, x.harvestWeek.map(Date.valueOf), x.estimatedHa,
+                               Some(r.cellsTotal), Some(r.cellsInsufficient), Some(r.cellSizeM), r.method, model, runId, r.jobId, now())
+                           }
+                  _     <- audit.action(session, "AREA_ESTIMATE_WRITE", "mandal", Some(mandal), Json.obj("run" -> Json.fromString(runId.toString)))
+                } yield known.size)
       _      <- ZIO.fail(CSError.Validation("Unknown crop code in rows", Some("cropCode"))).when(n != r.rows.size)
     } yield AreaEstimateResult(runId, n)
 
   /** Mandals the caller may see: those containing at least one village in scope. */
-  private def mandalScope(session: CSSession): Task[String] =
-    scope.villageIds(session).map(v => s"mandal_id IN (SELECT DISTINCT mandal_id FROM village WHERE id = ANY(${uuidArray(v)}))")
-
-  private given GetResult[AreaComparison] = GetResult { r =>
-    AreaComparison(
-      seasonId = UUID.fromString(r.nextString()),
-      mandalId = UUID.fromString(r.nextString()),
-      mandalName = r.nextString(),
-      districtName = r.nextString(),
-      cropCode = r.nextString(),
-      estimatedHa = r.nextBigDecimal(),
-      officialHa = r.nextBigDecimalOption(),
-      officialNormalHa = r.nextBigDecimalOption(),
-      diffPct = r.nextBigDecimalOption(),
-      officialSource = r.nextStringOption(),
-      cellsTotal = r.nextIntOption(),
-      cellsInsufficient = r.nextIntOption(),
-      cellSizeM = r.nextIntOption(),
-      method = r.nextString(),
-      model = r.nextStringOption(),
-      modelIsExperimental = r.nextBoolean(),
-      createdAt = r.nextTimestamp().toInstant,
-    )
-  }
+  private def mandalsInScope(session: CSSession) = Tables.Village.filter(_.id in mine(session)).map(_.mandalId)
 
   override def areaComparison(session: CSSession, req: AreaComparisonReq): Task[List[AreaComparison]] =
-    mandalScope(session).flatMap { inScope =>
-      val season = req.seasonId.fold("TRUE")(s => s"season_id = '$s'")
-      db.run(
-        sql"""SELECT season_id, mandal_id, mandal_name, district_name, crop_code, estimated_ha, official_ha, official_normal_ha, diff_pct,
-                     official_source, cells_total, cells_insufficient, cell_size_m, method, model, model_is_experimental, created_at
-              FROM v_area_comparison WHERE #$inScope AND #$season ORDER BY district_name, mandal_name, estimated_ha DESC""".as[AreaComparison],
-      ).map(_.toList)
-    }
+    db.run(
+      Tables.VAreaComparison.filter(_.mandalId in mandalsInScope(session))
+        .filterOpt(req.seasonId)(_.seasonId === _)
+        .sortBy(a => (a.districtName, a.mandalName, a.estimatedHa.desc))
+        .result,
+    ).map(_.toList.collect { case a if a.seasonId.isDefined && a.mandalId.isDefined =>
+      AreaComparison(
+        seasonId = a.seasonId.get, mandalId = a.mandalId.get, mandalName = a.mandalName.getOrElse(""), districtName = a.districtName.getOrElse(""),
+        cropCode = a.cropCode.getOrElse(""), estimatedHa = a.estimatedHa.getOrElse(BigDecimal(0)), officialHa = a.officialHa,
+        officialNormalHa = a.officialNormalHa, diffPct = a.diffPct, officialSource = a.officialSource, cellsTotal = a.cellsTotal,
+        cellsInsufficient = a.cellsInsufficient, cellSizeM = a.cellSizeM, method = a.method.getOrElse(""), model = a.model,
+        modelIsExperimental = a.modelIsExperimental.getOrElse(false), createdAt = a.createdAt.fold(Instant.EPOCH)(_.toInstant),
+      )
+    })
 
   // ---------------------------------------------------------------- insurance
+  /** One row per policy reference: a re-import updates crop, area, sum insured and date. */
   override def importInsurance(session: CSSession, rows: List[InsuranceImportRow]): Task[ImportCount] =
     for {
       _ <- limit(rows)
@@ -482,143 +469,124 @@ final case class InsightRepositoryImpl(db: Db, scope: ScopeRepository, audit: Au
       ok   <- db.run(Tables.LandParcel.filter(p => p.id.inSet(rows.map(_.parcelId).toSet) && p.villageId.inSet(mine)).length.result)
       _    <- ZIO.fail(CSError.OutOfScope("Parcel")).when(ok != rows.map(_.parcelId).distinct.size)
       n    <- db.tx(for {
-                n <- DBIO.sequence(rows.map { r =>
-                       val on = Date.valueOf(r.declaredOn)
-                       sqlu"""INSERT INTO insurance_declaration (season_id, parcel_id, scheme, external_ref, insured_name, dict_crop_id,
-                                                                insured_area_ha, sum_insured, declared_on, source, is_simulated)
-                              SELECT ${r.seasonId}, ${r.parcelId}, ${r.scheme}, ${r.externalRef}, ${r.insuredName}, c.id, ${r.insuredAreaHa},
-                                     ${r.sumInsured}, $on, ${r.source}, ${r.isSimulated}
-                              FROM dict_crop c WHERE c.code = ${r.cropCode}
-                              ON CONFLICT (external_ref) DO UPDATE SET dict_crop_id = excluded.dict_crop_id, insured_area_ha = excluded.insured_area_ha,
-                                     sum_insured = excluded.sum_insured, declared_on = excluded.declared_on, imported_at = now()"""
-                     })
-                _ <- audit.action(session, "INSURANCE_IMPORT", "insurance_declaration", None,
-                       Json.obj("rows" -> Json.fromInt(n.sum), "simulated" -> Json.fromBoolean(rows.exists(_.isSimulated))))
+                crops <- Tables.DictCrop.filter(_.code inSet rows.map(_.cropCode)).map(c => (c.code, c.id)).result.map(_.toMap)
+                n     <- DBIO.sequence(rows.map { r =>
+                           crops.get(r.cropCode).fold(DBIO.successful(0)) { crop =>
+                             val on   = Date.valueOf(r.declaredOn)
+                             val same = Tables.InsuranceDeclaration.filter(_.externalRef === r.externalRef)
+                             same.exists.result.flatMap {
+                               case true  => same.map(d => (d.dictCropId, d.insuredAreaHa, d.sumInsured, d.declaredOn, d.importedAt))
+                                               .update((crop, r.insuredAreaHa, r.sumInsured, on, now()))
+                               case false => Tables.InsuranceDeclaration += Tables.InsuranceDeclarationRow(UUID.randomUUID(), r.seasonId, r.parcelId,
+                                               r.scheme, r.externalRef, r.insuredName, crop, r.insuredAreaHa, r.sumInsured, on, r.source, r.isSimulated, now())
+                             }
+                           }
+                         })
+                _     <- audit.action(session, "INSURANCE_IMPORT", "insurance_declaration", None,
+                           Json.obj("rows" -> Json.fromInt(n.sum), "simulated" -> Json.fromBoolean(rows.exists(_.isSimulated))))
               } yield n.sum)
       _    <- ZIO.fail(CSError.Validation("Unknown crop code", Some("cropCode"))).when(n != rows.size)
     } yield ImportCount(n)
 
-  private given GetResult[InsuranceCheckRow] = GetResult { r =>
-    InsuranceCheckRow(
-      id = UUID.fromString(r.nextString()),
-      parcelId = UUID.fromString(r.nextString()),
-      scheme = r.nextString(),
-      externalRef = r.nextString(),
-      insuredName = r.nextStringOption(),
-      declaredCropCode = r.nextString(),
-      insuredAreaHa = r.nextBigDecimal(),
-      sumInsured = r.nextBigDecimalOption(),
-      declaredOn = r.nextDate().toLocalDate,
-      source = r.nextString(),
-      isSimulated = r.nextBoolean(),
-      villageId = UUID.fromString(r.nextString()),
-      villageName = r.nextString(),
-      mandalName = r.nextString(),
-      surveyNumber = r.nextString(),
-      parcelAreaHa = r.nextBigDecimalOption(),
-      registerCropCode = r.nextStringOption(),
-      registerStatus = r.nextStringOption(),
-      predictedCropCode = r.nextStringOption(),
-      predictionStatusCode = r.nextStringOption(),
-      predictedConfidence = r.nextBigDecimalOption(),
-      openTaskCount = r.nextLongOption().getOrElse(0L),
-      cropCheck = r.nextString(),
-      areaCheck = r.nextString(),
-    )
-  }
-
-  private val CheckCode = "[A-Z_]{1,30}"
-
   override def insuranceCheck(session: CSSession, req: InsuranceCheckReq): Task[InsuranceCheckResult] =
     for {
-      _       <- ZIO.fail(CSError.Validation("Invalid check code")).when((req.cropCheck ++ req.areaCheck).exists(!_.matches(CheckCode)))
-      mine    <- scope.villageIds(session)
-      base     = s"season_id = '${req.seasonId}' AND village_id = ANY(${uuidArray(req.villageId.fold(mine)(v => mine.filter(_ == v)))})"
-      filter   = base + req.cropCheck.fold("")(c => s" AND crop_check = '$c'") + req.areaCheck.fold("")(a => s" AND area_check = '$a'")
-      rows    <- db.run(
-                   sql"""SELECT id, parcel_id, scheme, external_ref, insured_name, declared_crop_code, insured_area_ha, sum_insured, declared_on,
-                                source, is_simulated, village_id, village_name, mandal_name, survey_number, parcel_area_ha, register_crop_code,
-                                register_status, predicted_crop_code, prediction_status_code, predicted_confidence, open_task_count, crop_check, area_check
-                         FROM v_insurance_check WHERE #$filter
-                         ORDER BY CASE crop_check WHEN 'VERIFIED_MISMATCH' THEN 0 WHEN 'NO_CROP_SIGNAL' THEN 1 WHEN 'SATELLITE_MISMATCH' THEN 2 ELSE 3 END,
-                                  CASE area_check WHEN 'EXCEEDS_PARCEL' THEN 0 ELSE 1 END, external_ref
-                         LIMIT 2000""".as[InsuranceCheckRow],
-                 )
-      byCrop  <- db.run(sql"SELECT crop_check, count(*) FROM v_insurance_check WHERE #$base GROUP BY 1".as[(String, Long)])
-      byArea  <- db.run(sql"SELECT area_check, count(*) FROM v_insurance_check WHERE #$base GROUP BY 1".as[(String, Long)])
-    } yield InsuranceCheckResult(rows.toList, byCrop.toMap, byArea.toMap, byCrop.map(_._2).sum)
+      mine   <- scope.villageIds(session)
+      base    = Tables.VInsuranceCheck.filter(c => c.seasonId === req.seasonId && c.villageId.inSet(req.villageId.fold(mine)(v => mine.filter(_ == v))))
+      // Most serious first: a field officer saw another crop, then no crop at all, then the satellite disagrees.
+      rows   <- db.run(
+                  base.filterOpt(req.cropCheck)(_.cropCheck === _).filterOpt(req.areaCheck)(_.areaCheck === _)
+                    .sortBy { c =>
+                      val crop = c.cropCheck.getOrElse("")
+                      (Case.If(crop === "VERIFIED_MISMATCH").Then(0).If(crop === "NO_CROP_SIGNAL").Then(1)
+                         .If(crop === "SATELLITE_MISMATCH").Then(2).Else(3),
+                       Case.If(c.areaCheck.getOrElse("") === "EXCEEDS_PARCEL").Then(0).Else(1),
+                       c.externalRef)
+                    }
+                    .take(2000).result,
+                )
+      byCrop <- db.run(base.groupBy(_.cropCheck).map { case (c, g) => (c, g.length) }.result)
+      byArea <- db.run(base.groupBy(_.areaCheck).map { case (c, g) => (c, g.length) }.result)
+    } yield {
+      def counts(xs: Seq[(Option[String], Int)]) = xs.collect { case (Some(c), n) => c -> n.toLong }.toMap
+      InsuranceCheckResult(
+        rows.toList.map { c =>
+          InsuranceCheckRow(
+            id = c.id.get, parcelId = c.parcelId.get, scheme = c.scheme.getOrElse(""), externalRef = c.externalRef.getOrElse(""),
+            insuredName = c.insuredName, declaredCropCode = c.declaredCropCode.getOrElse(""), insuredAreaHa = c.insuredAreaHa.getOrElse(BigDecimal(0)),
+            sumInsured = c.sumInsured, declaredOn = c.declaredOn.map(_.toLocalDate).getOrElse(LocalDate.EPOCH), source = c.source.getOrElse(""),
+            isSimulated = c.isSimulated.getOrElse(false), villageId = c.villageId.get, villageName = c.villageName.getOrElse(""),
+            mandalName = c.mandalName.getOrElse(""), surveyNumber = c.surveyNumber.getOrElse(""), parcelAreaHa = c.parcelAreaHa,
+            registerCropCode = c.registerCropCode, registerStatus = c.registerStatus, predictedCropCode = c.predictedCropCode,
+            predictionStatusCode = c.predictionStatusCode, predictedConfidence = c.predictedConfidence,
+            openTaskCount = c.openTaskCount.getOrElse(0L), cropCheck = c.cropCheck.getOrElse(""), areaCheck = c.areaCheck.getOrElse(""),
+          )
+        },
+        counts(byCrop), counts(byArea), byCrop.map(_._2.toLong).sum,
+      )
+    }
 
   // ---------------------------------------------------------------- procurement
-  private given GetResult[ProcurementRow] = GetResult { r =>
-    ProcurementRow(
-      basis = r.nextString(),
-      districtName = r.nextString(),
-      mandalId = UUID.fromString(r.nextString()),
-      mandalName = r.nextString(),
-      cropCode = r.nextString(),
-      produce = r.nextString(),
-      harvestWeek = r.nextDateOption().map(_.toLocalDate),
-      areaHa = r.nextBigDecimal(),
-      tonnes = r.nextBigDecimal(),
-      yieldTPerHa = r.nextBigDecimal(),
-      yieldIsAssumption = r.nextBoolean(),
-      calendarAreaHa = r.nextBigDecimalOption().getOrElse(BigDecimal(0)),
-    )
-  }
-
-  /** Expected arrivals = area x yield norm, bucketed by the ISO week harvest is expected.
-    * Mandals with a wall-to-wall satellite estimate use it; elsewhere parcels contribute their register crop
-    * (verified) or, failing that, their predicted crop - each row says which basis it uses. */
-  override def procurement(session: CSSession, req: ProcurementReq): Task[List[ProcurementRow]] =
+  /** Expected arrivals = area x yield norm, bucketed by the ISO week (Monday) harvest is expected.
+    * Mandals with a wall-to-wall satellite estimate use it (latest run); elsewhere parcels contribute their register crop
+    * (verified) or, failing that, their predicted crop - each row says which basis it uses. A satellite harvest date
+    * outside the crop's normal window, or none at all, is replaced by the crop calendar's typical day
+    * (crop_yield_norm.harvest_*_day, days after the season start). */
+  override def procurement(session: CSSession, req: ProcurementReq): Task[List[ProcurementRow]] = {
+    val two = BigDecimal.RoundingMode.HALF_UP
     for {
-      _       <- ZIO.fail(CSError.Validation("Invalid crop code", Some("cropCode"))).when(req.cropCode.exists(!_.matches("[A-Z_]{1,30}")))
-      mine    <- scope.villageIds(session)
-      villages = uuidArray(mine)
-      crop     = req.cropCode.fold("TRUE")(c => s"crop_code = '$c'")
-      s        = s"'${req.seasonId}'::uuid"
-      rows    <- db.run(
-                   sql"""WITH season AS (SELECT * FROM crop_season WHERE id = #$s),
-                         latest AS (SELECT DISTINCT ON (mandal_id) mandal_id, run_id FROM area_estimate
-                                    WHERE season_id = #$s ORDER BY mandal_id, created_at DESC),
-                         est AS (SELECT 'AREA_ESTIMATE'::text AS basis, a.mandal_id, c.code AS crop_code, a.harvest_week AS harvest_date, a.estimated_ha AS area_ha
-                                 FROM area_estimate a JOIN latest l ON l.run_id = a.run_id JOIN dict_crop c ON c.id = a.dict_crop_id
-                                 WHERE a.harvest_week IS NOT NULL
-                                   AND a.mandal_id IN (SELECT DISTINCT mandal_id FROM village WHERE id = ANY(#$villages))),
-                         parcels AS (SELECT CASE WHEN st.register_crop_code IS NOT NULL THEN 'REGISTER' ELSE 'MODEL' END AS basis,
-                                            st.mandal_id,
-                                            coalesce(st.register_crop_code,
-                                                     CASE WHEN lp.status_code IN ('PREDICTED', 'PROVISIONAL') THEN lp.crop_code END) AS crop_code,
-                                            lp.expected_harvest_date AS harvest_date,
-                                            st.area_ha
-                                     FROM v_parcel_season_status st
-                                              LEFT JOIN v_latest_prediction lp ON lp.parcel_id = st.parcel_id AND lp.season_id = st.season_id
-                                     WHERE st.season_id = #$s AND st.village_id = ANY(#$villages)
-                                       AND st.mandal_id NOT IN (SELECT mandal_id FROM latest)),
-                         allrows AS (SELECT * FROM est UNION ALL SELECT * FROM parcels WHERE crop_code IS NOT NULL AND area_ha IS NOT NULL),
-                         -- A satellite harvest date outside the crop normal window, or none at all, is replaced by the
-                         -- crop calendar typical day (crop_yield_norm.harvest_*_day, days after the season start).
-                         dated AS (SELECT a.basis, d.name AS district_name, m.id AS mandal_id, m.name AS mandal_name, a.crop_code, y.produce,
-                                          a.area_ha, y.yield_t_per_ha, y.is_assumption,
-                                          (y.harvest_typical_day IS NOT NULL AND (a.harvest_date IS NULL OR a.harvest_date NOT BETWEEN
-                                              se.start_date + y.harvest_earliest_day AND se.start_date + y.harvest_latest_day)) AS from_calendar,
-                                          y.harvest_typical_day, se.start_date, a.harvest_date
-                                   FROM allrows a
-                                            JOIN mandal m ON m.id = a.mandal_id
-                                            JOIN district d ON d.id = m.district_id
-                                            JOIN season se ON true
-                                            JOIN dict_crop c ON c.code = a.crop_code
-                                            JOIN LATERAL (SELECT * FROM crop_yield_norm n
-                                                          WHERE n.dict_crop_id = c.id AND n.dict_season_type_id = se.dict_season_type_id
-                                                            AND (n.district_id = d.id OR n.district_id IS NULL)
-                                                          ORDER BY n.district_id NULLS LAST LIMIT 1) y ON true
-                                   WHERE #$crop)
-                         SELECT basis, district_name, mandal_id, mandal_name, crop_code, produce,
-                                date_trunc('week', CASE WHEN from_calendar THEN start_date + harvest_typical_day ELSE harvest_date END)::date AS week,
-                                round(sum(area_ha), 2), round(sum(area_ha * yield_t_per_ha), 1), yield_t_per_ha, is_assumption,
-                                round(sum(area_ha) FILTER (WHERE from_calendar), 2)
-                         FROM dated
-                         GROUP BY 1, 2, 3, 4, 5, 6, 7, 10, 11
-                         ORDER BY district_name, mandal_name, crop_code, week NULLS LAST""".as[ProcurementRow],
-                 )
-    } yield rows.toList
+      _      <- ZIO.fail(CSError.Validation("Invalid crop code", Some("cropCode"))).when(req.cropCode.exists(!_.matches("[A-Z_]{1,30}")))
+      season <- db.run(Tables.CropSeason.filter(_.id === req.seasonId).map(s => (s.startDate, s.dictSeasonTypeId)).result.headOption)
+      rows   <- season.fold(ZIO.succeed(List.empty[ProcurementRow])) { case (startDate, seasonType) =>
+                  val start = startDate.toLocalDate
+                  db.run(for {
+                    runs     <- Tables.AreaEstimate.filter(_.seasonId === req.seasonId).map(a => (a.mandalId, a.runId, a.createdAt)).distinct.result
+                    latest    = runs.groupBy(_._1).view.mapValues(_.maxBy(_._3.getTime)._2).toMap // mandal -> latest run
+                    estimate <- (Tables.AreaEstimate.filter(a => a.runId.inSet(latest.values) && a.harvestWeek.isDefined &&
+                                  (a.mandalId in mandalsInScope(session))) join Tables.DictCrop on (_.dictCropId === _.id))
+                                  .map { case (a, c) => (a.mandalId, c.code, a.harvestWeek, a.estimatedHa) }.result
+                    // Parcels outside estimated mandals, summed per mandal, crop and expected harvest date.
+                    parcels  <- Tables.VParcelSeasonStatus
+                                  .filter(st => st.seasonId === req.seasonId && (st.villageId in mine(session)) && !st.mandalId.inSet(latest.keys))
+                                  .joinLeft(Tables.VLatestPrediction).on((st, lp) => lp.parcelId === st.parcelId && lp.seasonId === st.seasonId)
+                                  .map { case (st, lp) =>
+                                    (st.mandalId, st.registerCropCode, lp.flatMap(_.statusCode), lp.flatMap(_.cropCode), lp.flatMap(_.expectedHarvestDate), st.areaHa)
+                                  }
+                                  .groupBy(r => (r._1, r._2, r._3, r._4, r._5))
+                                  .map { case (k, g) => (k, g.map(_._6).sum) }.result
+                    norms    <- (Tables.CropYieldNorm.filter(_.dictSeasonTypeId === seasonType) join Tables.DictCrop on (_.dictCropId === _.id))
+                                  .map { case (n, c) => (c.code, n) }.result
+                    mandalIds = (estimate.map(_._1) ++ parcels.flatMap(_._1._1)).distinct
+                    places   <- (Tables.Mandal.filter(_.id inSet mandalIds) join Tables.District on (_.districtId === _.id))
+                                  .map { case (m, d) => (m.id, (m.name, d.id, d.name)) }.result.map(_.toMap)
+                  } yield {
+                    val fromEstimate = estimate.map { case (m, crop, week, ha) => ("AREA_ESTIMATE", m, crop, week, ha) }
+                    val fromParcels  = parcels.collect { case ((Some(m), register, status, predicted, harvest), Some(ha)) =>
+                                         val crop = register.orElse(predicted.filter(_ => status.exists(Set("PREDICTED", "PROVISIONAL").contains)))
+                                         crop.map(c => (if (register.isDefined) "REGISTER" else "MODEL", m, c, harvest, ha))
+                                       }.flatten
+                    val dated = (fromEstimate ++ fromParcels).filter(r => req.cropCode.forall(_ == r._3)).flatMap { case (basis, m, crop, harvest, ha) =>
+                      for {
+                        (mandalName, districtId, districtName) <- places.get(m)
+                        // District norm first, else the state-wide one.
+                        norm <- norms.collect { case (`crop`, n) if n.districtId.contains(districtId) => n }.headOption
+                                  .orElse(norms.collect { case (`crop`, n) if n.districtId.isEmpty => n }.headOption)
+                      } yield {
+                        val day     = harvest.map(_.toLocalDate)
+                        val inside  = for { e <- norm.harvestEarliestDay; l <- norm.harvestLatestDay; d <- day }
+                                        yield !d.isBefore(start.plusDays(e)) && !d.isAfter(start.plusDays(l))
+                        val fromCal = norm.harvestTypicalDay.isDefined && (day.isEmpty || inside.contains(false))
+                        val date    = if (fromCal) norm.harvestTypicalDay.map(t => start.plusDays(t)) else day
+                        val week    = date.map(_.`with`(java.time.temporal.TemporalAdjusters.previousOrSame(java.time.DayOfWeek.MONDAY)))
+                        ((basis, districtName, m, mandalName, crop, norm.produce, week, norm.yieldTPerHa, norm.isAssumption), (ha, fromCal))
+                      }
+                    }
+                    dated.groupBy(_._1).toList.map { case ((basis, district, m, mandal, crop, produce, week, yieldT, assumed), xs) =>
+                      val area = xs.map(_._2._1).sum
+                      ProcurementRow(basis, district, m, mandal, crop, produce, week, area.setScale(2, two),
+                        (area * yieldT).setScale(1, two), yieldT, assumed, xs.collect { case (_, (ha, true)) => ha }.sum.setScale(2, two))
+                    }.sortBy(r => (r.districtName, r.mandalName, r.cropCode, r.harvestWeek.isEmpty, r.harvestWeek.map(_.toEpochDay).getOrElse(0L), r.basis))
+                  })
+                }
+    } yield rows
+  }
 }

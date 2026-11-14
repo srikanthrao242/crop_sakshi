@@ -4,7 +4,7 @@ import com.cropsakshi.api.data.entity.*
 import com.cropsakshi.api.data.error.CSError
 import com.cropsakshi.api.services.persistence.Db
 import com.cropsakshi.api.services.persistence.MyPostgresDriver.api.*
-import com.cropsakshi.api.services.persistence.PlainSql.{ given, * }
+import com.cropsakshi.api.util.Time
 import com.cropsakshi.api.table.Tables
 import io.circe.Json
 import zio.*
@@ -42,19 +42,13 @@ final case class InsuranceUploadRepositoryImpl(db: Db, scope: ScopeRepository, a
       _        <- ZIO.fail(CSError.Validation(s"At most ${InsuranceUploadRepository.MaxBatch} rows per call")).when(rows.size > InsuranceUploadRepository.MaxBatch)
       _        <- ZIO.fail(CSError.Validation("Say where the file comes from (insurer / portal export and date)", Some("source")))
                     .when(source.length < 3 || source.length > 200)
-      season   <- db.run(sql"SELECT start_date, end_date FROM crop_season WHERE id = ${req.seasonId}".as[(Date, Date)].headOption)
+      season   <- db.run(Tables.CropSeason.filter(_.id === req.seasonId).map(s => (s.startDate, s.endDate)).result.headOption)
                     .someOrFail(CSError.NotFound("Season"))
-      crops    <- db.run(sql"SELECT id, code, display_name, display_name_te FROM dict_crop WHERE active".as[(UUID, String, String, Option[String])])
-                    .map(_.flatMap { case (id, code, en, te) => (List(code, en) ++ te.toList).map(_.trim.toUpperCase -> id) }.toMap)
+      crops    <- db.run(ParcelRepository.cropIdsByName)
       mine     <- scope.villageIds(session)
       villages <- db.run(Tables.Village.filter(_.lgdCode inSet rows.map(_.villageCode.trim).distinct).map(v => (v.lgdCode, v.id)).result)
                     .map(_.collect { case (Some(c), id) => c -> id }.toMap)
-      parcels  <- db.run(
-                    sql"""SELECT village_id, upper(trim(survey_number)), upper(coalesce(trim(subdivision), '')), id,
-                                 round((ST_Area(geom::geography) / 10000)::numeric, 4)
-                          FROM land_parcel WHERE active AND village_id = ANY(#${uuidArray(villages.values.filter(mine.contains))})"""
-                      .as[(UUID, String, String, UUID, Option[BigDecimal])],
-                  ).map(_.groupBy(r => (r._1, r._2, r._3)))
+      parcels  <- db.run(ParcelRepository.matchKeys(villages.values.filter(mine.contains)))
       (start, end) = (season._1.toLocalDate, season._2.toLocalDate)
       checked   = rows.map { r =>
                     val sub   = clean(r.subdivision)
@@ -102,16 +96,14 @@ final case class InsuranceUploadRepositoryImpl(db: Db, scope: ScopeRepository, a
                     r <- DBIO.sequence(good.map { o =>
                            val on = Date.valueOf(o.on)
                            val nm = clean(o.row.insuredName)
-                           sql"""INSERT INTO insurance_declaration (season_id, parcel_id, scheme, external_ref, insured_name, dict_crop_id,
-                                                                    insured_area_ha, sum_insured, declared_on, source, is_simulated)
-                                 VALUES (${req.seasonId}, ${o.parcelId}, ${o.row.scheme.trim}, ${o.row.policyRef.trim}, $nm, ${o.cropId},
-                                         ${o.row.insuredAreaHa}, ${o.row.sumInsured}, $on, $source, ${req.isSimulated})
-                                 ON CONFLICT (external_ref) DO UPDATE SET season_id = excluded.season_id, parcel_id = excluded.parcel_id,
-                                   scheme = excluded.scheme, insured_name = excluded.insured_name, dict_crop_id = excluded.dict_crop_id,
-                                   insured_area_ha = excluded.insured_area_ha, sum_insured = excluded.sum_insured,
-                                   declared_on = excluded.declared_on, source = excluded.source, is_simulated = excluded.is_simulated,
-                                   imported_at = now()
-                                 RETURNING (xmax = 0)""".as[Boolean].head
+                           val ref = o.row.policyRef.trim
+                           // One policy reference = one row: a re-imported file updates it in place. Returns true when added.
+                           Tables.InsuranceDeclaration.filter(_.externalRef === ref).map(_.id).result.headOption.flatMap { existing =>
+                             Tables.InsuranceDeclaration.insertOrUpdate(Tables.InsuranceDeclarationRow(
+                               existing.getOrElse(UUID.randomUUID()), req.seasonId, o.parcelId, o.row.scheme.trim, ref, nm, o.cropId,
+                               o.row.insuredAreaHa, o.row.sumInsured, on, source, req.isSimulated, Time.now(),
+                             )).map(_ => existing.isEmpty)
+                           }
                          }).map(_.toVector)
                     _ <- audit.action(session, "INSURANCE_FILE_IMPORT", "insurance_declaration", None, Json.obj(
                            "source" -> Json.fromString(source), "simulated" -> Json.fromBoolean(req.isSimulated),

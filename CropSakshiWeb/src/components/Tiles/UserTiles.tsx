@@ -8,7 +8,7 @@ import { useAuth } from "../../context/AuthContext";
 import { useNotify } from "../../context/NotifyContext";
 import { useLoad } from "../Common/useLoad";
 import { INK } from "../Common/viz";
-import { tr } from "../../i18n/tr";
+import { bi, tr } from "../../i18n/tr";
 
 /*
  * Step 3 of a deployment: the State Admin creates the officers and gives each an area.
@@ -40,25 +40,32 @@ export function AreaPicker({ groupCode, value, onChange }: { groupCode: string; 
     const { user } = useAuth();
     const { label } = useApp();
     const levels = (ROLE_LEVELS[groupCode] ?? ALL_LEVELS).filter(l => l !== "STATE" || user?.groupCode === "CS_SYS_ADMIN");
-    const districts = useLoad(() => GeoImportActions.browse().then(r => r.payload.children.filter(c => (c.villages ?? 0) > 0)), [], value.level !== "STATE");
-    const mandals = useLoad(() => GeoImportActions.browse(value.districtId).then(r => r.payload.children.filter(c => (c.villages ?? 0) > 0)),
+    // Each list remembers which parent it was loaded for and is shown only while that parent is still selected: a list
+    // left over from the previously chosen district/mandal must never be offered (it showed other mandals' villages).
+    // Places with land parcels come first (then by name), so the villages an officer would work in are at the top.
+    const parcelsFirst = (xs: GeoNode[]) => [...xs].sort((a, b) => Number((b.parcels ?? 0) > 0) - Number((a.parcels ?? 0) > 0) || a.name.localeCompare(b.name));
+    const districts = useLoad(() => GeoImportActions.browse().then(r => parcelsFirst(r.payload.children.filter(c => (c.villages ?? 0) > 0))), [], value.level !== "STATE");
+    const mandals = useLoad(() => GeoImportActions.browse(value.districtId)
+            .then(r => ({ parent: value.districtId, list: parcelsFirst(r.payload.children.filter(c => (c.villages ?? 0) > 0)) })),
         [value.districtId], !!value.districtId && (value.level === "MANDAL" || value.level === "VILLAGE"));
-    const villages = useLoad(() => GeoImportActions.browse(value.districtId, value.mandalId).then(r => r.payload.children),
-        [value.mandalId], !!value.mandalId && value.level === "VILLAGE");
+    const villages = useLoad(() => GeoImportActions.browse(value.districtId, value.mandalId)
+            .then(r => ({ parent: value.mandalId, list: parcelsFirst(r.payload.children) })),
+        [value.districtId, value.mandalId], !!value.mandalId && value.level === "VILLAGE");
+    const mOpts = mandals.data && mandals.data.parent === value.districtId ? mandals.data.list : [];
 
     useEffect(() => {
         if (!levels.includes(value.level) && levels.length) onChange({ level: levels[0], villageIds: [] });
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [groupCode]);
 
-    const vOpts = villages.data ?? [];
+    const vOpts = villages.data && villages.data.parent === value.mandalId ? villages.data.list : [];
     const chosen = vOpts.filter(v => value.villageIds.includes(v.id));
     const chosenParcels = chosen.reduce((s, v) => s + (v.parcels ?? 0), 0);
 
     return (
         <Stack spacing={2}>
             <TextField select label={tr("Works at")} value={levels.includes(value.level) ? value.level : ""} disabled={levels.length < 2}
-                helperText={levels.length < 2 ? "Set by the role" : undefined}
+                helperText={levels.length < 2 ? bi("Set by the role", "పాత్ర ద్వారా నిర్ణయించబడింది") : undefined}
                 onChange={e => onChange({ level: e.target.value as Level, villageIds: [] })}>
                 {levels.map(l => <MenuItem key={l} value={l}>{label("CS_GEO_LEVEL", l)}</MenuItem>)}
             </TextField>
@@ -70,7 +77,7 @@ export function AreaPicker({ groupCode, value, onChange }: { groupCode: string; 
             {(value.level === "MANDAL" || value.level === "VILLAGE") && (
                 <TextField select label={tr("Mandal")} value={value.mandalId ?? ""} disabled={!value.districtId}
                     onChange={e => onChange({ ...value, mandalId: e.target.value, villageIds: [] })}>
-                    {(mandals.data ?? []).map(m => <MenuItem key={m.id} value={m.id}>{withCount(m)}</MenuItem>)}
+                    {mOpts.map(m => <MenuItem key={m.id} value={m.id}>{withCount(m)}</MenuItem>)}
                 </TextField>
             )}
             {value.level === "VILLAGE" && (
@@ -78,8 +85,9 @@ export function AreaPicker({ groupCode, value, onChange }: { groupCode: string; 
                     getOptionLabel={withCount} isOptionEqualToValue={(a, b) => a.id === b.id}
                     onChange={(_, vs) => onChange({ ...value, villageIds: vs.map(v => v.id) })}
                     renderTags={(vs, getTagProps) => vs.map((v, i) => <Chip size="small" label={v.name} {...getTagProps({ index: i })} key={v.id} />)}
-                    renderInput={p => <TextField {...p} label={groupCode === "CS_FARMER" ? "Village" : "Villages (cluster)"}
-                        helperText={chosen.length ? `${chosen.length} village${chosen.length === 1 ? "" : "s"}, ${chosenParcels.toLocaleString("en-IN")} land parcels` : "Pick one or more villages"} />} />
+                    renderInput={p => <TextField {...p} label={groupCode === "CS_FARMER" ? tr("Village") : bi("Villages (cluster)", "గ్రామాలు (సమూహం)")}
+                        helperText={chosen.length ? bi(`${chosen.length} village${chosen.length === 1 ? "" : "s"}, ${chosenParcels.toLocaleString("en-IN")} land parcels`, `${chosen.length} గ్రామాలు, ${chosenParcels.toLocaleString("en-IN")} భూములు`)
+                            : bi("Pick one or more villages", "ఒకటి లేదా ఎక్కువ గ్రామాలు ఎంచుకోండి")} />} />
             )}
         </Stack>
     );
@@ -93,10 +101,11 @@ const areaOf = (u: UserSummary): Area => {
     };
 };
 const areaText = (u: UserSummary) => {
-    if (!u.scopes.length) return "No area";
+    if (!u.scopes.length) return bi("No area", "ప్రాంతం లేదు");
     const lv = u.scopes[0].level;
-    if (lv === "VILLAGE" && u.scopes.length > 1) return `${u.scopes.length} villages: ${u.scopes.slice(0, 3).map(s => s.name).join(", ")}${u.scopes.length > 3 ? "…" : ""}`;
-    return u.scopes.map(s => `${s.level[0]}${s.level.slice(1).toLowerCase()}: ${s.name ?? ""}`).join(", ");
+    const lvName = (l: string) => bi(`${l[0]}${l.slice(1).toLowerCase()}`, ({ STATE: "రాష్ట్రం", DISTRICT: "జిల్లా", MANDAL: "మండలం", VILLAGE: "గ్రామం" } as Record<string, string>)[l] ?? l);
+    if (lv === "VILLAGE" && u.scopes.length > 1) return bi(`${u.scopes.length} villages`, `${u.scopes.length} గ్రామాలు`) + `: ${u.scopes.slice(0, 3).map(s => s.name).join(", ")}${u.scopes.length > 3 ? "…" : ""}`;
+    return u.scopes.map(s => `${lvName(s.level)}: ${s.name ?? ""}`).join(", ");
 };
 
 export function UsersTile() {
@@ -211,7 +220,7 @@ function EditUserDialog({ user: u, onClose }: { user: UserSummary; onClose: (cha
 
                     <Divider />
                     <Typography variant="subtitle2">{tr("Area")}</Typography>
-                    <Typography variant="body2" sx={{ color: INK.secondary, mt: "4px !important" }}>Now: {areaText(u)}</Typography>
+                    <Typography variant="body2" sx={{ color: INK.secondary, mt: "4px !important" }}>{bi("Now", "ఇప్పుడు")}: {areaText(u)}</Typography>
                     {isFarmer
                         ? <Typography variant="body2" sx={{ color: INK.secondary }}>{tr("A farmer's village comes from the farmer record.")}</Typography>
                         : <>

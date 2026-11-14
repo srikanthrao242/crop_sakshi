@@ -7,7 +7,7 @@ import { theme } from '../../theme/theme';
 
 /** Crop booking: main crop (+ optional intercrop), area, sowing date, water source. Works offline. */
 export default function BookingScreen({ parcelId, areaHa }: { parcelId: string; areaHa?: number }) {
-  const { t, season, dict, label, lang, back } = useSession();
+  const { t, season, dict, label, lang, back, srv } = useSession();
   const [main, setMain] = useState<string>();
   const [mainArea, setMainArea] = useState(areaHa != null ? Number(areaHa).toFixed(2) : '');
   const [inter, setInter] = useState<string>();
@@ -28,11 +28,11 @@ export default function BookingScreen({ parcelId, areaHa }: { parcelId: string; 
       const res = await queue.submit('booking', {
         parcelId, seasonId: season.id, sowingDate: sowing || null, irrigationCode: irrigation ?? null, items, notes: null,
         idempotencyKey: key, capturedAt: new Date().toISOString(),
-      }, `${label('CS_CROP', main)} ${mainArea} ha`);
+      }, `${label('CS_CROP', main)} ${mainArea} ${t('ha')}`);
       Alert.alert(t('appName'), res === 'sent' ? t('saved') : t('queued'));
       back();
     } catch (e) {
-      Alert.alert(t('appName'), (e as Error).message);
+      Alert.alert(t('appName'), srv((e as Error).message));
     } finally { setBusy(false); }
   };
 

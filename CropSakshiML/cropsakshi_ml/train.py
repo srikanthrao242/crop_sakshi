@@ -43,7 +43,7 @@ class TrainingSet:
 
 
 def build_training_set(labels: list[dict], series_by_season: dict[str, dict[str, list[dict]]],
-                       seasons: dict[str, tuple[date, date]]) -> TrainingSet:
+                       seasons: dict[str, tuple[date, date]], sowing: dict[tuple[str, str], date] | None = None) -> TrainingSet:
     rows, ys, groups, sources = [], [], [], []
     dropped: Counter[str] = Counter()
     for lab in labels:
@@ -52,7 +52,8 @@ def build_training_set(labels: list[dict], series_by_season: dict[str, dict[str,
             dropped["unknown season"] += 1
             continue
         start, end = seasons[sid]
-        ph = compute(series_by_season.get(sid, {}).get(lab["parcelId"], []), start, end)
+        ph = compute(series_by_season.get(sid, {}).get(lab["parcelId"], []), start, end,
+                     sowing=(sowing or {}).get((lab["parcelId"], sid)))
         if not ph.sufficient:
             dropped["insufficient imagery"] += 1
             continue

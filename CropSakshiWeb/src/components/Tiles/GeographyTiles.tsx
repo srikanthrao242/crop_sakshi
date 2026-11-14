@@ -13,7 +13,7 @@ import { useAuth } from "../../context/AuthContext";
 import { useNotify } from "../../context/NotifyContext";
 import { useLoad } from "../Common/useLoad";
 import { INK, SERIES, STATUS } from "../Common/viz";
-import { tr } from "../../i18n/tr";
+import { bi, srv, tr } from "../../i18n/tr";
 
 /*
  * Step 1 of a real deployment: the State Admin loads districts, mandals and villages.
@@ -275,7 +275,7 @@ function GeoMap({ fc, height = 360, selectedId, onPick }: {
                 if (!f) return;
                 clear(); hovered = f.id; m.setFeatureState({ source: "g", id: hovered! }, { hover: true });
                 const p = f.properties as Record<string, string>;
-                setHover({ x: e.point.x, y: e.point.y, name: p.name, sub: `${KIND_LABEL[p.kind] ?? ""} · code ${p.code ?? "-"}${p.sub ? ` · ${p.sub}` : ""}` });
+                setHover({ x: e.point.x, y: e.point.y, name: p.name, sub: `${tr(KIND_LABEL[p.kind] ?? "")} · ${bi("code", "కోడ్")} ${p.code ?? "-"}${p.sub ? ` · ${p.sub}` : ""}` });
             });
             m.on("mouseleave", "g-fill", () => { clear(); setHover(null); m.getCanvas().style.cursor = ""; });
             m.on("mouseenter", "g-fill", () => { if (pickRef.current) m.getCanvas().style.cursor = "pointer"; });
@@ -311,7 +311,7 @@ function GeoMap({ fc, height = 360, selectedId, onPick }: {
                 {[["District", INK.primary, 3], ["Mandal", INK.secondary, 2], ["Village", SERIES.farmer, 1], ["Parcel", SERIES.register, 4]].map(([l, c, w]) => (
                     <Stack key={l as string} direction="row" spacing={0.5} sx={{ alignItems: "center" }}>
                         <Box sx={{ width: 16, height: 0, borderTop: `${w}px solid ${c}` }} />
-                        <Typography variant="caption" sx={{ color: INK.secondary }}>{l}</Typography>
+                        <Typography variant="caption" sx={{ color: INK.secondary }}>{tr(l as string)}</Typography>
                     </Stack>
                 ))}
             </Stack>
@@ -455,7 +455,10 @@ function ImportPanel({ onImported }: { onImported: () => void }) {
                     + (sum.withoutBoundary ? ` ${sum.withoutBoundary} without boundary (status MISSING).` : "")
                     + (sum.outsideVillage ? ` ${sum.outsideVillage} lie mostly outside the village they are filed under: check them in Browse.` : "")
                     + (sk.length ? ` ${sk.length} rows skipped by the server (listed above).` : "");
-                setResult({ ok: true, text });
+                setResult({ ok: true, text: bi(text, `${stored.toLocaleString("en-IN")} భూములు (${sum.inserted} కొత్తవి, ${sum.updated} నవీకరించినవి) ${sourceName(source)} గా సేవ్ అయ్యాయి.`
+                    + (sum.withoutBoundary ? ` ${sum.withoutBoundary} సరిహద్దు లేకుండా (స్థితి MISSING).` : "")
+                    + (sum.outsideVillage ? ` ${sum.outsideVillage} తాము నమోదైన గ్రామానికి ఎక్కువగా బయట ఉన్నాయి: చూడండి ట్యాబ్‌లో పరిశీలించండి.` : "")
+                    + (sk.length ? ` ${sk.length} వరుసలను సర్వర్ వదిలివేసింది (పైన జాబితా).` : "")) });
                 await GeoImportActions.logFile({
                     level, fileName: file, format: parsed?.format ?? "", rowsRead: parsed?.rows.length ?? 0, imported: stored,
                     skipped: checked.problems.length + sk.length, withBoundary: counts.withBoundary, outcome: `OK: ${text}`,
@@ -469,7 +472,7 @@ function ImportPanel({ onImported }: { onImported: () => void }) {
                     await GeoImportActions.importGeo({ districts: districts.slice(i, i + BATCH), mandals: [], villages: [] }); tick("Districts");
                 }
                 const text = `Imported ${districts.length} districts (${counts.withBoundary} with boundary).`;
-                setResult({ ok: true, text }); await logFile(true, districts.length, text);
+                setResult({ ok: true, text: bi(text, `${districts.length} జిల్లాలు దిగుమతి అయ్యాయి (${counts.withBoundary} సరిహద్దుతో).`) }); await logFile(true, districts.length, text);
             } else if (level === "mandal") {
                 const mandals = rows.map(r => ({ code: r.v.mandal_code, districtCode: r.v.district_code, name: r.v.mandal_name, nameTe: nul(r.v.mandal_name_te), geojson: r.geometry }));
                 total = Math.ceil(mandals.length / BATCH);
@@ -477,13 +480,14 @@ function ImportPanel({ onImported }: { onImported: () => void }) {
                 for (let i = 0; i < mandals.length; i += BATCH) {
                     await GeoImportActions.importGeo({ districts: [], mandals: mandals.slice(i, i + BATCH), villages: [] }); tick("Mandals");
                 }
-                let outlines = "";
+                let outlines = "", outlinesTe = "";
                 if (counts.withBoundary) {
                     const b = await rebuildOutlines(uniq(rows.map(r => [r.v.district_code, r.v.district_code])));
                     if (b.districts) outlines = ` District outlines built from mandals for ${b.districts} district(s) that had none.`;
+                    if (b.districts) outlinesTe = ` సరిహద్దు లేని ${b.districts} జిల్లాలకు మండలాల నుండి సరిహద్దులు నిర్మించబడ్డాయి.`;
                 }
                 const text = `Imported ${mandals.length} mandals (${counts.withBoundary} with boundary).${outlines}`;
-                setResult({ ok: true, text }); await logFile(true, mandals.length, text);
+                setResult({ ok: true, text: bi(text, `${mandals.length} మండలాలు దిగుమతి అయ్యాయి (${counts.withBoundary} సరిహద్దుతో).${outlinesTe}`) }); await logFile(true, mandals.length, text);
             } else {
                 // Parents first, without geometry (an existing boundary is kept), then villages in batches, then missing outlines.
                 const districts = uniq(rows.map(r => [r.v.district_code, { code: r.v.district_code, name: r.v.district_name, nameTe: nul(r.v.district_name_te), geojson: null }]));
@@ -497,21 +501,22 @@ function ImportPanel({ onImported }: { onImported: () => void }) {
                     await GeoImportActions.importGeo({ districts: [], mandals: [], villages: villages.slice(i, i + BATCH) });
                     tick(`Villages ${Math.min(i + BATCH, villages.length).toLocaleString("en-IN")} / ${villages.length.toLocaleString("en-IN")}`);
                 }
-                let outlines = "";
+                let outlines = "", outlinesTe = "";
                 if (counts.withBoundary) {
                     step = "Outlines";
                     const b = await rebuildOutlines(districts.map(d => d.code), (i, n) => tick(`Outlines: district ${i} / ${n}`));
                     outlines = ` Outlines built from villages where none was uploaded: ${b.mandals} mandal(s), ${b.districts} district(s).`;
+                    outlinesTe = ` అప్‌లోడ్ చేయని చోట గ్రామాల నుండి సరిహద్దులు నిర్మించబడ్డాయి: ${b.mandals} మండలాలు, ${b.districts} జిల్లాలు.`;
                 }
                 const text = `Imported ${villages.length.toLocaleString("en-IN")} villages in ${mandals.length} mandals and ${districts.length} district(s).${outlines}`;
-                setResult({ ok: true, text }); await logFile(true, villages.length, text);
+                setResult({ ok: true, text: bi(text, `${mandals.length} మండలాలు, ${districts.length} జిల్లాలలో ${villages.length.toLocaleString("en-IN")} గ్రామాలు దిగుమతి అయ్యాయి.${outlinesTe}`) }); await logFile(true, villages.length, text);
             }
             notify.success(tr("Geography imported"));
             onImported();
         } catch (e) {
             notify.error(e);
             const text = `Stopped at "${step}". Batches before it are saved. Importing the same file again is safe: existing codes are updated, not duplicated.`;
-            setResult({ ok: false, text }); await logFile(false, 0, `${text} ${e instanceof Error ? e.message : ""}`);
+            setResult({ ok: false, text: bi(text, `"${stepLabel(step)}" వద్ద ఆగిపోయింది. అంతకు ముందు బ్యాచ్‌లు సేవ్ అయ్యాయి. అదే ఫైల్‌ను మళ్ళీ దిగుమతి చేయడం సురక్షితం: ఉన్న కోడ్‌లు నవీకరించబడతాయి, నకిలీ కావు.`) }); await logFile(false, 0, `${text} ${e instanceof Error ? e.message : ""}`);
         } finally {
             setProgress(null);
         }
@@ -519,7 +524,7 @@ function ImportPanel({ onImported }: { onImported: () => void }) {
 
     const problemCols: GridColDef<Problem & { id: number }>[] = [
         { field: "line", headerName: parsed?.format === "CSV" ? "Line" : "Feature", width: 90 },
-        { field: "message", headerName: tr("Problem"), flex: 1 },
+        { field: "message", headerName: tr("Problem"), flex: 1, valueGetter: p => srv(p.value) },
     ];
     const tableCols: GridColDef[] = level === "parcel"
         ? [
@@ -542,24 +547,25 @@ function ImportPanel({ onImported }: { onImported: () => void }) {
             ...(level === "village"
                 ? [{ field: "villages", headerName: tr("Villages"), width: 90, type: "number" } as GridColDef,
                    { field: "withBoundary", headerName: tr("With boundary"), width: 120, type: "number" } as GridColDef]
-                : [{ field: "withBoundary", headerName: tr("Boundary"), width: 100, valueGetter: p => (p.value ? "Yes" : "No") } as GridColDef]),
+                : [{ field: "withBoundary", headerName: tr("Boundary"), width: 100, valueGetter: p => (p.value ? bi("Yes", "ఉంది") : bi("No", "లేదు")) } as GridColDef]),
         ];
 
     return (
         <Stack spacing={2} sx={{ p: 2 }}>
             <ToggleButtonGroup exclusive size="small" value={level} onChange={(_, v) => v && chooseLevel(v)} disabled={!!progress}>
-                {(Object.keys(LEVELS) as Level[]).map((l, i) => <ToggleButton key={l} value={l}>{i + 1}. {LEVELS[l].label}</ToggleButton>)}
+                {(Object.keys(LEVELS) as Level[]).map((l, i) => <ToggleButton key={l} value={l}>{i + 1}. {tr(LEVELS[l].label)}</ToggleButton>)}
             </ToggleButtonGroup>
 
             <Box>
-                <Typography variant="subtitle1" sx={{ fontWeight: 600 }}>{def.label} file: one row per {level}</Typography>
+                <Typography variant="subtitle1" sx={{ fontWeight: 600 }}>{bi(`${def.label} file: one row per ${level}`, `${tr(def.label)} ఫైల్: ప్రతి ${LEVEL_TE[level]}కి ఒక వరుస`)}</Typography>
                 <Typography variant="body2" sx={{ color: INK.secondary, mb: 1 }}>
-                    {def.note} Upload a <b>CSV</b> for names and codes only, or a <b>GeoJSON</b> with the same columns as properties and the boundary
-                    as geometry (WGS84). A shapefile can be saved as GeoJSON in QGIS: Export → Save Features As → GeoJSON, CRS EPSG:4326.
+                    {tr(def.note)}{" "}
+                    {bi("Upload a CSV for names and codes only, or a GeoJSON with the same columns as properties and the boundary as geometry (WGS84). A shapefile can be saved as GeoJSON in QGIS: Export → Save Features As → GeoJSON, CRS EPSG:4326.",
+                        "పేర్లు, కోడ్‌లు మాత్రమే అయితే CSV, సరిహద్దులతో అయితే అవే కాలమ్‌లు లక్షణాలుగా, సరిహద్దు జ్యామితిగా (WGS84) ఉన్న GeoJSON అప్‌లోడ్ చేయండి. QGIS లో shapefile ను GeoJSON గా సేవ్ చేయవచ్చు: Export → Save Features As → GeoJSON, CRS EPSG:4326.")}
                 </Typography>
                 <Stack direction="row" sx={{ flexWrap: "wrap", gap: 0.5, mb: 1 }}>
                     {def.required.map(c => <Chip key={c} size="small" label={c} sx={{ fontFamily: "monospace" }} />)}
-                    {def.optional.map(c => <Chip key={c} size="small" variant="outlined" label={`${c} (optional)`} sx={{ fontFamily: "monospace" }} />)}
+                    {def.optional.map(c => <Chip key={c} size="small" variant="outlined" label={bi(`${c} (optional)`, `${c} (ఐచ్ఛికం)`)} sx={{ fontFamily: "monospace" }} />)}
                 </Stack>
                 <Stack direction="row" spacing={1}>
                     <Button size="small" startIcon={<DownloadIcon />} onClick={() => download(`${level}s_template.csv`, csvTemplate(level), "text/csv")}>{tr("CSV template")}</Button>
@@ -571,13 +577,13 @@ function ImportPanel({ onImported }: { onImported: () => void }) {
                 <input ref={input} type="file" accept=".csv,.geojson,.json" hidden onChange={onFile} />
                 {level === "parcel" && (
                     <TextField select size="small" label={tr("Where these boundaries come from")} value={source} onChange={e => setSource(e.target.value)} sx={{ minWidth: 300 }}
-                        SelectProps={{ native: true }} InputLabelProps={{ shrink: true }} error={!source} helperText={!source ? "Choose before importing" : " "}>
-                        <option value="" disabled>Choose…</option>
+                        SelectProps={{ native: true }} InputLabelProps={{ shrink: true }} error={!source} helperText={!source ? bi("Choose before importing", "దిగుమతికి ముందు ఎంచుకోండి") : " "}>
+                        <option value="" disabled>{bi("Choose…", "ఎంచుకోండి…")}</option>
                         {IMPORTABLE_SOURCES.map(c => <option key={c} value={c}>{sourceName(c)}</option>)}
                     </TextField>
                 )}
-                <Button variant="contained" startIcon={<CloudUploadIcon />} onClick={() => input.current?.click()} disabled={!!progress}>Choose {level === "parcel" ? "parcel" : level} file</Button>
-                {parsed && <Typography variant="body2">{parsed.fileName} · {parsed.format} · {parsed.rows.length.toLocaleString("en-IN")} rows read</Typography>}
+                <Button variant="contained" startIcon={<CloudUploadIcon />} onClick={() => input.current?.click()} disabled={!!progress}>{bi(`Choose ${level} file`, `${LEVEL_TE[level]} ఫైల్ ఎంచుకోండి`)}</Button>
+                {parsed && <Typography variant="body2">{parsed.fileName} · {parsed.format} · {bi(`${parsed.rows.length.toLocaleString("en-IN")} rows read`, `${parsed.rows.length.toLocaleString("en-IN")} వరుసలు చదవబడ్డాయి`)}</Typography>}
             </Stack>
 
             {parsed && (
@@ -593,12 +599,12 @@ function ImportPanel({ onImported }: { onImported: () => void }) {
                     </Stack>
                     {parsed.ignoredColumns.length > 0 && (
                         <Typography variant="caption" sx={{ color: INK.secondary }}>
-                            Columns not used: {parsed.ignoredColumns.slice(0, 12).join(", ")}{parsed.ignoredColumns.length > 12 ? ` and ${parsed.ignoredColumns.length - 12} more` : ""}
+                            {bi("Columns not used: ", "వాడని కాలమ్‌లు: ")}{parsed.ignoredColumns.slice(0, 12).join(", ")}{parsed.ignoredColumns.length > 12 ? bi(` and ${parsed.ignoredColumns.length - 12} more`, ` మరియు మరో ${parsed.ignoredColumns.length - 12}`) : ""}
                         </Typography>
                     )}
                     {problems.length > 0 && (
                         <Box>
-                            <Typography variant="body2" sx={{ fontWeight: 600, mb: 0.5 }}>Rows with problems are skipped (rows without a boundary are still imported). Fix the file and import again.</Typography>
+                            <Typography variant="body2" sx={{ fontWeight: 600, mb: 0.5 }}>{tr("Rows with problems are skipped (rows without a boundary are still imported). Fix the file and import again.")}</Typography>
                             <DataGrid rows={problems.map((p, i) => ({ ...p, id: i }))} columns={problemCols} density="compact" hideFooter sx={{ height: 170 }} />
                         </Box>
                     )}
@@ -607,20 +613,21 @@ function ImportPanel({ onImported }: { onImported: () => void }) {
                             initialState={{ pagination: { paginationModel: { pageSize: 25 } } }} sx={{ height: 360 }} />
                         {counts.withBoundary > 0
                             ? <GeoMap fc={preview} />
-                            : <Alert severity="info" sx={{ alignSelf: "start" }}>This file has no boundaries: the {level}s will be listed but not drawn on the map.</Alert>}
+                            : <Alert severity="info" sx={{ alignSelf: "start" }}>{bi(`This file has no boundaries: the ${level}s will be listed but not drawn on the map.`, "ఈ ఫైల్‌లో సరిహద్దులు లేవు: జాబితాలో కనిపిస్తాయి కానీ పటంలో గీయబడవు.")}</Alert>}
                     </Box>
                     {progress && (
                         <Box>
-                            <Typography variant="body2">{progress.step}</Typography>
+                            <Typography variant="body2">{stepLabel(progress.step)}</Typography>
                             <LinearProgress variant="determinate" value={(100 * progress.done) / Math.max(progress.total, 1)} />
                         </Box>
                     )}
                     {result && <Alert severity={result.ok ? "success" : "warning"}>{result.text}</Alert>}
                     <Box>
                         <Button variant="contained" color="success" disabled={!has(level === "parcel" ? "CS_IMPORT_PARCEL" : "CS_EDIT_GEOGRAPHY") || (level === "parcel" && (!source || (source === "OFFICIAL" && !has("CS_EDIT_PARCEL")))) || rows.length === 0 || !!progress} onClick={runImport}>
-                            Import {rows.length.toLocaleString("en-IN")} {rows.length === 1 ? level : `${level}s`}{level === "parcel" && source ? ` as ${sourceName(source)}` : ""}
+                            {bi(`Import ${rows.length.toLocaleString("en-IN")} ${rows.length === 1 ? level : `${level}s`}${level === "parcel" && source ? ` as ${sourceName(source)}` : ""}`,
+                                `${rows.length.toLocaleString("en-IN")} ${LEVEL_TE[level]} వరుసలు దిగుమతి${level === "parcel" && source ? ` (${sourceName(source)})` : ""}`)}
                         </Button>
-                        {!has("CS_EDIT_GEOGRAPHY") && <Typography variant="caption" sx={{ ml: 1, color: INK.secondary }}>Your role cannot edit geography (CS_EDIT_GEOGRAPHY). Sign out and in again after a permission change.</Typography>}
+                        {!has("CS_EDIT_GEOGRAPHY") && <Typography variant="caption" sx={{ ml: 1, color: INK.secondary }}>{tr("Your role cannot edit geography (CS_EDIT_GEOGRAPHY). Sign out and in again after a permission change.")}</Typography>}
                     </Box>
                 </>
             )}
@@ -629,6 +636,12 @@ function ImportPanel({ onImported }: { onImported: () => void }) {
 }
 
 const SOURCE_LABEL: Record<string, string> = { UPLOADED: "Uploaded", DERIVED: "Built from villages" };
+const LEVEL_TE: Record<string, string> = { district: "జిల్లా", mandal: "మండలం", village: "గ్రామం", parcel: "భూమి" };
+/** Progress step names are kept in English (they also go into the import log); shown in the UI language. */
+const stepLabel = (step: string) => bi(step, step
+    .replace(/^Districts named in the file$/, "ఫైల్‌లోని జిల్లాలు").replace(/^Mandals named in the file$/, "ఫైల్‌లోని మండలాలు")
+    .replace(/^Outlines: district (\d+) \/ (\d+)$/, "సరిహద్దులు: జిల్లా $1 / $2").replace(/^Outlines$/, "సరిహద్దులు")
+    .replace(/^Parcels/, "భూములు").replace(/^Villages/, "గ్రామాలు").replace(/^Mandals/, "మండలాలు").replace(/^Districts/, "జిల్లాలు"));
 export const fmtDate = (iso?: string | null) => (iso ? new Date(iso).toLocaleString("en-IN", { dateStyle: "medium", timeStyle: "short" }) : "");
 const fmtArea = (ha?: number | null, level?: GeoLevel) =>
     ha == null ? "" : level === "village" ? `${ha.toLocaleString("en-IN")} ha` : `${(ha / 100).toLocaleString("en-IN", { maximumFractionDigits: 1 })} km²`;
@@ -636,7 +649,7 @@ const fmtArea = (ha?: number | null, level?: GeoLevel) =>
 function BoundaryChip({ node }: { node: Pick<GeoNode, "hasBoundary" | "boundarySource"> }) {
     if (!node.hasBoundary) return <Chip size="small" variant="outlined" label={tr("No boundary")} sx={{ color: INK.secondary }} />;
     const derived = node.boundarySource === "DERIVED";
-    return <Chip size="small" variant="outlined" label={SOURCE_LABEL[node.boundarySource ?? "UPLOADED"]}
+    return <Chip size="small" variant="outlined" label={tr(SOURCE_LABEL[node.boundarySource ?? "UPLOADED"])}
         icon={<Box component="span" sx={{ width: 8, height: 8, borderRadius: "50%", bgcolor: derived ? STATUS.warning : STATUS.good, ml: "8px !important" }} />} />;
 }
 
@@ -710,7 +723,7 @@ function BrowsePanel({ reload }: { reload: number }) {
         setBuilding({ done: 0, total: codes.length });
         try {
             const r = await rebuildOutlines(codes, (done, total) => setBuilding({ done, total }));
-            notify.success(`Built ${r.mandals} mandal and ${r.districts} district outlines`);
+            notify.success(bi(`Built ${r.mandals} mandal and ${r.districts} district outlines`, `${r.mandals} మండల, ${r.districts} జిల్లా సరిహద్దులు నిర్మించబడ్డాయి`));
         } catch (e) { notify.error(e); } finally { setBuilding(null); setBump(x => x + 1); }
     };
 
@@ -721,7 +734,7 @@ function BrowsePanel({ reload }: { reload: number }) {
     };
 
     const cols: GridColDef<GeoNode>[] = [
-        { field: "name", headerName: childLabel.slice(0, -1), flex: 1, minWidth: 140 },
+        { field: "name", headerName: tr(childLabel.slice(0, -1)), flex: 1, minWidth: 140 },
         { field: "nameTe", headerName: "తెలుగు", width: 130 },
         { field: "code", headerName: tr("Code"), width: 90 },
         ...(level === "district" ? [{ field: "mandals", headerName: tr("Mandals"), width: 85, type: "number" } as GridColDef<GeoNode>] : []),
@@ -760,7 +773,7 @@ function BrowsePanel({ reload }: { reload: number }) {
             <Stack direction={{ xs: "column", md: "row" }} spacing={2} sx={{ alignItems: { md: "center" } }}>
                 <Breadcrumbs sx={{ flex: 1 }}>
                     <Link component="button" underline="hover" onClick={() => { setPath({}); setSelected(null); }}
-                        sx={{ fontWeight: path.district ? 400 : 600, color: path.district ? undefined : INK.primary }}>Telangana</Link>
+                        sx={{ fontWeight: path.district ? 400 : 600, color: path.district ? undefined : INK.primary }}>{bi("Telangana", "తెలంగాణ")}</Link>
                     {path.district && (
                         <Link component="button" underline="hover" onClick={() => { setPath({ district: path.district }); setSelected(null); }}
                             sx={{ fontWeight: path.mandal ? 400 : 600, color: path.mandal ? undefined : INK.primary }}>{path.district.name}</Link>
@@ -773,12 +786,12 @@ function BrowsePanel({ reload }: { reload: number }) {
                 <Autocomplete
                     size="small" sx={{ width: { xs: "100%", md: 360 } }} options={hits} filterOptions={x => x}
                     inputValue={query} onInputChange={(_, v, reason) => reason !== "reset" && setQuery(v)} value={null} onChange={(_, h) => goHit(h)}
-                    getOptionLabel={h => h.name} isOptionEqualToValue={(a, b) => a.id === b.id} noOptionsText={query.length < 2 ? "Type 2 or more letters" : "No match"}
+                    getOptionLabel={h => h.name} isOptionEqualToValue={(a, b) => a.id === b.id} noOptionsText={query.length < 2 ? bi("Type 2 or more letters", "2 లేదా ఎక్కువ అక్షరాలు టైప్ చేయండి") : bi("No match", "ఏదీ సరిపోలలేదు")}
                     renderOption={(props, h) => (
                         <li {...props} key={h.id}>
                             <Box>
                                 <Typography variant="body2">{h.name}{h.nameTe ? ` · ${h.nameTe}` : ""} <Typography component="span" variant="caption" sx={{ color: INK.secondary }}>({h.code})</Typography></Typography>
-                                <Typography variant="caption" sx={{ color: INK.secondary }}>{h.level[0].toUpperCase() + h.level.slice(1)} in {h.path}</Typography>
+                                <Typography variant="caption" sx={{ color: INK.secondary }}>{tr(KIND_LABEL[h.level] ?? h.level)} · {h.path}</Typography>
                             </Box>
                         </li>
                     )}
@@ -790,7 +803,7 @@ function BrowsePanel({ reload }: { reload: number }) {
                 <Paper variant="outlined" sx={{ p: 1.5 }}>
                     <Stack direction="row" spacing={3} sx={{ flexWrap: "wrap", rowGap: 1, alignItems: "center" }}>
                         <Box sx={{ minWidth: 200 }}>
-                            <Typography variant="caption" sx={{ color: INK.secondary }}>{KIND_LABEL[parent.level]} · code {parent.code ?? "-"}</Typography>
+                            <Typography variant="caption" sx={{ color: INK.secondary }}>{tr(KIND_LABEL[parent.level])} · {bi("code", "కోడ్")} {parent.code ?? "-"}</Typography>
                             <Typography variant="h6" sx={{ lineHeight: 1.2 }}>{parent.name}{parent.nameTe ? <Typography component="span" sx={{ ml: 1, color: INK.secondary }}>{parent.nameTe}</Typography> : null}</Typography>
                         </Box>
                         {parent.level === "district" && <Stat label={tr("Mandals")} value={parent.mandals ?? 0} />}
@@ -799,7 +812,7 @@ function BrowsePanel({ reload }: { reload: number }) {
                         <Stat label={tr("Land parcels")} value={parent.parcels ?? 0} />
                         {parent.level === "village" && <Stat label={tr("Parcel area")} value={`${parcels.reduce((a, p) => a + (p.areaHa ?? 0), 0).toLocaleString("en-IN", { maximumFractionDigits: 1 })} ha`} />}
                         <Stat label={tr("Area")} value={fmtArea(parent.areaHa, parent.level) || "-"} />
-                        <Box><BoundaryChip node={parent} /><Typography variant="caption" sx={{ display: "block", color: INK.secondary, mt: 0.5 }}>Updated {fmtDate(parent.updatedAt ?? parent.createdAt)}</Typography></Box>
+                        <Box><BoundaryChip node={parent} /><Typography variant="caption" sx={{ display: "block", color: INK.secondary, mt: 0.5 }}>{bi("Updated", "నవీకరణ")} {fmtDate(parent.updatedAt ?? parent.createdAt)}</Typography></Box>
                     </Stack>
                 </Paper>
             ) : (
@@ -811,9 +824,10 @@ function BrowsePanel({ reload }: { reload: number }) {
                     {has("CS_EDIT_GEOGRAPHY") && missingOutlines > 0 && (
                         <Box>
                             <Button variant="outlined" size="small" disabled={!!building} onClick={buildMissing}>
-                                {building ? `Building outlines: district ${building.done} / ${building.total}` : `Build ${missingOutlines} missing outline${missingOutlines === 1 ? "" : "s"} from villages`}
+                                {building ? bi(`Building outlines: district ${building.done} / ${building.total}`, `సరిహద్దులు నిర్మిస్తోంది: జిల్లా ${building.done} / ${building.total}`)
+                                    : bi(`Build ${missingOutlines} missing outline${missingOutlines === 1 ? "" : "s"} from villages`, `లేని ${missingOutlines} సరిహద్దులను గ్రామాల నుండి నిర్మించు`)}
                             </Button>
-                            <Typography variant="caption" sx={{ display: "block", color: INK.secondary }}>Districts without an outline, built from their villages. Uploaded outlines are not touched.</Typography>
+                            <Typography variant="caption" sx={{ display: "block", color: INK.secondary }}>{tr("Districts without an outline, built from their villages. Uploaded outlines are not touched.")}</Typography>
                         </Box>
                     )}
                 </Stack>
@@ -825,7 +839,7 @@ function BrowsePanel({ reload }: { reload: number }) {
                     : (
                         <Box sx={{ display: "grid", gridTemplateColumns: { xs: "1fr", lg: "3fr 2fr" }, gap: 2 }}>
                             <Box>
-                                <Typography variant="body2" sx={{ color: INK.secondary, mb: 0.5 }}>Land parcels ({parcels.length}): click a row or a parcel on the map</Typography>
+                                <Typography variant="body2" sx={{ color: INK.secondary, mb: 0.5 }}>{bi(`Land parcels (${parcels.length}): click a row or a parcel on the map`, `భూములు (${parcels.length}): వరుసపై లేదా పటంలోని భూమిపై క్లిక్ చేయండి`)}</Typography>
                                 <DataGrid rows={parcels} columns={parcelCols} loading={browse.loading} density="compact" sx={{ height: 460 }}
                                     pageSizeOptions={[25, 50, 100]} initialState={{ pagination: { paginationModel: { pageSize: 50 } } }}
                                     onRowClick={p => setSelected(p.row.id)} rowSelectionModel={selected ? [selected] : []} />
@@ -833,20 +847,21 @@ function BrowsePanel({ reload }: { reload: number }) {
                             <Box>
                                 <Typography variant="body2" sx={{ color: INK.secondary, mb: 0.5 }}>
                                     {selectedParcel
-                                        ? `Sy.No ${syNo(selectedParcel)}: ${selectedParcel.areaHa ?? "-"} ha on the map${selectedParcel.recordedAreaHa ? `, ${selectedParcel.recordedAreaHa} ha in the land record` : ""} · ${label("CS_PARCEL_SOURCE", selectedParcel.sourceCode)}`
-                                        : "Village outline and its parcels. Hover for the survey number."}
+                                        ? bi(`Sy.No ${syNo(selectedParcel)}: ${selectedParcel.areaHa ?? "-"} ha on the map${selectedParcel.recordedAreaHa ? `, ${selectedParcel.recordedAreaHa} ha in the land record` : ""}`,
+                                            `సర్వే నం. ${syNo(selectedParcel)}: పటంలో ${selectedParcel.areaHa ?? "-"} హె.${selectedParcel.recordedAreaHa ? `, భూ రికార్డులో ${selectedParcel.recordedAreaHa} హె.` : ""}`) + ` · ${label("CS_PARCEL_SOURCE", selectedParcel.sourceCode)}`
+                                        : bi("Village outline and its parcels. Hover for the survey number.", "గ్రామ సరిహద్దు మరియు దాని భూములు. సర్వే నంబర్ కోసం మౌస్ ఉంచండి.")}
                                 </Typography>
                                 <GeoMap fc={shapes.data} height={460} selectedId={selected} onPick={onPick} />
                             </Box>
                         </Box>
                     )
             ) : children.length === 0 && !browse.loading
-                ? <Alert severity="info">{level === "district" ? "Nothing loaded yet. Use the Import tab." : `No ${childLabel.toLowerCase()} loaded here yet.`}</Alert>
+                ? <Alert severity="info">{level === "district" ? bi("Nothing loaded yet. Use the Import tab.", "ఇంకా ఏమీ లోడ్ కాలేదు. దిగుమతి ట్యాబ్ వాడండి.") : bi(`No ${childLabel.toLowerCase()} loaded here yet.`, `ఇక్కడ ఇంకా ${tr(childLabel)} లోడ్ కాలేదు.`)}</Alert>
                 : (
                     <Box sx={{ display: "grid", gridTemplateColumns: { xs: "1fr", lg: "3fr 2fr" }, gap: 2 }}>
                         <Box>
                             <Typography variant="body2" sx={{ color: INK.secondary, mb: 0.5 }}>
-                                {childLabel} ({children.length}): click a row or a shape on the map to open it{level === "village" ? " and see its land parcels" : ""}
+                                {tr(childLabel)} ({children.length}): {bi(`click a row or a shape on the map to open it${level === "village" ? " and see its land parcels" : ""}`, `తెరవడానికి వరుసపై లేదా పటంలోని ఆకారంపై క్లిక్ చేయండి${level === "village" ? " (దాని భూములు కనిపిస్తాయి)" : ""}`)}
                             </Typography>
                             <DataGrid rows={children} columns={cols} loading={browse.loading} density="compact" sx={{ height: 460 }}
                                 pageSizeOptions={[25, 50, 100]} initialState={{ pagination: { paginationModel: { pageSize: 50 } } }}
@@ -879,14 +894,14 @@ function HistoryPanel({ reload }: { reload: number }) {
         {
             field: "outcome", headerName: tr("Result"), width: 110, renderCell: p => {
                 const ok = p.value.startsWith("OK");
-                return <Chip size="small" variant="outlined" label={ok ? (p.row.skipped ? "Partial" : "Done") : "Failed"}
+                return <Chip size="small" variant="outlined" label={ok ? (p.row.skipped ? bi("Partial", "పాక్షికం") : tr("Done")) : bi("Failed", "విఫలం")}
                     icon={<Box component="span" sx={{ width: 8, height: 8, borderRadius: "50%", bgcolor: !ok ? STATUS.critical : p.row.skipped ? STATUS.warning : STATUS.good, ml: "8px !important" }} />} />;
             },
         },
     ];
     return (
         <Stack spacing={1.5} sx={{ p: 2 }}>
-            <Typography variant="body2" sx={{ color: INK.secondary }}>Every file imported from this screen, newest first. Click a row for the full result and the rows that were skipped.</Typography>
+            <Typography variant="body2" sx={{ color: INK.secondary }}>{tr("Every file imported from this screen, newest first. Click a row for the full result and the rows that were skipped.")}</Typography>
             {rows.length === 0 && !history.loading
                 ? <Alert severity="info">{tr("No files imported from this screen yet.")}</Alert>
                 : <DataGrid rows={rows} columns={cols} loading={history.loading} density="compact" sx={{ height: 480 }}
@@ -896,7 +911,7 @@ function HistoryPanel({ reload }: { reload: number }) {
                     <DialogTitle>{open.fileName}</DialogTitle>
                     <DialogContent>
                         <Typography variant="body2" sx={{ color: INK.secondary, mb: 1 }}>
-                            {fmtDate(open.occurredAt)} by {open.fullName ?? open.username} · {open.level} file · {open.format}
+                            {fmtDate(open.occurredAt)} · {open.fullName ?? open.username} · {bi(`${open.level} file`, `${LEVEL_TE[open.level as Level] ?? open.level} ఫైల్`)} · {open.format}
                         </Typography>
                         <Stack direction="row" spacing={3} sx={{ mb: 2 }}>
                             <Stat label={tr("Rows read")} value={open.rowsRead} />
@@ -905,7 +920,7 @@ function HistoryPanel({ reload }: { reload: number }) {
                             <Stat label={tr("With boundary")} value={open.withBoundary} />
                         </Stack>
                         <Alert severity={open.outcome.startsWith("OK") ? "success" : "error"} sx={{ mb: 2 }}>{open.outcome.replace(/^(OK|FAILED): /, "")}</Alert>
-                        <Typography variant="subtitle2">Problems found in the file ({open.problems.length})</Typography>
+                        <Typography variant="subtitle2">{bi("Problems found in the file", "ఫైల్‌లో కనిపించిన సమస్యలు")} ({open.problems.length})</Typography>
                         {open.problems.length === 0
                             ? <Typography variant="body2" sx={{ color: INK.secondary }}>{tr("None.")}</Typography>
                             : <List dense>{open.problems.map((p, i) => <ListItem key={i} disableGutters><ListItemText primary={p} /></ListItem>)}</List>}

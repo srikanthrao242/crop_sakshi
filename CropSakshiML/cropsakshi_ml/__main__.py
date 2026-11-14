@@ -2,6 +2,8 @@
 
   python -m cropsakshi_ml run --season <uuid> [--village <uuid> ...] [--cutoff 2026-10-31]
   python -m cropsakshi_ml train [--season <uuid> ...] [--include-farmer-confirmed]
+  python -m cropsakshi_ml backtest --season <uuid> [--village <uuid> ...] [--step-days 7] [--json out.json]
+  python -m cropsakshi_ml simulate-train [--fields 600] [--villages 6] [--seed 2026] [--register]
   python -m cropsakshi_ml serve [--port 9200]
 """
 from __future__ import annotations
@@ -11,6 +13,7 @@ import json
 import logging
 import sys
 from datetime import date
+from pathlib import Path
 
 from . import pipeline
 from .client import CropSakshiClient
@@ -31,6 +34,21 @@ def main(argv: list[str] | None = None) -> int:
     t.add_argument("--season", action="append")
     t.add_argument("--include-farmer-confirmed", action="store_true")
     t.add_argument("--include-records", action="store_true", help="also learn from imported past-season crop records")
+    b = sub.add_parser("backtest", help="replay a season week by week: when is the crop known, and is it right?")
+    b.add_argument("--season", required=True)
+    b.add_argument("--village", action="append")
+    b.add_argument("--step-days", type=int, default=7)
+    b.add_argument("--until", type=date.fromisoformat, help="last cutoff (default today or season end)")
+    b.add_argument("--include-farmer-confirmed", action="store_true")
+    b.add_argument("--include-records", action="store_true")
+    b.add_argument("--json", help="also write the full result to this file")
+    b.add_argument("--model-dir", help="replay with the model in this folder instead of the production one "
+                                       "(e.g. <model_dir>/simulated)")
+    st = sub.add_parser("simulate-train", help="train on SIMULATED fields to demonstrate training (never used for real predictions)")
+    st.add_argument("--fields", type=int, default=600)
+    st.add_argument("--villages", type=int, default=6)
+    st.add_argument("--seed", type=int, default=2026)
+    st.add_argument("--register", action="store_true", help="also list it in the backend's model registry")
     s = sub.add_parser("serve")
     s.add_argument("--host", default="127.0.0.1")
     s.add_argument("--port", type=int, default=9200)
@@ -46,9 +64,32 @@ def main(argv: list[str] | None = None) -> int:
         uvicorn.run("cropsakshi_ml.app:app", host=args.host, port=args.port)
         return 0
 
+    if args.cmd == "simulate-train" and not args.register:
+        from . import simtrain
+        out = simtrain.run(settings.model_dir, args.fields, args.villages, args.seed)
+        print(json.dumps({k: v for k, v in out.items() if k != "meta"}, indent=2, default=str))
+        return 0
+
     client = CropSakshiClient(settings.api_url, settings.username, settings.require_password())
     try:
-        if args.cmd == "train":
+        if args.cmd == "backtest":
+            from . import backtest
+            res = backtest.backtest(client, Path(args.model_dir) if args.model_dir else settings.model_dir, args.season, args.village, args.step_days,
+                                    args.include_farmer_confirmed, args.include_records, args.until)
+            if args.json:
+                with open(args.json, "w") as fh:
+                    json.dump(res, fh, indent=2, default=str)
+            print(backtest.table(res, res["names"]))
+            return 0
+        if args.cmd == "simulate-train":
+            from . import simtrain
+            out = simtrain.run(settings.model_dir, args.fields, args.villages, args.seed)
+            meta = out.pop("meta")
+            out["model"] = client.register_model({
+                "name": meta.name, "version": meta.version, "algorithm": meta.algorithm + " (SIMULATED training data)",
+                "cropClasses": list(meta.classes), "isExperimental": True, "artifactUri": "simulated/" + Path(out["path"]).name,
+                "metrics": out["metrics"], "trainingData": f"SIMULATED: {out['rows']} generated fields, not real labels"})
+        elif args.cmd == "train":
             out = pipeline.train_model(settings, client, args.season, args.include_farmer_confirmed,
                                        args.include_records)
         else:

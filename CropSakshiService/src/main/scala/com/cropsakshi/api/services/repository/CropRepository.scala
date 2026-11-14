@@ -4,7 +4,6 @@ import com.cropsakshi.api.data.entity.*
 import com.cropsakshi.api.data.error.CSError
 import com.cropsakshi.api.services.persistence.Db
 import com.cropsakshi.api.services.persistence.MyPostgresDriver.api.*
-import com.cropsakshi.api.services.persistence.PlainSql.{ given, * }
 import com.cropsakshi.api.table.Tables
 import com.cropsakshi.api.util.Time.*
 import io.circe.Json
@@ -32,6 +31,74 @@ object CropRepository {
   /** Below this confidence a PREDICTED result still opens a review task. */
   val ReviewConfidence: BigDecimal = BigDecimal("0.60")
   val MaxGpsAccuracyM: BigDecimal  = BigDecimal("50")
+
+  /** Same as the ML service's PREDICT_MIN_MARGIN: a crop within this probability of the top one is a close call, and the
+    * satellite has not ruled it out (e.g. cotton vs maize before any clear image after mid-September). */
+  val CloseCallMargin: Double = 0.15
+
+  /** The crops a prediction cannot tell apart: its own crop plus any within CloseCallMargin of the top probability. */
+  def plausibleCrops(crop: String, probabilities: Option[Json]): Set[String] = {
+    val probs = probabilities.flatMap(_.as[Map[String, Double]].toOption).getOrElse(Map.empty)
+    val top   = probs.values.maxOption.getOrElse(0.0)
+    probs.collect { case (c, p) if top - p < CloseCallMargin => c }.toSet + crop
+  }
+
+  /** Spec: "a disagreement creates an inspection task". When the parcel's current booking names no crop that the latest
+    * satellite result (PREDICTED or PROVISIONAL) shows or cannot yet rule out (a close call, see plausibleCrops), open a BOOKING_MISMATCH field visit — unless an officer or
+    * supervisor has already verified the field this season. When booking and satellite agree again (re-booking or a
+    * newer prediction), an open, not-yet-inspected mismatch visit is cancelled. Returns the new task id, if any. */
+  def bookingMismatchTask(parcelId: UUID, seasonId: UUID): DBIO[Option[UUID]] = {
+    import Tables.*
+    val latest = VLatestPrediction
+      .filter(p => p.parcelId === parcelId && p.seasonId === seasonId && p.cropCode.isDefined && p.statusCode.inSet(Seq("PREDICTED", "PROVISIONAL")))
+      .join(CropPrediction).on(_.id === _.id)
+      .map { case (p, cp) => (p.id, p.cropCode, cp.probabilities) }
+    val current = CropBooking.filter(b => b.parcelId === parcelId && b.seasonId === seasonId && b.supersededBy.isEmpty)
+    val bookedCrops = for {
+      b <- current
+      i <- CropBookingItem if i.cropBookingId === b.id
+      c <- DictCrop if c.id === i.dictCropId
+    } yield c.code
+    val officerVerified = for {
+      v <- CropVerification if v.parcelId === parcelId && v.seasonId === seasonId
+      s <- DictEvidenceSource if s.id === v.dictEvidenceSourceId && s.code.inSet(Seq("FIELD_OFFICER", "SUPERVISOR"))
+    } yield v.id
+
+    latest.result.headOption.flatMap {
+      case Some((Some(predictionId), Some(crop), probabilities)) =>
+        val seen = plausibleCrops(crop, probabilities)
+        for {
+          booked   <- current.exists.result
+          crops    <- bookedCrops.result
+          verified <- officerVerified.exists.result
+          agree     = crops.exists(seen.contains)
+          task     <-
+            if (booked && !agree && !verified)
+              TaskRepository.openTask(parcelId, seasonId, "BOOKING_MISMATCH", Some(predictionId), None, None, None, 1)
+            else if (booked && agree)
+              cancelOpenTasks(parcelId, seasonId, "BOOKING_MISMATCH", "Cancelled automatically: booking and satellite now agree").map(_ => None)
+            else DBIO.successful(None)
+        } yield task
+      case _ => DBIO.successful(None)
+    }
+  }
+
+  /** Cancel the parcel's open, not-yet-inspected (OPEN / ASSIGNED) tasks for one reason, once the reason is gone.
+    * A task already inspected stays for the supervisor. */
+  def cancelOpenTasks(parcelId: UUID, seasonId: UUID, reasonCode: String, note: String): DBIO[Int] = {
+    import Tables.*
+    for {
+      reason    <- Dict.id(Dict.TaskReason, reasonCode)
+      cancelled <- Dict.id(Dict.TaskStatus, "CANCELLED")
+      waiting   <- DictTaskStatus.filter(_.code.inSet(Seq("OPEN", "ASSIGNED"))).map(_.id).result
+      at         = now()
+      n         <- InspectionTask
+                     .filter(t => t.parcelId === parcelId && t.seasonId === seasonId && t.resolvedAt.isEmpty
+                                  && t.dictTaskReasonId === reason && t.dictTaskStatusId.inSet(waiting))
+                     .map(t => (t.dictTaskStatusId, t.resolvedAt, t.updatedAt, t.resolutionNote))
+                     .update((cancelled, Some(at), at, Some(note)))
+    } yield n
+  }
 }
 
 final case class CropRepositoryImpl(db: Db, scope: ScopeRepository, audit: AuditRepository)
@@ -90,6 +157,7 @@ final case class CropRepositoryImpl(db: Db, scope: ScopeRepository, audit: Audit
                                     Tables.CropBookingItemRow(UUID.randomUUID(), id, cid, i.areaHa, i.isIntercrop)
                                   }
                       _        <- Tables.CropBooking.filter(_.id inSet previous).map(_.supersededBy).update(Some(id))
+                      _        <- CropRepository.bookingMismatchTask(req.parcelId, req.seasonId)
                       _        <- audit.action(session, "BOOKING_CREATE", "land_parcel", Some(req.parcelId),
                                     Json.obj("booking" -> Json.fromString(id.toString), "crops" -> Json.fromString(req.items.map(_.cropCode).mkString(","))))
                     } yield ())
@@ -103,8 +171,9 @@ final case class CropRepositoryImpl(db: Db, scope: ScopeRepository, audit: Audit
   private def bookingFarmer(session: CSSession, req: CreateBookingReq): Task[Option[UUID]] =
     if (session.isFarmer) ZIO.succeed(session.farmerId)
     else
-      db.run(sql"""SELECT DISTINCT farmer_id FROM farmer_land_link
-                  WHERE parcel_id = ${req.parcelId} AND (valid_to IS NULL OR valid_to >= current_date)""".as[UUID])
+      db.run(Tables.FarmerLandLink
+               .filter(l => l.parcelId === req.parcelId && (l.validTo.isEmpty || l.validTo >= java.sql.Date.valueOf(java.time.LocalDate.now())))
+               .map(_.farmerId).distinct.result)
         .flatMap { holders =>
           req.farmerId match {
             case Some(f) if holders.contains(f) => ZIO.some(f)
@@ -117,7 +186,7 @@ final case class CropRepositoryImpl(db: Db, scope: ScopeRepository, audit: Audit
         }
 
   private def farmerName(id: Option[UUID]): Task[Option[String]] =
-    ZIO.foreach(id)(f => db.run(sql"SELECT p.full_name FROM farmer f JOIN person p ON p.id = f.person_id WHERE f.id = $f".as[String].headOption))
+    ZIO.foreach(id)(f => db.run((Tables.Farmer.filter(_.id === f) join Tables.Person on (_.personId === _.id)).map(_._2.fullName).result.headOption))
       .map(_.flatten)
 
   private def bookingDto(id: UUID): Task[BookingDto] =
@@ -206,8 +275,10 @@ final case class CropRepositoryImpl(db: Db, scope: ScopeRepository, audit: Audit
         location <- point(req.lat, req.lon)
         // Officer must be on or near the parcel (100 m tolerance) when GPS accuracy is reasonable.
         distance <- db.run(
-                      sql"""SELECT ST_Distance(geom::geography, ST_SetSRID(ST_MakePoint(${req.lon.get}, ${req.lat.get}), 4326)::geography)
-                            FROM land_parcel WHERE id = CAST(${req.parcelId.toString} AS uuid)""".as[Option[Double]].head,
+                      // Metres on the sphere (ST_DistanceSphere): within a fraction of a metre of the spheroid at 100 m.
+                      Tables.LandParcel.filter(_.id === req.parcelId)
+                        .map(_.geom.distanceSphere(geometryFactory.createPoint(new Coordinate(req.lon.get, req.lat.get)).bind))
+                        .result.head.map(_.map(_.toDouble)),
                     )
         _        <- ZIO.fail(CSError.Validation(f"You appear to be ${distance.getOrElse(0d)}%.0f m from the parcel. Inspect on site.", Some("lat")))
                       .when(distance.exists(_ > 100) && req.gpsAccuracyM.forall(_ <= CropRepository.MaxGpsAccuracyM))
@@ -278,14 +349,10 @@ final case class CropRepositoryImpl(db: Db, scope: ScopeRepository, audit: Audit
                      // The satellite can now see this field: an "insufficient data" visit nobody has made yet is no longer
                      // needed. Only OPEN / ASSIGNED tasks are cancelled; one already inspected stays for the supervisor.
                      _      <- if (p.statusCode == "INSUFFICIENT_DATA") DBIO.successful(0)
-                               else sqlu"""UPDATE inspection_task t
-                                           SET dict_task_status_id = (SELECT id FROM dict_task_status WHERE code = 'CANCELLED'),
-                                               resolved_at = now(), updated_at = now(),
-                                               resolution_note = 'Cancelled automatically: satellite data became available (prediction ' || ${id.toString} || ')'
-                                           WHERE t.parcel_id = ${p.parcelId} AND t.season_id = ${p.seasonId} AND t.resolved_at IS NULL
-                                             AND t.dict_task_reason_id = (SELECT id FROM dict_task_reason WHERE code = 'INSUFFICIENT_DATA')
-                                             AND t.dict_task_status_id IN (SELECT id FROM dict_task_status WHERE code IN ('OPEN', 'ASSIGNED'))"""
-                   } yield task
+                               else CropRepository.cancelOpenTasks(p.parcelId, p.seasonId, "INSUFFICIENT_DATA",
+                                      s"Cancelled automatically: satellite data became available (prediction $id)")
+                     mismatch <- CropRepository.bookingMismatchTask(p.parcelId, p.seasonId)
+                   } yield task.orElse(mismatch)
                  }).flatMap(tasks => audit.action(session, "PREDICTIONS_WRITE", "crop_prediction", None, Json.fromInt(preds.size)).map(_ => tasks)))
     } yield PredictionWriteResult(preds.size, created.count(_.isDefined))
 

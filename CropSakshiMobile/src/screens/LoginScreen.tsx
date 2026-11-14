@@ -7,7 +7,7 @@ import { useSession } from '../context/SessionContext';
 import { theme } from '../theme/theme';
 
 export default function LoginScreen() {
-  const { t, startSession, toggleLang } = useSession();
+  const { t, startSession, toggleLang, srv } = useSession();
   const [mode, setMode] = useState<'farmer' | 'officer'>('farmer');
   const [phone, setPhone] = useState('+91');
   const [otpSent, setOtpSent] = useState(false);
@@ -21,7 +21,7 @@ export default function LoginScreen() {
 
   const run = async (fn: () => Promise<void>) => {
     setBusy(true); setMsg(null);
-    try { await api.setBaseUrl(url); await fn(); } catch (e) { setMsg({ text: (e as Error).message, tone: 'error' }); } finally { setBusy(false); }
+    try { await api.setBaseUrl(url); await fn(); } catch (e) { setMsg({ text: srv((e as Error).message), tone: 'error' }); } finally { setBusy(false); }
   };
 
   return (
@@ -48,7 +48,7 @@ export default function LoginScreen() {
               onPress={() => run(async () => {
                 const r = await Session.requestOtp(phone.replace(/\s/g, ''));
                 setOtpSent(true);
-                if (r.payload.devHint) setMsg({ text: r.payload.devHint, tone: 'info' });
+                if (r.payload.devHint) setMsg({ text: srv(r.payload.devHint), tone: 'info' });
               })} />
           </>) : (<>
             <Text style={s.sentTo}>{phone}</Text>

@@ -16,7 +16,7 @@ from pathlib import Path
 
 import numpy as np
 
-from .phenology import FEATURE_NAMES, Phenology, harvest_date
+from .phenology import EARLIEST_HARVEST_DAY, FEATURE_NAMES, Phenology, harvest_date
 
 log = logging.getLogger(__name__)
 
@@ -41,7 +41,7 @@ def _s(x: float, centre: float, width: float) -> float:
 
 
 class RulesModel:
-    meta = ModelMeta("cropsakshi-phenology-rules", "0.2.0",
+    meta = ModelMeta("cropsakshi-phenology-rules", "0.3.0",
                      "Knowledge-based phenology rules (S2 NDVI/LSWI time series + S1 VV flooding signal)",
                      ("PADDY", "COTTON", "MAIZE", "FALLOW", "OTHER"), experimental=True)
 
@@ -62,9 +62,18 @@ class RulesModel:
         upland = veg * (1.0 - flooded)
         long_season = _s(f["green_days"], 100, 12)
         green_late = _s(f["ndvi_late"], 0.45, 0.05)
-        # Cotton stays green into Oct-Nov (picking runs to Jan); maize is harvested by Sep-Oct.
-        cotton = upland * green_late * (0.5 + 0.5 * long_season)
-        maize = upland * (1.0 - green_late) * _s(f["ndvi_max"], 0.55, 0.05) * (0.5 + 0.5 * (1.0 - long_season))
+        season_end_unseen = ph.green_at_end or (ph.green_end_day is not None and ph.green_end_day < EARLIEST_HARVEST_DAY["MAIZE"])
+        if season_end_unseen and ph.window_counts[2] == 0:
+            # Nothing seen after day 120 yet, and the field is either still green or lost its greenness too early to be
+            # a maize harvest (weeding, a pre-sowing weed flush being ploughed in - same rule as harvest_date). Cotton and
+            # maize look alike until then (maize is harvested by Sep-Oct, cotton stays green), so they get the same score
+            # and the result says "too close" instead of guessing. Before this, a short green season *so far* was read as
+            # a short-season crop and every cotton field was called maize until October (backtest, FLOWS 12.2).
+            cotton = maize = upland * 0.5 * _s(f["ndvi_max"], 0.50, 0.05)
+        else:
+            # Cotton stays green into Oct-Nov (picking runs to Jan); maize is harvested by Sep-Oct.
+            cotton = upland * green_late * (0.5 + 0.5 * long_season)
+            maize = upland * (1.0 - green_late) * _s(f["ndvi_max"], 0.55, 0.05) * (0.5 + 0.5 * (1.0 - long_season))
         other = upland * 0.25 + veg * 0.05
         raw = {"PADDY": paddy, "COTTON": cotton, "MAIZE": maize, "FALLOW": fallow, "OTHER": other}
         total = sum(raw.values()) or 1.0
@@ -121,7 +130,8 @@ def decide(model, ph: Phenology, *, parcel_id: str, season_id: str, cutoff, is_i
     else:
         status = "NEEDS_REVIEW"
     reason = model.explain(ph)
-    if status == "NEEDS_REVIEW":
+    if p1 - p2 < PREDICT_MIN_MARGIN and len(ranked) > 1:
+        # Said for provisional results too: the booking check accepts either crop (CropRepository.bookingMismatchTask).
         reason += f"; top two classes too close ({ranked[0][0]} {p1:.2f} vs {ranked[1][0]} {p2:.2f})"
     harvest, observed = harvest_date(ph, top)
     if harvest:

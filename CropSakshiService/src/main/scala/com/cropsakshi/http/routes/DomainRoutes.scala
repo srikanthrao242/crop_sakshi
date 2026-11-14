@@ -207,6 +207,9 @@ object MlRoutes {
     Secure.post[SimpleRequest[LabelReq], SimpleResponse[List[TrainingLabel]]]("ml/labels", Tag, CS_MANAGE_JOBS)((s, r) =>
       repo.flatMap(_.labels(s, r.payload)).map(SimpleResponse(_)),
     ),
+    Secure.post[SimpleRequest[SowingReq], SimpleResponse[List[SowingDate]]]("ml/sowing", Tag, CS_MANAGE_JOBS)((s, r) =>
+      repo.flatMap(_.sowing(s, r.payload)).map(SimpleResponse(_)),
+    ),
     Secure.post[SimpleRequest[LabelReq], SimpleResponse[TrainingReadiness]]("ml/training/readiness", Tag, CS_MANAGE_JOBS, CS_TRAIN_MODEL)((s, r) =>
       repo.flatMap(_.readiness(s, r.payload)).map(SimpleResponse(_)),
     ),
@@ -329,6 +332,9 @@ object MlServiceRoutes {
     ),
     Secure.post[SimpleRequest[String], SimpleResponse[MlRun]]("ml/service/run", Tag, CS_MANAGE_JOBS, CS_RUN_SATELLITE, CS_TRAIN_MODEL)((_, r) =>
       repo.flatMap(_.run(r.payload)).map(SimpleResponse(_)),
+    ),
+    Secure.post[SimpleRequest[String], SimpleResponse[MlRun]]("ml/service/stop", Tag, CS_RUN_SATELLITE, CS_TRAIN_MODEL)((s, r) =>
+      repo.flatMap(_.stop(s, r.payload)).map(SimpleResponse(_, "Stopping: the job finishes the scenes it is reading and keeps what it stored")),
     ),
   )
 }

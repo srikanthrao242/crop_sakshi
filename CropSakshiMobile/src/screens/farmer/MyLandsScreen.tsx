@@ -8,7 +8,7 @@ import { cached } from '../../offline/queue';
 import { theme } from '../../theme/theme';
 
 export default function MyLandsScreen() {
-  const { t, season, label, navigate, lang } = useSession();
+  const { t, season, label, navigate, lang, vname, srv } = useSession();
   const [parcels, setParcels] = useState<ParcelSummary[] | null>(null);
   const [offline, setOffline] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -19,7 +19,7 @@ export default function MyLandsScreen() {
     try {
       const r = await cached(`myParcels:${season.id}`, () => Data.myParcels(season.id));
       setParcels(r.data ?? []); setOffline(r.offline); setError(null);
-    } catch (e) { setError((e as Error).message); }
+    } catch (e) { setError(srv((e as Error).message)); }
   }, [season]);
   useEffect(() => { void load(); }, [load]);
 
@@ -37,7 +37,7 @@ export default function MyLandsScreen() {
         id: p.id,
         children: (
           <Panel title={`${t('survey')} ${p.surveyNumber}${p.subdivision ? '/' + p.subdivision : ''}`} action={'›'} onAction={() => navigate({ name: 'parcel', parcelId: p.id })}>
-            <Text style={{ fontSize: 15, color: theme.inkSoft }}>{p.villageName} · {p.areaHa != null ? `${Number(p.areaHa).toFixed(2)} ha` : ''}</Text>
+            <Text style={{ fontSize: 15, color: theme.inkSoft }}>{vname(p)} · {p.areaHa != null ? `${Number(p.areaHa).toFixed(2)} ${t('ha')}` : ''}</Text>
             <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginTop: 12 }}>
               {(() => {
                 // An officer's or supervisor's decision is the official crop: show it first, with the farmer's own

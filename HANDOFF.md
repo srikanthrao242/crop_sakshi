@@ -1,9 +1,36 @@
 # CropSakshi — session handoff
 
 Read this first when resuming work (with `README.md` for run instructions and design rules, `docs/FLOWS.md` for the
-learning guide). Last updated: 2026-11-11.
+learning guide). Last updated: 2026-11-12.
 
 ## Resume here (TL;DR)
+
+**12 Nov 2026 later — early-season backtest, rules 0.3.0, HLS Landsat, days after sowing (uncommitted):**
+- `python -m cropsakshi_ml backtest` (new `backtest.py`, read-only) replays a season week by week (FLOWS §12.2).
+- Rules 0.3.0: a still-green field (or one that lost greenness before day 85 = not a maize harvest) with no image after
+  day 120 → cotton = maize score, reason "top two classes too close". Close calls (within 0.15) don't open
+  BOOKING_MISMATCH (`CropRepository.plausibleCrops`) or SATELLITE_MISMATCH (`cs_prediction_close_call`, V202611120003).
+- Optical gap fill: `CS_MAX_SCENE_CLOUD` default 70 → 98 (per-field mask decides); HLS Landsat 8/9 (`hls.py`, source
+  `HLS_L30`, migration V202611120004, `CS_ML_HLS=0` to disable); same-day S2 wins (`phenology.clear_optical`).
+  Kokkirala longest gap 43 → 11 days; ingested (39 new scenes).
+- Days after sowing: backend `ml/sowing` (booking, else record); 5 new FEATURE_NAMES (das_*) for the trained model
+  only (old .joblib models are skipped automatically).
+- Kokkirala result: every field answered from 17 Aug (was 7 Sep), 9/10 fit the final answer, 2/3 verified right; one
+  firm cotton/maize answer still only in Oct → needs labels + trained model. Predictions re-run; R10 mismatch OPEN.
+- 41 ML tests pass; backend compiles; backend + ML service restarted on this code.
+- Known: with more images some cotton fields show "harvest observed" in Oct (dips) — procurement dates for cotton may be
+  early; not changed.
+
+**12 Nov 2026 (committed on `stress-procurement-telugu-polish`, pushed to PR #3):**
+- Booking vs satellite: a booking that names no crop the latest PREDICTED/PROVISIONAL result shows opens a
+  `BOOKING_MISMATCH` inspection task (priority 1), checked on booking and on every prediction write; it is cancelled
+  automatically when they agree again, skipped once an officer/supervisor verified the field
+  (`CropRepository.bookingMismatchTask`, migration `V202611120001`). Demo: R10 (Sample Farmer 09, PADDY) has one open.
+- All database access is now typed Slick on the generated `Tables.scala` (regenerated today; covers crop_record,
+  crop_area_alert, tenure). `PlainSql.scala` is gone. The one exception is `InsightRepository.rebuildBoundaries`
+  (UPDATE … FROM an ST_Union aggregate + `SET LOCAL`), which Slick cannot express. Verified by running the old and new
+  code side by side on two copies of the DB: 32 read endpoints and a ~60-step write sequence gave the same results
+  (only generated ids/timestamps and unordered ties differ).
 
 We are doing a **"real deployment from the web UI" walkthrough**: the dev DB was wiped of all cooked/demo data and
 the user fills it step by step through the UI, as each real role would.
@@ -24,7 +51,7 @@ showed an empty area — it now derives parents (village → mandal → district
 
 Step 6 started (2026-11-11): officer-assisted booking. `CreateBookingReq.farmerId` (optional) — officers must name a
 current holder when the parcel has several (422 otherwise); farmers always book for themselves. `ParcelFarmer.tenureCode`,
-`BookingDto.farmerId/farmerName` added (plain SQL; Tables.scala not regenerated). Web: `Tiles/BookingDialog.tsx`, "Book crop"
+`BookingDto.farmerId/farmerName` added. Web: `Tiles/BookingDialog.tsx`, "Book crop"
 button in parcel detail when the season's booking is open (defaults to the tenant). API-tested (4 cases) and test bookings
 deleted; 0 bookings in DB. Uncommitted. Deferred: cultivator rule (owner can't supersede tenant) — not in the brief.
 
@@ -185,8 +212,7 @@ Sample files under `data/` are gitignored (not in the repo); regenerate or copy 
   farmer.passbook_number (unique, case-insensitive), aadhaar_last4, source_reference; farmer_land_link.dict_tenure_id,
   area_held_ha, source_reference, unique current link per (farmer, parcel); permissions CS_VIEW_FARMER, CS_EDIT_FARMER).
   Backend `FarmerRepository.scala` + `FarmerRoutes` (`farmer/list|get|import|save|land/save|land/end|import/log|import/history`),
-  plain SQL (Tables.scala NOT regenerated for V202611100002 or this migration — new columns are nullable so generated rows
-  still work). Web `Tiles/FarmerTiles.tsx` (list with place filter, farmer dialog with holdings, CSV import, history);
+  typed Slick (Tables.scala regenerated 12 Nov). Web `Tiles/FarmerTiles.tsx` (list with place filter, farmer dialog with holdings, CSV import, history);
   shared CSV helpers are exported from `GeographyTiles.tsx`. Guide: `docs/FLOWS.md` §17.
 - **Step 3 Officers:** web `Tiles/UserTiles.tsx` (moved out of AdminTiles): users table with area + last sign-in,
   `AreaPicker` (role-guided level, multi-select villages with parcel counts), CreateUserDialog, EditUserDialog
@@ -258,15 +284,28 @@ Sources and licences: `docs/FLOWS.md` §15.
 - ML run: `cd CropSakshiML && CS_ML_PASSWORD=CropSakshi@2026 .venv/bin/python -m cropsakshi_ml run --season <season-id>`
   (needs a season — none exists after the reset).
 - Scala 3 codegen quirks already solved: PlainSqlMapper disabled, `-Xmax-inlines 64`, `type AppTask`, `tableNameX`.
+- **Database code = typed Slick only.** After a migration, regenerate `Tables.scala` (command above) and use it; no
+  `sql"…"` strings. Helpers: `Dict.table(name)` / `Dict.id` (any `dict_*` child table), `ScopeRepository.villageIdsOf`
+  (the caller's villages as a subquery, same rule as SQL `cs_user_village_ids`), `ParcelRepository.matchKeys` /
+  `cropIdsByName` (file uploads), `AuditRepository.fileImports`, `PostGis` (`ST_MakeValid`, `cs_area_ha` = hectares on
+  the spheroid, GeoJSON → MultiPolygon). slick-pg supplies the other PostGIS functions (`within`, `pointOnSurface`,
+  `distanceSphere`, `asGeoJSON`, `simplifyPreserveTopology`, …).
+- Postgres allows 32,767 bind parameters per statement: `inSet` over a state-wide village list (~10,650) is fine once
+  per statement; when a statement needs the caller's villages more than once, use the `villageIdsOf` subquery.
 
-## Next steps (in order unless the user says otherwise)
+## Next steps (as of 12 Nov 2026; submission 20 Nov, Demo Day 1 Dec)
 
-1. Step 6: farmer crop booking for the sample farmers (mobile app / web), then
-3. Redo farmer booking → satellite/ML run → officer verification → area/insurance/procurement reports on this data.
-4. ML follow-ups: trained model with S1 VH/VV + NDVI once verified labels exist; S1 in the parcel pipeline; stress
-   alerts; scheduled weekly runs.
-5. Field photo upload with consent; real SMS gateway; self-hosted glyphs (Sy.No labels on map); reports/exports;
-   rename mobile package `com.watermeasuremobile`; deployment; update the .docx to the actual stack.
+1. Merge PR #3 (stress peer-drop rule, procurement view, Telugu place names + server/ML text).
+2. Check the web screens in Telugu at phone width (Procurement, Crop stress, import screens) — not yet looked at in a browser.
+3. Before 20 Nov: update the spec .docx to the built system (stack, stress rule, procurement view, Telugu flow).
+4. Clean end-to-end demo run on Kokkirala: farmer booking → satellite/ML run → officer inspection → area,
+   insurance and procurement reports (replay since this week's changes).
+5. Rename the mobile package `com.watermeasuremobile`.
+6. Before any real pilot: replace the 9 synthetic farmers (+919000000101–109) and take farmer-to-parcel links from an
+   approved Revenue process; plug in a real SMS gateway; rotate water_measure's committed Gmail/Razorpay secrets.
+7. Later: trained model once officer-verified labels exist; scheduled weekly satellite runs; field photos with consent;
+   self-hosted glyphs (Sy.No labels on map); reports/exports; `CS_BOUNDARY_SOURCE` dictionary; role → level rule
+   served only from the backend; fill the 8 mandals / 20 districts without a Telugu name by hand in Geography.
 
 ## Open security note
 
@@ -288,3 +327,18 @@ user was told to rotate them. CropSakshi does not use them.
   Still English: long help paragraphs on admin import screens, model statusReason text, village names without name_te.
 - **Emulator gotcha:** host port 8081 belongs to another project, so the debug app fell back to the APK's packed bundle.
   The app's dev settings now point to 10.0.2.2:8088 (shared_prefs debug_http_host). Metro must run on 8088.
+
+### 2026-11-12 (uncommitted)
+- **Stress rule:** a field alerts when its NDVI *drop* stands out from the drops of same-crop fields on the same image
+  (z <= -2 and >= 0.10 above their median), not its level. Kokkirala weekly replay: R5 flagged on the 4 Sep image (fell 0.20,
+  peers 0.05); written via scratchpad replay with the real detector. Fixed writeStress (read is_demo from v_land_parcel).
+- **Procurement:** one combined forecast; each week split into verified (register) and not-yet-verified tonnes, with
+  "% verified" headline. Basis shown per table row.
+- **Telugu:** login page language toggle; remaining admin/dialog paragraphs via tr(); stress table columns readable.
+  Telugu place names DONE (12 Nov, user approved the LGD download): `scripts/lgd_telugu_names.py` + docs/FLOWS.md §18.
+  Dev DB now has name_te for 10,607/10,650 villages, 431/439 mandals, 13/33 districts (LGD has no district local names).
+  API: villageNameTe on ParcelSummary/TaskDto/StressAlertDto; web AppContext.place(), mobile SessionContext.vname().
+  Telugu for server/ML text: i18n/serverText.ts (web master, mobile copy) via srv(); remaining English UI on admin screens
+  (farmers, geography, seasons, users, crop records, insurance upload, satellite panel) moved to tr()/bi(). docs/FLOWS.md §18.1.
+- **Mobile:** emoji tab icons replaced by drawn line icons (src/components/Icons.tsx) with an active pill; "ha" -> "హె." in Telugu.
+- **Phone-width web** checked by rendering pages in 390 px iframes (window could not be resized); Insurance header now stacks.

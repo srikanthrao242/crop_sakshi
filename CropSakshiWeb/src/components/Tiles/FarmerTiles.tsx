@@ -12,7 +12,7 @@ import { useNotify } from "../../context/NotifyContext";
 import { INK, STATUS } from "../Common/viz";
 import { useLoad } from "../Common/useLoad";
 import { csvCell, download, fmtDate, parseCsv, Stat } from "./GeographyTiles";
-import { tr } from "../../i18n/tr";
+import { bi, srv, tr } from "../../i18n/tr";
 
 /* Farmer registry — walkthrough step 4.
  * Revenue supplies "who holds which survey number" (RoR-1B / pattadar passbook extract). One file row = one farmer holding
@@ -59,7 +59,7 @@ function PlacePicker({ value, onChange, size = "small", villageRequired = false 
         if (m?.length === 1 && value.districtId && !value.mandalId) onChange({ districtId: value.districtId, mandalId: m[0].id });
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [mandals.data]);
-    const any = villageRequired ? [] : [<MenuItem key="" value=""><em>All</em></MenuItem>];
+    const any = villageRequired ? [] : [<MenuItem key="" value=""><em>{bi("All", "అన్నీ")}</em></MenuItem>];
     return (
         <Stack direction={{ xs: "column", sm: "row" }} spacing={1} sx={{ flex: 1 }}>
             <TextField select size={size} label={tr("District")} value={value.districtId ?? ""} sx={{ minWidth: 160, flex: 1 }}
@@ -81,7 +81,7 @@ function PlacePicker({ value, onChange, size = "small", villageRequired = false 
 // ------------------------------------------------------------------ list
 
 function FarmersPanel({ reload }: { reload: number }) {
-    const { label } = useApp();
+    const { label, place: villageLabel } = useApp();
     const { has } = useAuth();
     const [place, setPlace] = useState<Place>({});
     const [search, setSearch] = useState("");
@@ -94,17 +94,17 @@ function FarmersPanel({ reload }: { reload: number }) {
         [place.districtId, place.mandalId, place.villageId, query, page, reload, bump]);
     useEffect(() => setPage(p => ({ ...p, page: 0 })), [place.districtId, place.mandalId, place.villageId, query]);
 
-    const tenureShort = (c?: string | null) => (c === "TENANT" ? " (tenant)" : c === "JOINT_OWNER" ? " (joint)" : "");
+    const tenureShort = (c?: string | null) => (c === "TENANT" ? bi(" (tenant)", " (కౌలు)") : c === "JOINT_OWNER" ? bi(" (joint)", " (ఉమ్మడి)") : "");
     const cols: GridColDef<FarmerSummary>[] = [
         { field: "fullName", headerName: tr("Farmer"), flex: 1, minWidth: 160 },
         { field: "fullNameTe", headerName: "పేరు", width: 150 },
         { field: "phone", headerName: tr("Phone"), width: 140 },
         { field: "passbookNumber", headerName: tr("Passbook"), width: 140 },
-        { field: "villageName", headerName: tr("Home village"), width: 160 },
+        { field: "villageName", headerName: tr("Home village"), width: 160, valueGetter: p => villageLabel(p.row.villageId, p.row.villageName) },
         { field: "lands", headerName: tr("Survey numbers"), flex: 1, minWidth: 180, sortable: false,
           valueGetter: p => p.row.lands.map(l => syNo(l.surveyNumber, l.subdivision) + tenureShort(l.tenureCode)).join(", ") },
         { field: "area", headerName: tr("Area held"), width: 100, sortable: false, valueGetter: p => sumHa(p.row.lands) },
-        { field: "lastLoginAt", headerName: tr("Signed in"), width: 150, valueGetter: p => (p.value ? fmtDate(p.value) : "Never") },
+        { field: "lastLoginAt", headerName: tr("Signed in"), width: 150, valueGetter: p => (p.value ? fmtDate(p.value) : tr("Never")) },
     ];
     const total = data.data?.totalCount ?? 0;
     return (
@@ -117,11 +117,15 @@ function FarmersPanel({ reload }: { reload: number }) {
                 {has("CS_EDIT_FARMER") && <Button variant="contained" startIcon={<AddIcon />} onClick={() => setOpen("new")} sx={{ whiteSpace: "nowrap" }}>{tr("Add farmer")}</Button>}
             </Stack>
             <Typography variant="body2" sx={{ color: INK.secondary }}>
-                {total.toLocaleString("en-IN")} farmer{total === 1 ? "" : "s"} in {place.villageId ? "this village" : place.mandalId ? "this mandal" : place.districtId ? "this district" : "your area"}.
-                {" "}Only survey numbers inside your area are listed.{!has("CS_EDIT_FARMER") && " Phone numbers are partly hidden for your role."}
+                {bi(`${total.toLocaleString("en-IN")} farmer${total === 1 ? "" : "s"} in ${place.villageId ? "this village" : place.mandalId ? "this mandal" : place.districtId ? "this district" : "your area"}.`,
+                    `${place.villageId ? "ఈ గ్రామంలో" : place.mandalId ? "ఈ మండలంలో" : place.districtId ? "ఈ జిల్లాలో" : "మీ ప్రాంతంలో"} ${total.toLocaleString("en-IN")} రైతులు.`)}
+                {" "}{bi("Only survey numbers inside your area are listed.", "మీ ప్రాంతంలోని సర్వే నంబర్లు మాత్రమే చూపబడతాయి.")}
+                {!has("CS_EDIT_FARMER") && bi(" Phone numbers are partly hidden for your role.", " మీ పాత్రకు ఫోన్ నంబర్లు పాక్షికంగా దాచబడ్డాయి.")}
             </Typography>
             {total === 0 && !data.loading && (
-                <Alert severity="info">No farmers here yet. {has("CS_EDIT_FARMER") ? "Import the Revenue farmer file in the Import tab, or add one farmer by hand." : "They appear once Revenue loads the farmer registry."}</Alert>
+                <Alert severity="info">{bi("No farmers here yet.", "ఇక్కడ ఇంకా రైతులు లేరు.")} {has("CS_EDIT_FARMER")
+                    ? bi("Import the Revenue farmer file in the Import tab, or add one farmer by hand.", "దిగుమతి ట్యాబ్‌లో రెవెన్యూ రైతుల ఫైల్ దిగుమతి చేయండి, లేదా ఒక్కో రైతును చేతితో జోడించండి.")
+                    : bi("They appear once Revenue loads the farmer registry.", "రెవెన్యూ రైతుల రిజిస్ట్రీ లోడ్ చేసిన తర్వాత వారు కనిపిస్తారు.")}</Alert>
             )}
             <DataGrid rows={data.data?.payload ?? []} columns={cols} loading={data.loading} density="compact" sx={{ height: 520 }}
                 paginationMode="server" rowCount={total} paginationModel={page} onPaginationModelChange={setPage} pageSizeOptions={[25, 50, 100]}
@@ -137,7 +141,7 @@ function FarmersPanel({ reload }: { reload: number }) {
 function FarmerDialog({ farmer, defaultPlace, label, onClose }: {
     farmer: FarmerSummary | null; defaultPlace: Place; label: (t: string, c?: string | null) => string; onClose: (changed: boolean) => void;
 }) {
-    const { dict } = useApp();
+    const { dict, place: villageLabel } = useApp();
     const { has } = useAuth();
     const notify = useNotify();
     const canEdit = has("CS_EDIT_FARMER");
@@ -164,9 +168,9 @@ function FarmerDialog({ farmer, defaultPlace, label, onClose }: {
     return (
         <Dialog open onClose={() => onClose(changed)} fullWidth maxWidth="md">
             <DialogTitle>
-                {f ? f.fullName : "Add farmer"}
+                {f ? bi(f.fullName, f.fullNameTe || f.fullName) : tr("Add farmer")}
                 {f && <Typography variant="body2" sx={{ color: INK.secondary }}>
-                    {[f.villageName, f.mandalName, f.districtName].filter(Boolean).join(", ")} · {f.lastLoginAt ? `last signed in ${fmtDate(f.lastLoginAt)}` : "has not signed in yet"}
+                    {[f.villageName && villageLabel(f.villageId, f.villageName), f.mandalName, f.districtName].filter(Boolean).join(", ")} · {f.lastLoginAt ? bi(`last signed in ${fmtDate(f.lastLoginAt)}`, `చివరి లాగిన్ ${fmtDate(f.lastLoginAt)}`) : bi("has not signed in yet", "ఇంకా లాగిన్ కాలేదు")}
                     {f.sourceReference ? ` · source: ${f.sourceReference}` : ""}
                 </Typography>}
             </DialogTitle>
@@ -175,16 +179,16 @@ function FarmerDialog({ farmer, defaultPlace, label, onClose }: {
                     <Typography variant="subtitle2">{tr("Details")}</Typography>
                     <Box sx={{ display: "grid", gridTemplateColumns: { xs: "1fr", sm: "1fr 1fr" }, gap: 2 }}>
                         <TextField label={tr("Full name")} value={form.fullName} disabled={!canEdit} required onChange={e => setForm({ ...form, fullName: e.target.value })} />
-                        <TextField label="పూర్తి పేరు (Telugu)" value={form.fullNameTe} disabled={!canEdit} onChange={e => setForm({ ...form, fullNameTe: e.target.value })} />
+                        <TextField label={bi("Full name in Telugu", "పూర్తి పేరు (తెలుగులో)")} value={form.fullNameTe} disabled={!canEdit} onChange={e => setForm({ ...form, fullNameTe: e.target.value })} />
                         <TextField label={tr("Mobile (OTP login)")} value={form.phone} disabled={!canEdit} required error={!!form.phone && !phoneOk}
-                            helperText={form.phone && !phoneOk ? "10-digit Indian mobile number" : "The farmer signs in with this number"} onChange={e => setForm({ ...form, phone: e.target.value })} />
+                            helperText={form.phone && !phoneOk ? bi("10-digit Indian mobile number", "10 అంకెల భారతీయ మొబైల్ నంబర్") : bi("The farmer signs in with this number", "రైతు ఈ నంబర్‌తో లాగిన్ అవుతారు")} onChange={e => setForm({ ...form, phone: e.target.value })} />
                         <TextField label={tr("Pattadar passbook number")} value={form.passbookNumber} disabled={!canEdit} onChange={e => setForm({ ...form, passbookNumber: e.target.value })} />
                         <TextField label={tr("Aadhaar — last 4 digits only")} value={form.aadhaarLast4} disabled={!canEdit} error={!aadhaarOk}
-                            inputProps={{ maxLength: 4, inputMode: "numeric" }} helperText={!aadhaarOk ? "Exactly 4 digits" : "Never store the full number"}
+                            inputProps={{ maxLength: 4, inputMode: "numeric" }} helperText={!aadhaarOk ? bi("Exactly 4 digits", "సరిగ్గా 4 అంకెలు") : bi("Never store the full number", "పూర్తి నంబర్ ఎప్పుడూ నిల్వ చేయవద్దు")}
                             onChange={e => setForm({ ...form, aadhaarLast4: e.target.value.replace(/\D/g, "") })} />
                         <Stack direction="row" spacing={2}>
                             <TextField select label={tr("Gender")} value={form.genderCode} disabled={!canEdit} sx={{ flex: 1 }} onChange={e => setForm({ ...form, genderCode: e.target.value })}>
-                                <MenuItem value=""><em>Not given</em></MenuItem>
+                                <MenuItem value=""><em>{bi("Not given", "ఇవ్వలేదు")}</em></MenuItem>
                                 {(dict.CS_GENDER ?? []).map(g => <MenuItem key={g.code} value={g.code}>{label("CS_GENDER", g.code)}</MenuItem>)}
                             </TextField>
                             <TextField select label={tr("App language")} value={form.language} disabled={!canEdit} sx={{ flex: 1 }} onChange={e => setForm({ ...form, language: e.target.value })}>
@@ -195,14 +199,14 @@ function FarmerDialog({ farmer, defaultPlace, label, onClose }: {
                     <Box>
                         <Typography variant="body2" sx={{ color: INK.secondary, mb: 1 }}>{tr("Home village")}</Typography>
                         {canEdit ? <PlacePicker value={home} onChange={setHome} villageRequired size="small" />
-                            : <Typography variant="body2">{f?.villageName ?? "—"}</Typography>}
+                            : <Typography variant="body2">{f?.villageName ? villageLabel(f.villageId, f.villageName) : "—"}</Typography>}
                     </Box>
                     {canEdit && (
                         <Stack direction="row" spacing={2} sx={{ alignItems: "center" }}>
                             {f && <><Typography variant="body2">{tr("Can sign in")}</Typography>
                                 <Switch checked={form.active} onChange={e => setForm({ ...form, active: e.target.checked })} /></>}
                             <Box sx={{ flex: 1 }} />
-                            <Button variant="contained" disabled={!valid} onClick={save}>{f ? "Save details" : "Create farmer"}</Button>
+                            <Button variant="contained" disabled={!valid} onClick={save}>{f ? tr("Save details") : bi("Create farmer", "రైతును సృష్టించు")}</Button>
                         </Stack>
                     )}
 
@@ -219,7 +223,7 @@ function FarmerDialog({ farmer, defaultPlace, label, onClose }: {
 }
 
 function Holdings({ farmer, canLink, onChange }: { farmer: FarmerSummary; canLink: boolean; onChange: (f: FarmerSummary) => void }) {
-    const { dict, label } = useApp();
+    const { dict, label, place: villageLabel } = useApp();
     const notify = useNotify();
     const [place, setPlace] = useState<Place>({ districtId: farmer.districtId ?? undefined, mandalId: farmer.mandalId ?? undefined, villageId: farmer.villageId ?? undefined });
     const parcels = useLoad(() => GeoImportActions.browse(place.districtId, place.mandalId, place.villageId).then(r => r.payload.parcels),
@@ -238,14 +242,14 @@ function Holdings({ farmer, canLink, onChange }: { farmer: FarmerSummary; canLin
 
     return (
         <Stack spacing={1.5}>
-            <Typography variant="subtitle2">Land held ({farmer.lands.length} survey number{farmer.lands.length === 1 ? "" : "s"}, {sumHa(farmer.lands)})</Typography>
+            <Typography variant="subtitle2">{bi(`Land held (${farmer.lands.length} survey number${farmer.lands.length === 1 ? "" : "s"}, ${sumHa(farmer.lands)})`, `కలిగిన భూమి (${farmer.lands.length} సర్వే నంబర్లు, ${sumHa(farmer.lands)})`)}</Typography>
             {farmer.lands.length === 0
                 ? <Typography variant="body2" sx={{ color: INK.secondary }}>{tr("No survey numbers linked yet.")}</Typography>
                 : (
                     <Table size="small">
                         <TableHead><TableRow>
-                            <TableCell>Sy.No</TableCell><TableCell>Village</TableCell><TableCell>Tenure</TableCell><TableCell align="right">Area held</TableCell>
-                            <TableCell align="right">Share</TableCell><TableCell align="right">Mapped field</TableCell><TableCell>Source</TableCell><TableCell>Since</TableCell>
+                            <TableCell>{bi("Sy.No", "సర్వే నం.")}</TableCell><TableCell>{tr("Village")}</TableCell><TableCell>{tr("Tenure")}</TableCell><TableCell align="right">{tr("Area held")}</TableCell>
+                            <TableCell align="right">{tr("Share")}</TableCell><TableCell align="right">{bi("Mapped field", "పటంలో పొలం")}</TableCell><TableCell>{tr("Source")}</TableCell><TableCell>{bi("Since", "నుండి")}</TableCell>
                             {canLink && <TableCell />}
                         </TableRow></TableHead>
                         <TableBody>
@@ -254,9 +258,9 @@ function Holdings({ farmer, canLink, onChange }: { farmer: FarmerSummary; canLin
                                 return (
                                     <TableRow key={l.linkId}>
                                         <TableCell>{syNo(l.surveyNumber, l.subdivision)}</TableCell>
-                                        <TableCell>{l.villageName}</TableCell>
+                                        <TableCell>{villageLabel(l.villageId, l.villageName)}</TableCell>
                                         <TableCell>{label("CS_TENURE", l.tenureCode)}</TableCell>
-                                        <TableCell align="right" sx={{ color: over ? STATUS.critical : undefined }} title={over ? "More than the mapped field" : l.areaHeldHa == null ? "Not given; estimated from the mapped field" : undefined}>
+                                        <TableCell align="right" sx={{ color: over ? STATUS.critical : undefined }} title={over ? bi("More than the mapped field", "పటంలోని పొలం కంటే ఎక్కువ") : l.areaHeldHa == null ? bi("Not given; estimated from the mapped field", "ఇవ్వలేదు; పటంలోని పొలం నుండి అంచనా") : undefined}>
                                             {l.areaHeldHa != null ? fmtHa(l.areaHeldHa) : <Box component="span" sx={{ color: INK.secondary }}>≈ {fmtHa(heldHa(l).ha)}</Box>}</TableCell>
                                         <TableCell align="right">{l.shareFraction != null ? `${Math.round(l.shareFraction * 100)}%` : ""}</TableCell>
                                         <TableCell align="right">{fmtHa(l.mapAreaHa)}</TableCell>
@@ -276,20 +280,20 @@ function Holdings({ farmer, canLink, onChange }: { farmer: FarmerSummary; canLin
                         <PlacePicker value={place} onChange={p => { setPlace(p); setAdd(a => ({ ...a, parcelId: "" })); }} villageRequired />
                         <Stack direction={{ xs: "column", sm: "row" }} spacing={1}>
                             <TextField select size="small" label={tr("Survey number")} value={add.parcelId} disabled={!place.villageId} sx={{ minWidth: 160 }}
-                                helperText={place.villageId && parcels.data?.length === 0 ? "No parcels loaded in this village" : " "}
+                                helperText={place.villageId && parcels.data?.length === 0 ? bi("No parcels loaded in this village", "ఈ గ్రామంలో భూములు లోడ్ కాలేదు") : " "}
                                 onChange={e => setAdd({ ...add, parcelId: e.target.value })}>
-                                {(parcels.data ?? []).map(p => <MenuItem key={p.id} value={p.id}>{syNo(p.surveyNumber, p.subdivision)}{p.areaHa ? ` · ${fmtHa(p.areaHa)}` : ""}{held.has(p.id) ? " · held" : ""}</MenuItem>)}
+                                {(parcels.data ?? []).map(p => <MenuItem key={p.id} value={p.id}>{syNo(p.surveyNumber, p.subdivision)}{p.areaHa ? ` · ${fmtHa(p.areaHa)}` : ""}{held.has(p.id) ? bi(" · held", " · ఉంది") : ""}</MenuItem>)}
                             </TextField>
                             <TextField select size="small" label={tr("Tenure")} value={add.tenureCode} sx={{ minWidth: 170 }} helperText=" " onChange={e => setAdd({ ...add, tenureCode: e.target.value })}>
                                 {(dict.CS_TENURE ?? []).map(t => <MenuItem key={t.code} value={t.code}>{label("CS_TENURE", t.code)}</MenuItem>)}
                             </TextField>
-                            <TextField size="small" label={tr("Area held (ha)")} value={add.area} error={!areaOk} helperText={!areaOk ? "More than 0" : " "} sx={{ width: 140 }}
+                            <TextField size="small" label={tr("Area held (ha)")} value={add.area} error={!areaOk} helperText={!areaOk ? bi("More than 0", "0 కంటే ఎక్కువ") : " "} sx={{ width: 140 }}
                                 inputProps={{ inputMode: "decimal" }} onChange={e => setAdd({ ...add, area: e.target.value })} />
-                            <TextField size="small" label={tr("Share (0–1)")} value={add.share} error={!shareOk} helperText={!shareOk ? "e.g. 0.5" : "Joint owners"} sx={{ width: 120 }}
+                            <TextField size="small" label={tr("Share (0–1)")} value={add.share} error={!shareOk} helperText={!shareOk ? bi("e.g. 0.5", "ఉదా. 0.5") : bi("Joint owners", "ఉమ్మడి యజమానులు")} sx={{ width: 120 }}
                                 inputProps={{ inputMode: "decimal" }} onChange={e => setAdd({ ...add, share: e.target.value })} />
-                            <Box><Button variant="outlined" disabled={!add.parcelId || !areaOk || !shareOk} onClick={saveLand}>{held.has(add.parcelId) ? "Update" : "Add"}</Button></Box>
+                            <Box><Button variant="outlined" disabled={!add.parcelId || !areaOk || !shareOk} onClick={saveLand}>{held.has(add.parcelId) ? bi("Update", "నవీకరించు") : tr("Add")}</Button></Box>
                         </Stack>
-                        <Typography variant="caption" sx={{ color: INK.secondary }}>Saved by hand = "Verified by officer". End a holding when the land is sold or the tenancy stops; the history is kept.</Typography>
+                        <Typography variant="caption" sx={{ color: INK.secondary }}>{tr("Saved by hand = \"Verified by officer\". End a holding when the land is sold or the tenancy stops; the history is kept.")}</Typography>
                     </Stack>
                 </Box>
             )}
@@ -413,7 +417,8 @@ function ImportPanel({ onImported }: { onImported: () => void }) {
             const warnN = fromServer.filter(p => p.kind === "warning").length;
             const text = `${sum.farmersCreated} new farmer(s), ${sum.farmersUpdated} updated; ${sum.landsLinked} survey-number holding(s) linked, ${sum.landsUpdated} updated.`
                 + (skippedN ? ` ${skippedN} row(s) skipped.` : "") + (warnN ? ` ${warnN} warning(s) to review.` : "");
-            setResult({ ok: true, text });
+            setResult({ ok: true, text: bi(text, `${sum.farmersCreated} కొత్త రైతులు, ${sum.farmersUpdated} నవీకరించబడ్డారు; ${sum.landsLinked} సర్వే నంబర్ భూములు అనుసంధానించబడ్డాయి, ${sum.landsUpdated} నవీకరించబడ్డాయి.`
+                + (skippedN ? ` ${skippedN} వరుసలు వదిలివేయబడ్డాయి.` : "") + (warnN ? ` ${warnN} హెచ్చరికలు చూడాలి.` : "")) });
             notify.success(tr("Farmers imported"));
             await FarmerActions.logFile({
                 level: "farmer", fileName: file.name, format: "CSV", rowsRead: file.lines.length, imported: sum.landsLinked + sum.landsUpdated,
@@ -424,7 +429,7 @@ function ImportPanel({ onImported }: { onImported: () => void }) {
         } catch (e) {
             notify.error(e);
             const text = "Stopped part-way. Batches before it are saved; importing the same file again is safe (farmers are matched by phone, holdings by survey number).";
-            setResult({ ok: false, text });
+            setResult({ ok: false, text: bi(text, "మధ్యలో ఆగిపోయింది. అంతకు ముందు బ్యాచ్‌లు సేవ్ అయ్యాయి; అదే ఫైల్‌ను మళ్ళీ దిగుమతి చేయడం సురక్షితం (రైతులు ఫోన్‌తో, భూములు సర్వే నంబర్‌తో సరిపోల్చబడతారు).") });
             await FarmerActions.logFile({ level: "farmer", fileName: file.name, format: "CSV", rowsRead: file.lines.length, imported: 0, skipped: 0, withBoundary: 0,
                 outcome: `FAILED: ${text} ${e instanceof Error ? e.message : ""}`, problems: [] }).catch(() => undefined);
         } finally {
@@ -446,9 +451,9 @@ function ImportPanel({ onImported }: { onImported: () => void }) {
     const problemCols: GridColDef<Problem & { id: number }>[] = [
         { field: "line", headerName: tr("Line"), width: 70 },
         { field: "kind", headerName: "", width: 100, renderCell: p => (
-            <Chip size="small" variant="outlined" label={p.value === "warning" ? "Warning" : "Skipped"}
+            <Chip size="small" variant="outlined" label={p.value === "warning" ? bi("Warning", "హెచ్చరిక") : bi("Skipped", "వదిలివేయబడింది")}
                 icon={<Box component="span" sx={{ width: 8, height: 8, borderRadius: "50%", bgcolor: p.value === "warning" ? STATUS.warning : STATUS.critical, ml: "8px !important" }} />} />) },
-        { field: "message", headerName: tr("Problem"), flex: 1 },
+        { field: "message", headerName: tr("Problem"), flex: 1, valueGetter: p => srv(p.value) },
     ];
 
     return (
@@ -456,9 +461,7 @@ function ImportPanel({ onImported }: { onImported: () => void }) {
             <Box>
                 <Typography variant="subtitle1" sx={{ fontWeight: 600 }}>{tr("Farmer registry file (CSV): one row per farmer per survey number")}</Typography>
                 <Typography variant="body2" sx={{ color: INK.secondary, mb: 1 }}>
-                    From the Revenue land record (RoR-1B / pattadar passbook extract). A farmer holding three survey numbers has three rows with the same phone.
-                    Owners and tenants of the same survey number each get a row. Villages and survey numbers must already be loaded under Geography.
-                    The phone becomes the farmer's OTP login. Give only the <b>last 4 digits</b> of Aadhaar, never the full number.
+                    {tr("From the Revenue land record (RoR-1B / pattadar passbook extract). A farmer holding three survey numbers has three rows with the same phone. Owners and tenants of the same survey number each get a row. Villages and survey numbers must already be loaded under Geography. The phone becomes the farmer's OTP login. Give only the last 4 digits of Aadhaar, never the full number.")}
                 </Typography>
                 <Stack direction="row" sx={{ flexWrap: "wrap", gap: 0.5, mb: 1 }}>
                     {REQUIRED.map(c => <Chip key={c} size="small" label={c} sx={{ fontFamily: "monospace" }} />)}
@@ -478,7 +481,7 @@ function ImportPanel({ onImported }: { onImported: () => void }) {
                     placeholder={tr("e.g. Revenue RoR-1B extract, Chinthapally, Nov 2026")} error={!sourceRef.trim()} helperText={!sourceRef.trim() ? "Required: recorded on every farmer and holding" : " "} />
                 <input ref={input} type="file" accept=".csv,text/csv" hidden onChange={onFile} />
                 <Button variant="contained" startIcon={<CloudUploadIcon />} onClick={() => input.current?.click()} disabled={!!progress}>{tr("Choose farmer file")}</Button>
-                {file && <Typography variant="body2">{file.name} · {file.lines.length.toLocaleString("en-IN")} rows read</Typography>}
+                {file && <Typography variant="body2">{file.name} · {bi(`${file.lines.length.toLocaleString("en-IN")} rows read`, `${file.lines.length.toLocaleString("en-IN")} వరుసలు చదవబడ్డాయి`)}</Typography>}
             </Stack>
 
             {file && (
@@ -493,18 +496,19 @@ function ImportPanel({ onImported }: { onImported: () => void }) {
                     </Stack>
                     {problems.length > 0 && (
                         <Box>
-                            <Typography variant="body2" sx={{ fontWeight: 600, mb: 0.5 }}>Skipped rows are not imported; fix the file and import it again (it is safe to repeat). Warnings are imported but worth checking.</Typography>
+                            <Typography variant="body2" sx={{ fontWeight: 600, mb: 0.5 }}>{tr("Skipped rows are not imported; fix the file and import it again (safe to repeat). Warnings are imported but worth checking.")}</Typography>
                             <DataGrid rows={problems.map((p, i) => ({ ...p, id: i }))} columns={problemCols} density="compact" hideFooter sx={{ height: 200 }} />
                         </Box>
                     )}
                     <DataGrid rows={checked.ok.map((l, i) => ({ ...l, id: i }))} columns={previewCols} density="compact" sx={{ height: 360 }}
                         pageSizeOptions={[25, 50, 100]} initialState={{ pagination: { paginationModel: { pageSize: 25 } } }} />
-                    {progress && <Box><Typography variant="body2">Batch {progress.done} / {progress.total}</Typography>
+                    {progress && <Box><Typography variant="body2">{bi("Batch", "బ్యాచ్")} {progress.done} / {progress.total}</Typography>
                         <LinearProgress variant="determinate" value={(100 * progress.done) / Math.max(progress.total, 1)} /></Box>}
                     {result && <Alert severity={result.ok ? "success" : "warning"}>{result.text}</Alert>}
                     <Box>
                         <Button variant="contained" color="success" disabled={!checked.ok.length || !sourceRef.trim() || !!progress || !!file.error} onClick={runImport}>
-                            Import {checked.ok.length.toLocaleString("en-IN")} row{checked.ok.length === 1 ? "" : "s"} ({stats.farmers} farmer{stats.farmers === 1 ? "" : "s"})
+                            {bi(`Import ${checked.ok.length.toLocaleString("en-IN")} row${checked.ok.length === 1 ? "" : "s"} (${stats.farmers} farmer${stats.farmers === 1 ? "" : "s"})`,
+                                `${checked.ok.length.toLocaleString("en-IN")} వరుసలు దిగుమతి (${stats.farmers} రైతులు)`)}
                         </Button>
                     </Box>
                 </>
@@ -530,7 +534,7 @@ function HistoryPanel({ reload }: { reload: number }) {
     ];
     return (
         <Stack spacing={1.5} sx={{ p: 2 }}>
-            <Typography variant="body2" sx={{ color: INK.secondary }}>Every farmer file imported from this screen, newest first. Click a row for the skipped rows and warnings.</Typography>
+            <Typography variant="body2" sx={{ color: INK.secondary }}>{tr("Every farmer file imported from this screen, newest first. Click a row for the skipped rows and warnings.")}</Typography>
             {rows.length === 0 && !history.loading
                 ? <Alert severity="info">{tr("No farmer files imported yet.")}</Alert>
                 : <DataGrid rows={rows} columns={cols} loading={history.loading} density="compact" sx={{ height: 480 }} onRowClick={p => setOpen(p.row)}
@@ -539,9 +543,9 @@ function HistoryPanel({ reload }: { reload: number }) {
                 <Dialog open onClose={() => setOpen(null)} fullWidth maxWidth="md">
                     <DialogTitle>{open.fileName}</DialogTitle>
                     <DialogContent>
-                        <Typography variant="body2" sx={{ color: INK.secondary, mb: 1 }}>{fmtDate(open.occurredAt)} by {open.fullName ?? open.username}</Typography>
+                        <Typography variant="body2" sx={{ color: INK.secondary, mb: 1 }}>{fmtDate(open.occurredAt)} · {open.fullName ?? open.username}</Typography>
                         <Alert severity={open.outcome.startsWith("OK") ? "success" : "error"} sx={{ mb: 2 }}>{open.outcome.replace(/^(OK|FAILED): /, "")}</Alert>
-                        <Typography variant="subtitle2">Skipped rows and warnings ({open.problems.length})</Typography>
+                        <Typography variant="subtitle2">{bi("Skipped rows and warnings", "వదిలివేసిన వరుసలు మరియు హెచ్చరికలు")} ({open.problems.length})</Typography>
                         {open.problems.length === 0
                             ? <Typography variant="body2" sx={{ color: INK.secondary }}>{tr("None.")}</Typography>
                             : <List dense>{open.problems.map((p, i) => <ListItem key={i} disableGutters><ListItemText primary={p} /></ListItem>)}</List>}

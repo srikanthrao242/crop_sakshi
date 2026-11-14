@@ -10,7 +10,7 @@ import { useAuth } from "../../context/AuthContext";
 import { useNotify } from "../../context/NotifyContext";
 import { useLoad } from "../Common/useLoad";
 import { MlRunPanel } from "./MlRunPanel";
-import { tr } from "../../i18n/tr";
+import { bi, tr } from "../../i18n/tr";
 
 export function RolesTile() {
     const { lang } = useApp();
@@ -83,7 +83,7 @@ export function DictionaryTile() {
                 onRowClick={p => has("CS_EDIT_DICTIONARY") && setEdit(p.row)} />
             {edit && (
                 <Dialog open onClose={() => setEdit(null)} fullWidth maxWidth="xs">
-                    <DialogTitle>{edit.id ? "Edit entry" : "New entry"}</DialogTitle>
+                    <DialogTitle>{edit.id ? bi("Edit entry", "అంశం మార్చు") : bi("New entry", "కొత్త అంశం")}</DialogTitle>
                     <DialogContent>
                         <Stack spacing={2} sx={{ mt: 1 }}>
                             <TextField label={tr("Code")} value={edit.code ?? ""} disabled={!!edit.id} onChange={e => setEdit({ ...edit, code: e.target.value })} />
@@ -136,37 +136,38 @@ function TrainingReadinessCard({ r }: { r: TrainingReadiness }) {
             <Typography variant="caption">{text}</Typography>
         </Stack>
     );
-    const headline = r.ready ? "Ready to train on verified fields"
-        : r.readyWithRecords ? "Ready if past crop records are included (--include-records)"
-        : r.readyWithFarmer ? "Ready only if records and farmer confirmations are included"
-        : "Not enough labelled fields yet";
+    const headline = r.ready ? bi("Ready to train on verified fields", "ధృవీకరించిన పొలాలపై శిక్షణకు సిద్ధం")
+        : r.readyWithRecords ? bi("Ready if past crop records are included (--include-records)", "పాత పంట రికార్డులు కలిపితే సిద్ధం (--include-records)")
+        : r.readyWithFarmer ? bi("Ready only if records and farmer confirmations are included", "రికార్డులు మరియు రైతు నిర్ధారణలు కలిపితేనే సిద్ధం")
+        : bi("Not enough labelled fields yet", "ఇంకా సరిపడా ధృవీకరించిన పొలాలు లేవు");
     return (
         <Box sx={{ pb: 1.5 }}>
             <Typography variant="overline" sx={{ color: INK.secondary }}>{tr("Training readiness")}</Typography>
             <Typography variant="body2" sx={{ fontWeight: 600 }}>{headline}</Typography>
             <Typography variant="caption" component="div" sx={{ color: INK.secondary, mb: 1 }}>
-                {r.officerVerified} field(s) verified by AEO/MAO in {r.villages} village(s) · {r.fromRecords} more from past records · {r.farmerConfirmed} confirmed only by the farmer
+                {bi(`${r.officerVerified} field(s) verified by AEO/MAO in ${r.villages} village(s) · ${r.fromRecords} more from past records · ${r.farmerConfirmed} confirmed only by the farmer`,
+                    `${r.villages} గ్రామాల్లో AEO/MAO ధృవీకరించిన ${r.officerVerified} పొలాలు · పాత రికార్డుల నుండి మరో ${r.fromRecords} · రైతు మాత్రమే నిర్ధారించినవి ${r.farmerConfirmed}`)}
             </Typography>
             <Stack spacing={0.25} sx={{ mb: 1 }}>
-                {line(`${r.cropsReady} of 2 crops with ≥ ${r.minPerCrop} verified fields (${r.cropsReadyWithRecords} with records)`, r.cropsReady >= 2)}
-                {line(`${r.villages} of ${r.minVillages} villages verified (${r.villagesWithRecords} with records); the model is tested on villages it hasn't seen`, r.villages >= r.minVillages)}
+                {line(bi(`${r.cropsReady} of 2 crops with ≥ ${r.minPerCrop} verified fields (${r.cropsReadyWithRecords} with records)`, `≥ ${r.minPerCrop} ధృవీకరించిన పొలాలున్న పంటలు: 2 లో ${r.cropsReady} (రికార్డులతో ${r.cropsReadyWithRecords})`), r.cropsReady >= 2)}
+                {line(bi(`${r.villages} of ${r.minVillages} villages verified (${r.villagesWithRecords} with records); the model is tested on villages it hasn't seen`, `ధృవీకరించిన గ్రామాలు: ${r.minVillages} లో ${r.villages} (రికార్డులతో ${r.villagesWithRecords}); నమూనా చూడని గ్రామాలపై పరీక్షించబడుతుంది`), r.villages >= r.minVillages)}
             </Stack>
             {r.crops.length === 0
-                ? <Typography variant="caption" component="div" sx={{ color: INK.muted }}>No labelled crops yet. Labels come from AEO inspections, MAO resolutions, past crop records and farmer confirmations, never from satellite runs.</Typography>
+                ? <Typography variant="caption" component="div" sx={{ color: INK.muted }}>{tr("No labelled crops yet. Labels come from AEO inspections, MAO resolutions, past crop records and farmer confirmations, never from satellite runs.")}</Typography>
                 : r.crops.map(c => (
                     <Box key={c.cropCode} sx={{ mb: 0.75 }}>
                         <Stack direction="row" justifyContent="space-between">
                             <Typography variant="caption" sx={{ fontWeight: 600 }}>{label("CS_CROP", c.cropCode)}</Typography>
                             <Typography variant="caption" sx={{ fontVariantNumeric: "tabular-nums" }}>
-                                {c.officerVerified}/{r.minPerCrop}{c.fromRecords ? ` (+${c.fromRecords} records)` : ""}{c.farmerConfirmed ? ` (+${c.farmerConfirmed} farmer)` : ""} · {c.villagesWithFarmer} vill.
+                                {c.officerVerified}/{r.minPerCrop}{c.fromRecords ? bi(` (+${c.fromRecords} records)`, ` (+${c.fromRecords} రికార్డులు)`) : ""}{c.farmerConfirmed ? bi(` (+${c.farmerConfirmed} farmer)`, ` (+${c.farmerConfirmed} రైతు)`) : ""} · {c.villagesWithFarmer} {bi("vill.", "గ్రా.")}
                             </Typography>
                         </Stack>
                         <LinearProgress variant="determinate" value={Math.min(100, (100 * c.officerVerified) / r.minPerCrop)} sx={{ height: 5, borderRadius: 3 }} />
                     </Box>
                 ))}
             <Typography variant="caption" component="div" sx={{ color: INK.muted, mt: 1 }}>
-                Minimum to run training. Records and farmer reports help the model learn, but it is released only if, on officer-verified fields in
-                villages it hasn't seen, macro-F1 ≥ {r.releaseMacroF1} and every crop's recall ≥ {r.releaseMinRecall} (with ≥ 5 verified fields per crop).
+                {tr("Minimum to run training. Records and farmer reports help the model learn, but it is released only if, on officer-verified fields in villages it hasn't seen,")}
+                {" "}macro-F1 ≥ {r.releaseMacroF1} · recall ≥ {r.releaseMinRecall} ({tr("every crop, with ≥ 5 verified fields per crop")}).
             </Typography>
             <Divider sx={{ mt: 1.5 }} />
         </Box>

@@ -68,6 +68,17 @@ cd CropSakshiML && export CS_ML_PASSWORD=CropSakshi@2026
 .venv/bin/python -m cropsakshi_ml.realdata insurance   # SIMULATED insurance declarations (after a Kharif 2026 run)
 ```
 
+Training data for the demo (loaded through the web UI; step-by-step guide in the gitignored `data/demo_upload/README.md`):
+
+```sh
+.venv/bin/python -m cropsakshi_ml.realdata zindi-files  # real labelled Kharif 2023 fields (Zindi Telangana Crop Health
+                                                       # Challenge, CC-BY-SA 4.0; download Train.csv to data/zindi_tchc/)
+                                                       # -> parcel GeoJSON + past-crop-record CSV, full and STARTER
+.venv/bin/python -m cropsakshi_ml simulate-train       # SIMULATED fields -> cropsakshi-rf-SIMULATED in models/simulated/
+                                                       # (shows the training flow; never used for real predictions)
+.venv/bin/python -m cropsakshi_ml backtest --season <id> --village <id> --model-dir models/simulated   # compare any model
+```
+
 Web pages: **Area vs official**, **Insurance integrity**, **Procurement forecast**. How every flow works, with
 diagrams: [`docs/FLOWS.md`](docs/FLOWS.md). New to ML or satellite data? Start with
 [`docs/ML_BASICS.md`](docs/ML_BASICS.md), then follow the code with [`docs/PYTHON_CODE_FLOW.md`](docs/PYTHON_CODE_FLOW.md).

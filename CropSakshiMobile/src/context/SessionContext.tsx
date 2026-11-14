@@ -1,3 +1,4 @@
+import { serverText } from '../serverText';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import React, { createContext, PropsWithChildren, useCallback, useContext, useEffect, useMemo, useState } from 'react';
 import { api, UserInfo } from '../api/client';
@@ -22,6 +23,10 @@ type Ctx = {
   season: Season | null;
   dict: Record<string, DictEntry[]>;
   label: (type: string, code?: string | null) => string;
+  /** Village name in the UI language (Telugu from LGD when the server sent one). */
+  vname: (r: { villageName: string; villageNameTe?: string | null }) => string;
+  /** Server messages (errors, OTP notice) in the UI language; see serverText.ts. */
+  srv: (msg?: string | null) => string;
   route: Route;
   navigate: (r: Route) => void;
   back: () => void;
@@ -82,6 +87,8 @@ export function SessionProvider({ children }: PropsWithChildren) {
       const e = dict[type]?.find(x => x.code === code);
       return e ? (lang === 'te' && e.displayNameTe ? e.displayNameTe : e.displayName) : code;
     },
+    vname: r => (lang === 'te' && r.villageNameTe ? r.villageNameTe : r.villageName),
+    srv: msg => serverText(msg, lang),
     route: stack[stack.length - 1],
     navigate: r => setStack(s => (['home', 'sync', 'profile'].includes(r.name) ? [r] : [...s, r])),
     back: () => setStack(s => (s.length > 1 ? s.slice(0, -1) : s)),

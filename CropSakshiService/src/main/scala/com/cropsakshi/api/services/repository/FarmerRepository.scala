@@ -2,15 +2,14 @@ package com.cropsakshi.api.services.repository
 
 import com.cropsakshi.api.data.entity.*
 import com.cropsakshi.api.data.error.CSError
-import com.cropsakshi.api.services.persistence.Db
+import com.cropsakshi.api.services.persistence.{ Db, PostGis }
 import com.cropsakshi.api.services.persistence.MyPostgresDriver.api.*
-import com.cropsakshi.api.services.persistence.PlainSql.{ given, * }
+import com.cropsakshi.api.util.Time.now
 import com.cropsakshi.api.table.Tables
 import io.circe.Json
-import slick.jdbc.GetResult
 import zio.*
 
-import java.sql.Timestamp
+import java.time.LocalDate
 import java.util.UUID
 import scala.concurrent.ExecutionContext.Implicits.global
 
@@ -40,8 +39,6 @@ object FarmerRepository {
 
 final case class FarmerRepositoryImpl(db: Db, scope: ScopeRepository, audit: AuditRepository) extends FarmerRepository {
 
-  private given GetResult[Option[UUID]] = GetResult(r => r.nextStringOption().map(UUID.fromString))
-
   private val phonePattern    = "^\\+91[6-9][0-9]{9}$".r
   private val passbookPattern = "^[A-Za-z0-9/-]{1,40}$".r
 
@@ -53,75 +50,69 @@ final case class FarmerRepositoryImpl(db: Db, scope: ScopeRepository, audit: Aud
   }
   private def clean(s: Option[String]): Option[String] = s.map(_.trim).filter(_.nonEmpty)
   private def maskPhone(p: Option[String])             = p.map(n => n.take(5) + "*****" + n.takeRight(2))
-  private def sqlTextArray(xs: Iterable[String])       = // only for values already checked against a strict pattern
-    if (xs.isEmpty) "ARRAY[]::text[]" else xs.map(x => s"'$x'").mkString("ARRAY[", ",", "]::text[]")
   private def syLabel(sy: String, sub: Option[String]) = sy + sub.map("/" + _).getOrElse("")
 
   // ------------------------------------------------------------------ read
-  private type FarmerRow = (UUID, Option[UUID], String, Option[String], Option[String], Option[String], Option[String], Option[String], String,
-    Option[UUID], Option[String], Option[String], Option[String], Boolean, Option[Timestamp], Option[String], Int, Option[UUID], Option[UUID])
-
   private def query(session: CSSession, f: FarmerFilter, farmerId: Option[UUID], limit: Int, offset: Int): Task[(List[FarmerSummary], Int)] = {
     val search = clean(f.search).map(s => s"%${s.toLowerCase}%")
+    val mine   = ScopeRepository.villageIdsOf(session.userRoleId)
+    // The caller's villages, narrowed by the filter.
+    val vs = (Tables.Village join Tables.Mandal on (_.mandalId === _.id))
+      .filter { case (v, _) => v.id in mine }
+      .filterOpt(f.villageId) { case ((v, _), id) => v.id === id }
+      .filterOpt(f.mandalId) { case ((_, m), id) => m.id === id }
+      .filterOpt(f.districtId) { case ((_, m), id) => m.districtId === id }
+      .map(_._1.id)
+    def holdsLandIn(farmer: Rep[UUID]) =
+      (Tables.FarmerLandLink join Tables.LandParcel on (_.parcelId === _.id))
+        .filter { case (l, lp) => l.farmerId === farmer && l.validTo.isEmpty && (lp.villageId in vs) }.exists
+    val matching = (Tables.Farmer join Tables.Person on (_.personId === _.id))
+      .filterOpt(farmerId) { case ((fa, _), id) => fa.id === id }
+      .filter { case (fa, _) => vs.filter(_ === fa.villageId).exists || holdsLandIn(fa.id) }
+      .filterOpt(search) { case ((fa, p), s) =>
+        p.fullName.toLowerCase.like(s) || p.fullNameTe.getOrElse("").toLowerCase.like(s) || p.phone.getOrElse("").like(s) ||
+          fa.passbookNumber.getOrElse("").toLowerCase.like(s)
+      }
     for {
-      rows  <- db.run(
-                 sql"""WITH vs AS (
-                         SELECT v.id FROM cs_user_village_ids(${session.userRoleId}) x
-                         JOIN village v ON v.id = x.village_id JOIN mandal m ON m.id = v.mandal_id
-                         WHERE (${f.villageId}::uuid IS NULL OR v.id = ${f.villageId})
-                           AND (${f.mandalId}::uuid IS NULL OR m.id = ${f.mandalId})
-                           AND (${f.districtId}::uuid IS NULL OR m.district_id = ${f.districtId}))
-                       SELECT f.id, f.user_role_id::text, p.full_name, p.full_name_te, p.phone, f.passbook_number, f.aadhaar_last4, g.code,
-                              p.preferred_language, f.village_id::text, v.name, m.name, d.name, coalesce(u.active, false), u.last_login_at,
-                              f.source_reference, (count(*) OVER ())::int, m.id::text, d.id::text
-                       FROM farmer f
-                       JOIN person p ON p.id = f.person_id
-                       LEFT JOIN user_role u ON u.id = f.user_role_id
-                       LEFT JOIN dict_gender g ON g.id = p.dict_gender_id
-                       LEFT JOIN village v ON v.id = f.village_id
-                       LEFT JOIN mandal m ON m.id = v.mandal_id
-                       LEFT JOIN district d ON d.id = m.district_id
-                       WHERE (${farmerId}::uuid IS NULL OR f.id = ${farmerId})
-                         AND (f.village_id IN (SELECT id FROM vs)
-                              OR EXISTS (SELECT 1 FROM farmer_land_link l JOIN land_parcel lp ON lp.id = l.parcel_id
-                                         WHERE l.farmer_id = f.id AND l.valid_to IS NULL AND lp.village_id IN (SELECT id FROM vs)))
-                         AND (${search}::text IS NULL OR lower(p.full_name) LIKE ${search} OR lower(coalesce(p.full_name_te, '')) LIKE ${search}
-                              OR p.phone LIKE ${search} OR lower(coalesce(f.passbook_number, '')) LIKE ${search})
-                       ORDER BY p.full_name, f.id
-                       LIMIT $limit OFFSET $offset""".as[FarmerRow],
-               )
-      ids    = rows.map(_._1)
-      lands <- if (ids.isEmpty) ZIO.succeed(Vector.empty)
-               else db.run(
-                 sql"""SELECT l.farmer_id, l.id, lp.id, v.id, v.name, lp.survey_number, nullif(lp.subdivision, ''), t.code,
-                              l.area_held_ha, l.share_fraction, round((ST_Area(lp.geom::geography) / 10000)::numeric, 3), s.code, l.valid_from::text
-                       FROM farmer_land_link l
-                       JOIN land_parcel lp ON lp.id = l.parcel_id
-                       JOIN village v ON v.id = lp.village_id
-                       JOIN dict_link_source s ON s.id = l.dict_link_source_id
-                       LEFT JOIN dict_tenure t ON t.id = l.dict_tenure_id
-                       WHERE l.valid_to IS NULL AND l.farmer_id = ANY(#${uuidArray(ids)})
-                         AND lp.village_id IN (SELECT village_id FROM cs_user_village_ids(${session.userRoleId}))
-                       ORDER BY v.name, lp.survey_number, lp.subdivision"""
-                   .as[(UUID, UUID, UUID, UUID, String, String, Option[String], Option[String], Option[BigDecimal], Option[BigDecimal],
-                     Option[BigDecimal], String, String)],
-               )
-      showPhone = session.has("CS_EDIT_FARMER")
-      byFarmer  = lands.groupBy(_._1)
+      counted       <- db.run(matching.length.result zip matching.sortBy { case (fa, p) => (p.fullName, fa.id) }.drop(offset).take(limit).result)
+      (total, page)  = counted
+      ids            = page.map(_._1.id)
+      extra         <- db.run(for {
+                         users     <- Tables.UserRole.filter(_.id inSet page.flatMap(_._1.userRoleId)).map(u => (u.id, (u.active, u.lastLoginAt))).result
+                         genders   <- Tables.DictGender.map(g => (g.id, g.code)).result
+                         villages  <- (Tables.Village.filter(_.id inSet page.flatMap(_._1.villageId)) join Tables.Mandal on (_.mandalId === _.id)
+                                        join Tables.District on (_._2.districtId === _.id))
+                                        .map { case ((v, m), d) => (v.id, (v.name, m.id, m.name, d.id, d.name)) }.result
+                         tenures   <- Tables.DictTenure.map(t => (t.id, t.code)).result
+                         lands     <- (for {
+                                        l  <- Tables.FarmerLandLink if l.validTo.isEmpty && l.farmerId.inSet(ids)
+                                        lp <- Tables.LandParcel if lp.id === l.parcelId && (lp.villageId in mine)
+                                        v  <- Tables.Village if v.id === lp.villageId
+                                        s  <- Tables.DictLinkSource if s.id === l.dictLinkSourceId
+                                      } yield (l, v.id, v.name, lp.surveyNumber, lp.subdivision, PostGis.areaHa(lp.geom), s.code))
+                                        .sortBy(r => (r._3, r._4, r._5)).result
+                       } yield (users.toMap, genders.toMap, villages.toMap, tenures.toMap, lands))
+      (users, genders, villages, tenures, lands) = extra
+      showPhone      = session.has("CS_EDIT_FARMER")
+      byFarmer       = lands.groupBy(_._1.farmerId)
     } yield (
-      rows.toList.map { r =>
+      page.toList.map { case (fa, p) =>
+        val user  = fa.userRoleId.flatMap(users.get)
+        val place = fa.villageId.flatMap(villages.get)
         FarmerSummary(
-          id = r._1, userRoleId = r._2, fullName = r._3, fullNameTe = r._4,
-          phone = if (showPhone) r._5 else maskPhone(r._5),
-          passbookNumber = r._6, aadhaarLast4 = r._7, genderCode = r._8, language = r._9,
-          villageId = r._10, villageName = r._11, mandalName = r._12, districtName = r._13, mandalId = r._18, districtId = r._19,
-          active = r._14, lastLoginAt = r._15.map(_.toInstant), sourceReference = r._16,
-          lands = byFarmer.getOrElse(r._1, Vector.empty).toList.map { l =>
-            FarmerLand(l._2, l._3, l._4, l._5, l._6, l._7, l._8, l._9, l._10, l._11, l._12, l._13)
+          id = fa.id, userRoleId = fa.userRoleId, fullName = p.fullName, fullNameTe = p.fullNameTe,
+          phone = if (showPhone) p.phone else maskPhone(p.phone),
+          passbookNumber = fa.passbookNumber, aadhaarLast4 = fa.aadhaarLast4, genderCode = p.dictGenderId.flatMap(genders.get),
+          language = p.preferredLanguage, villageId = fa.villageId, villageName = place.map(_._1), mandalName = place.map(_._3),
+          districtName = place.map(_._5), mandalId = place.map(_._2), districtId = place.map(_._4),
+          active = user.exists(_._1), lastLoginAt = user.flatMap(_._2).map(_.toInstant), sourceReference = fa.sourceReference,
+          lands = byFarmer.getOrElse(fa.id, Vector.empty).toList.map { case (l, vid, vname, sy, sub, area, src) =>
+            FarmerLand(l.id, l.parcelId, vid, vname, sy, Option(sub).filter(_.nonEmpty), l.dictTenureId.flatMap(tenures.get), l.areaHeldHa,
+              l.shareFraction, area.map(_.setScale(3, BigDecimal.RoundingMode.HALF_UP)), src, l.validFrom.toString)
           },
         )
       },
-      rows.headOption.map(_._17).getOrElse(0),
+      total,
     )
   }
 
@@ -139,29 +130,30 @@ final case class FarmerRepositoryImpl(db: Db, scope: ScopeRepository, audit: Aud
 
   /** Who already owns a phone: (personId, farmerId, username) — farmerId empty means an officer account. */
   private def ownersOfPhones(phones: Iterable[String]): DBIO[Map[String, (UUID, Option[UUID], Option[String])]] =
-    sql"""SELECT p.phone, p.id, f.id::text, u.username FROM person p
-          LEFT JOIN farmer f ON f.person_id = p.id
-          LEFT JOIN user_role u ON u.person_id = p.id
-          WHERE p.phone = ANY(#${sqlTextArray(phones)})"""
-      .as[(String, UUID, Option[UUID], Option[String])].map(_.map(r => r._1 -> (r._2, r._3, r._4)).toMap)
+    Tables.Person.filter(_.phone inSet phones)
+      .joinLeft(Tables.Farmer).on(_.id === _.personId)
+      .joinLeft(Tables.UserRole).on(_._1.id === _.personId)
+      .map { case ((p, f), u) => (p.phone, p.id, f.map(_.id), u.map(_.username)) }.result
+      .map(_.collect { case (Some(phone), pid, fid, user) => phone -> (pid, fid, user) }.toMap)
 
   /** passbook (upper case) -> (farmerId, phone). */
   private def ownersOfPassbooks(passbooks: Iterable[String]): DBIO[Map[String, (UUID, Option[String])]] =
-    sql"""SELECT upper(f.passbook_number), f.id, p.phone FROM farmer f JOIN person p ON p.id = f.person_id
-          WHERE upper(f.passbook_number) = ANY(#${sqlTextArray(passbooks.map(_.toUpperCase))})"""
-      .as[(String, UUID, Option[String])].map(_.map(r => r._1 -> (r._2, r._3)).toMap)
+    (Tables.Farmer join Tables.Person on (_.personId === _.id))
+      .filter(_._1.passbookNumber.toUpperCase inSet passbooks.map(_.toUpperCase))
+      .map { case (f, p) => (f.passbookNumber, f.id, p.phone) }.result
+      .map(_.collect { case (Some(pb), fid, phone) => pb.toUpperCase -> (fid, phone) }.toMap)
 
   private def createFarmer(d: FarmerData): DBIO[UUID] = {
     val (pid, uid, fid) = (UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID())
+    val at              = now()
     for {
       groupId  <- Dict.id(Dict.PermissionGroup, "CS_FARMER")
       genderId <- Dict.idOpt(Dict.Gender, d.genderCode)
-      _        <- sqlu"""INSERT INTO person (id, full_name, full_name_te, phone, dict_gender_id, preferred_language)
-                         VALUES ($pid, ${d.fullName}, ${d.fullNameTe}, ${d.phone}, $genderId, ${d.language.getOrElse("te")})"""
-      _        <- sqlu"""INSERT INTO user_role (id, username, password_hash, dict_permission_group_id, person_id, active)
-                         VALUES ($uid, ${"farmer." + d.phone.stripPrefix("+91")}, NULL, $groupId, $pid, true)"""
-      _        <- sqlu"""INSERT INTO farmer (id, person_id, user_role_id, village_id, passbook_number, aadhaar_last4, source_reference, updated_at)
-                         VALUES ($fid, $pid, $uid, ${d.villageId}, ${d.passbook}, ${d.aadhaar4}, ${d.sourceRef}, now())"""
+      _        <- Tables.Person += Tables.PersonRow(pid, d.fullName, d.fullNameTe, Some(d.phone), None, genderId, d.language.getOrElse("te"), at, at)
+      // No password: farmers sign in with phone + OTP.
+      _        <- Tables.UserRole += Tables.UserRoleRow(uid, "farmer." + d.phone.stripPrefix("+91"), None, groupId, pid, active = true, createdAt = at)
+      _        <- Tables.Farmer += Tables.FarmerRow(fid, pid, Some(uid), d.villageId, createdAt = at, passbookNumber = d.passbook,
+                    aadhaarLast4 = d.aadhaar4, sourceReference = d.sourceRef, updatedAt = Some(at))
     } yield fid
   }
 
@@ -169,28 +161,32 @@ final case class FarmerRepositoryImpl(db: Db, scope: ScopeRepository, audit: Aud
   private def mergeFarmer(personId: UUID, farmerId: UUID, d: FarmerData): DBIO[Unit] =
     for {
       genderId <- Dict.idOpt(Dict.Gender, d.genderCode)
-      _        <- sqlu"""UPDATE person SET full_name = ${d.fullName}, full_name_te = coalesce(${d.fullNameTe}, full_name_te),
-                           dict_gender_id = coalesce($genderId, dict_gender_id), updated_at = now() WHERE id = $personId"""
-      _        <- sqlu"""UPDATE farmer SET passbook_number = coalesce(${d.passbook}, passbook_number),
-                           aadhaar_last4 = coalesce(${d.aadhaar4}, aadhaar_last4), village_id = coalesce(village_id, ${d.villageId}),
-                           source_reference = coalesce(${d.sourceRef}, source_reference), updated_at = now() WHERE id = $farmerId"""
+      p        <- Tables.Person.filter(_.id === personId).result.head
+      _        <- Tables.Person.filter(_.id === personId).map(x => (x.fullName, x.fullNameTe, x.dictGenderId, x.updatedAt))
+                    .update((d.fullName, d.fullNameTe.orElse(p.fullNameTe), genderId.orElse(p.dictGenderId), now()))
+      f        <- Tables.Farmer.filter(_.id === farmerId).result.head
+      _        <- Tables.Farmer.filter(_.id === farmerId).map(x => (x.passbookNumber, x.aadhaarLast4, x.villageId, x.sourceReference, x.updatedAt))
+                    .update((d.passbook.orElse(f.passbookNumber), d.aadhaar4.orElse(f.aadhaarLast4), f.villageId.orElse(d.villageId),
+                      d.sourceRef.orElse(f.sourceReference), Some(now())))
     } yield ()
 
+  /** One current holding per farmer and survey number: a repeat updates it. Returns true when a new holding was added. */
   private def upsertLand(farmerId: UUID, parcelId: UUID, tenureCode: String, area: Option[BigDecimal], share: Option[BigDecimal],
                          linkSource: String, verifiedBy: Option[UUID], sourceRef: Option[String]): DBIO[Boolean] =
     for {
-      src    <- Dict.id(Dict.LinkSource, linkSource)
-      tenure <- Dict.id(Dict.Tenure, tenureCode)
-      fresh  <- sql"""INSERT INTO farmer_land_link (farmer_id, parcel_id, dict_link_source_id, share_fraction, verified_by,
-                                                    dict_tenure_id, area_held_ha, source_reference, updated_at)
-                      VALUES ($farmerId, $parcelId, $src, $share, $verifiedBy, $tenure, $area, $sourceRef, now())
-                      ON CONFLICT (farmer_id, parcel_id) WHERE valid_to IS NULL DO UPDATE SET
-                        dict_link_source_id = excluded.dict_link_source_id, share_fraction = excluded.share_fraction,
-                        verified_by = excluded.verified_by, dict_tenure_id = excluded.dict_tenure_id,
-                        area_held_ha = excluded.area_held_ha,
-                        source_reference = coalesce(excluded.source_reference, farmer_land_link.source_reference), updated_at = now()
-                      RETURNING (xmax = 0)""".as[Boolean].head
-    } yield fresh
+      src     <- Dict.id(Dict.LinkSource, linkSource)
+      tenure  <- Dict.id(Dict.Tenure, tenureCode)
+      current  = Tables.FarmerLandLink.filter(l => l.farmerId === farmerId && l.parcelId === parcelId && l.validTo.isEmpty)
+      old     <- current.result.headOption
+      _       <- old match {
+                   case Some(l) =>
+                     current.map(x => (x.dictLinkSourceId, x.shareFraction, x.verifiedBy, x.dictTenureId, x.areaHeldHa, x.sourceReference, x.updatedAt))
+                       .update((src, share, verifiedBy, Some(tenure), area, sourceRef.orElse(l.sourceReference), Some(now())))
+                   case None    =>
+                     Tables.FarmerLandLink += Tables.FarmerLandLinkRow(UUID.randomUUID(), farmerId, parcelId, src, share, verifiedBy,
+                       java.sql.Date.valueOf(LocalDate.now()), None, now(), Some(tenure), area, sourceRef, Some(now()))
+                 }
+    } yield old.isEmpty
 
   private def checkNumbers(area: Option[BigDecimal], share: Option[BigDecimal]): Option[String] =
     if (area.exists(a => a <= 0 || a > 1000)) Some("Area held must be between 0 and 1000 ha")
@@ -205,17 +201,13 @@ final case class FarmerRepositoryImpl(db: Db, scope: ScopeRepository, audit: Aud
     for {
       _        <- ZIO.fail(CSError.Validation("Nothing to import")).when(rows.isEmpty)
       _        <- ZIO.fail(CSError.Validation(s"At most ${FarmerRepository.MaxBatch} rows per call")).when(rows.size > FarmerRepository.MaxBatch)
-      tenures  <- db.run(sql"SELECT code FROM dict_tenure WHERE active".as[String]).map(_.toSet)
-      genders  <- db.run(sql"SELECT code FROM dict_gender WHERE active".as[String]).map(_.toSet)
+      tenures  <- db.run(Tables.DictTenure.filter(_.active).map(_.code).result).map(_.toSet)
+      genders  <- db.run(Tables.DictGender.filter(_.active).map(_.code).result).map(_.toSet)
       mine     <- scope.villageIds(session)
       codes     = rows.map(_.villageCode.trim).distinct
       villages <- db.run(Tables.Village.filter(_.lgdCode inSet codes).map(v => (v.lgdCode, v.id)).result)
                     .map(_.collect { case (Some(c), id) => c -> id }.toMap)
-      parcels  <- db.run(
-                    sql"""SELECT village_id, upper(trim(survey_number)), upper(trim(subdivision)), id FROM land_parcel
-                          WHERE active AND village_id = ANY(#${uuidArray(villages.values.filter(mine.contains))})"""
-                      .as[(UUID, String, String, UUID)],
-                  ).map(_.groupBy(r => (r._1, r._2, r._3)).view.mapValues(_.map(_._4)).toMap)
+      parcels  <- db.run(ParcelRepository.matchKeys(villages.values.filter(mine.contains))).map(_.view.mapValues(_.map(_._4)).toMap)
 
       // 1. Row checks that need no farmer lookup.
       checked = rows.map { r =>
@@ -320,14 +312,21 @@ final case class FarmerRepositoryImpl(db: Db, scope: ScopeRepository, audit: Aud
       sums    <- if (touched.isEmpty) ZIO.succeed(Vector.empty)
                  else db.run(
                    // A tenant cultivates the owner's land, so only owners' areas and shares must add up.
-                   sql"""SELECT lp.id, lp.survey_number, nullif(lp.subdivision, ''), sum(l.area_held_ha), sum(l.share_fraction),
-                                round((ST_Area(lp.geom::geography) / 10000)::numeric, 2), count(*)::int
-                         FROM land_parcel lp
-                         JOIN farmer_land_link l ON l.parcel_id = lp.id AND l.valid_to IS NULL
-                         LEFT JOIN dict_tenure t ON t.id = l.dict_tenure_id
-                         WHERE lp.id = ANY(#${uuidArray(touched.keys)}) AND t.code IS DISTINCT FROM 'TENANT'
-                         GROUP BY lp.id, lp.survey_number, lp.subdivision, lp.geom"""
-                     .as[(UUID, String, Option[String], Option[BigDecimal], Option[BigDecimal], Option[BigDecimal], Int)],
+                   for {
+                     tenant <- Tables.DictTenure.filter(_.code === "TENANT").map(_.id).result.headOption
+                     links  <- Tables.FarmerLandLink.filter(l => l.parcelId.inSet(touched.keys) && l.validTo.isEmpty)
+                                 .filterOpt(tenant)((l, t) => l.dictTenureId.isEmpty || l.dictTenureId =!= t)
+                                 .map(l => (l.parcelId, l.areaHeldHa, l.shareFraction)).result
+                     fields <- Tables.LandParcel.filter(_.id inSet links.map(_._1)).map(p => (p.id, (p.surveyNumber, p.subdivision, PostGis.areaHa(p.geom)))).result
+                   } yield {
+                     val field = fields.toMap
+                     def total(xs: Seq[Option[BigDecimal]]) = Option.when(xs.exists(_.isDefined))(xs.flatten.sum)
+                     links.groupBy(_._1).toVector.map { case (pid, ls) =>
+                       val (sy, sub, area) = field(pid)
+                       (pid, sy, Option(sub).filter(_.nonEmpty), total(ls.map(_._2)), total(ls.map(_._3)),
+                         area.map(_.setScale(2, BigDecimal.RoundingMode.HALF_UP)), ls.size)
+                     }
+                   },
                  )
       areaWarn = sums.toList.flatMap { case (pid, sy, sub, held, share, mapped, n) =>
                    val row = touched(pid)
@@ -376,19 +375,22 @@ final case class FarmerRepositoryImpl(db: Db, scope: ScopeRepository, audit: Aud
                     case None    => db.tx(createFarmer(data).flatMap(id =>
                                       audit.action(session, "FARMER_CREATE", "farmer", Some(id), Json.obj("phone" -> Json.fromString(phone))).map(_ => id)))
                     case Some(c) => db.tx(for {
-                                      ids      <- sql"SELECT person_id, user_role_id::text FROM farmer WHERE id = ${c.id}".as[(UUID, Option[UUID])].head
+                                      ids      <- Tables.Farmer.filter(_.id === c.id).map(f => (f.personId, f.userRoleId)).result.head
                                       genderId <- Dict.idOpt(Dict.Gender, data.genderCode)
+                                      lang     <- Tables.Person.filter(_.id === ids._1).map(_.preferredLanguage).result.head
                                       // An officer edit overwrites: blank fields clear the value.
-                                      _        <- sqlu"""UPDATE person SET full_name = ${data.fullName}, full_name_te = ${data.fullNameTe}, phone = $phone,
-                                                          dict_gender_id = $genderId, preferred_language = coalesce(${data.language}, preferred_language),
-                                                          updated_at = now() WHERE id = ${ids._1}"""
-                                      _        <- sqlu"""UPDATE farmer SET passbook_number = $pb, aadhaar_last4 = $aad, village_id = ${req.villageId},
-                                                          updated_at = now() WHERE id = ${c.id}"""
-                                      _        <- ids._2.fold(DBIO.successful(0): DBIO[Int])(uid =>
-                                                    sqlu"""UPDATE user_role SET username = ${"farmer." + phone.stripPrefix("+91")},
-                                                             active = coalesce(${req.active}, active) WHERE id = $uid""")
+                                      _        <- Tables.Person.filter(_.id === ids._1)
+                                                    .map(p => (p.fullName, p.fullNameTe, p.phone, p.dictGenderId, p.preferredLanguage, p.updatedAt))
+                                                    .update((data.fullName, data.fullNameTe, Some(phone), genderId, data.language.getOrElse(lang), now()))
+                                      _        <- Tables.Farmer.filter(_.id === c.id).map(f => (f.passbookNumber, f.aadhaarLast4, f.villageId, f.updatedAt))
+                                                    .update((pb, aad, Some(req.villageId), Some(now())))
+                                      _        <- ids._2.fold(DBIO.successful(0): DBIO[Int]) { uid =>
+                                                    val user = Tables.UserRole.filter(_.id === uid)
+                                                    req.active.fold(user.map(_.username).update("farmer." + phone.stripPrefix("+91")))(a =>
+                                                      user.map(u => (u.username, u.active)).update(("farmer." + phone.stripPrefix("+91"), a)))
+                                                  }
                                       _        <- ids._2.filter(_ => req.active.contains(false) || c.phone.exists(_ != phone)).fold(DBIO.successful(0): DBIO[Int])(uid =>
-                                                    sqlu"UPDATE user_role_session SET valid = false WHERE user_role_id = $uid")
+                                                    Tables.UserRoleSession.filter(_.userRoleId === uid).map(_.valid).update(false))
                                       _        <- audit.action(session, "FARMER_UPDATE", "farmer", Some(c.id), Json.obj("phoneChanged" -> Json.fromBoolean(c.phone.exists(_ != phone))))
                                     } yield c.id)
                   }
@@ -411,12 +413,13 @@ final case class FarmerRepositoryImpl(db: Db, scope: ScopeRepository, audit: Aud
 
   override def endLand(session: CSSession, req: FarmerLandEndReq): Task[FarmerSummary] =
     for {
-      link <- db.run(sql"SELECT farmer_id, parcel_id FROM farmer_land_link WHERE id = ${req.linkId} AND valid_to IS NULL".as[(UUID, UUID)].headOption)
+      link <- db.run(Tables.FarmerLandLink.filter(l => l.id === req.linkId && l.validTo.isEmpty).map(l => (l.farmerId, l.parcelId)).result.headOption)
                 .someOrFail(CSError.NotFound("Current land holding"))
       _    <- scope.requireParcelAccess(session, link._2)
       // valid_to is inclusive elsewhere (ScopeRepository), so "ended today" means valid until yesterday.
       _    <- db.tx(
-                sqlu"UPDATE farmer_land_link SET valid_to = current_date - 1, updated_at = now() WHERE id = ${req.linkId}" >>
+                Tables.FarmerLandLink.filter(_.id === req.linkId).map(l => (l.validTo, l.updatedAt))
+                  .update((Some(java.sql.Date.valueOf(LocalDate.now().minusDays(1))), Some(now()))) >>
                   audit.action(session, "FARMER_LAND_END", "land_parcel", Some(link._2), Json.obj("farmerId" -> Json.fromString(link._1.toString))),
               )
       out  <- get(session, link._1)
@@ -432,20 +435,5 @@ final case class FarmerRepositoryImpl(db: Db, scope: ScopeRepository, audit: Aud
     ))).unit
 
   override def importHistory(session: CSSession): Task[List[GeoFileImport]] =
-    db.run(
-      sql"""SELECT a.occurred_at, u.username, p.full_name, a.detail::text
-            FROM audit_log a LEFT JOIN user_role u ON u.id = a.actor_id LEFT JOIN person p ON p.id = u.person_id
-            WHERE a.action = 'FARMER_FILE_IMPORTED' ORDER BY a.occurred_at DESC LIMIT 200"""
-        .as[(Timestamp, Option[String], Option[String], String)],
-    ).map(_.toList.map { case (at, user, name, d) =>
-      val j = io.circe.parser.parse(d).getOrElse(Json.obj()).hcursor
-      GeoFileImport(
-        occurredAt = at.toInstant, username = user, fullName = name,
-        level = j.get[String]("level").getOrElse(""), fileName = j.get[String]("fileName").getOrElse(""),
-        format = j.get[String]("format").getOrElse(""), rowsRead = j.get[Int]("rowsRead").getOrElse(0),
-        imported = j.get[Int]("imported").getOrElse(0), skipped = j.get[Int]("skipped").getOrElse(0),
-        withBoundary = j.get[Int]("withBoundary").getOrElse(0), outcome = j.get[String]("outcome").getOrElse(""),
-        problems = j.get[List[String]]("problems").getOrElse(Nil),
-      )
-    })
+    db.run(AuditRepository.fileImports("FARMER_FILE_IMPORTED")).map(_.toList)
 }

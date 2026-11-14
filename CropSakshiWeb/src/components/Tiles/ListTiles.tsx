@@ -1,4 +1,4 @@
-import { Alert, Box, Button, Chip, Dialog, DialogActions, DialogContent, DialogTitle, MenuItem, Paper, Stack, TextField, ToggleButton, ToggleButtonGroup, Typography } from "@mui/material";
+import { Alert, Box, Button, Chip, Dialog, DialogActions, DialogContent, DialogTitle, MenuItem, Paper, Stack, TextField, ToggleButton, ToggleButtonGroup, Tooltip, Typography } from "@mui/material";
 import { DataGrid, GridColDef, GridPaginationModel } from "@mui/x-data-grid";
 import { useState } from "react";
 import { ParcelActions, TaskActions } from "../../api/actions/Actions";
@@ -10,12 +10,12 @@ import { useNotify } from "../../context/NotifyContext";
 import { CropChip, dt, IllustrativeChip, pct, RegisterStatusChip } from "../Common/Chips";
 import { useLoad } from "../Common/useLoad";
 import { AssignDialog, ResolveDialog } from "./TaskDialogs";
-import { tr } from "../../i18n/tr";
+import { srv, tr } from "../../i18n/tr";
 
 const gridSx = { border: 0, width: "100%", "& .MuiDataGrid-row": { cursor: "pointer" } };
 
 export function ParcelListTile() {
-    const { t, season, villageId, selectParcel, refreshKey, dict, label } = useApp();
+    const { t, season, villageId, selectParcel, refreshKey, dict, label, place } = useApp();
     const [page, setPage] = useState<GridPaginationModel>({ page: 0, pageSize: 25 });
     const [survey, setSurvey] = useState("");
     const [status, setStatus] = useState("");
@@ -27,7 +27,7 @@ export function ParcelListTile() {
     );
     const cols: GridColDef<ParcelSummary>[] = [
         { field: "surveyNumber", headerName: t("survey"), width: 100, valueGetter: p => p.row.subdivision ? `${p.row.surveyNumber}/${p.row.subdivision}` : p.row.surveyNumber },
-        { field: "villageName", headerName: t("village"), flex: 1, minWidth: 120 },
+        { field: "villageName", headerName: t("village"), flex: 1, minWidth: 120, valueGetter: p => place((p.row as any).villageId, p.row.villageName, (p.row as any).villageNameTe) },
         { field: "areaHa", headerName: t("area"), width: 80, valueFormatter: p => (p.value == null ? "—" : Number(p.value).toFixed(2)) },
         { field: "farmerCropCode", headerName: t("farmer"), width: 120, renderCell: p => <CropChip code={p.value} /> },
         { field: "predictedCropCode", headerName: t("model"), width: 170, renderCell: p => <Stack direction="row" spacing={0.5} alignItems="center"><CropChip code={p.value} /><span>{pct(p.row.predictedConfidence)}</span></Stack> },
@@ -108,7 +108,7 @@ export function TaskQueueTile() {
 }
 
 export function StressTile() {
-    const { t, season, selectParcel, refreshKey, refresh, label } = useApp();
+    const { t, tx, season, selectParcel, refreshKey, refresh, label } = useApp();
     const { has } = useAuth();
     const notify = useNotify();
     const [assignFor, setAssignFor] = useState<StressAlert | null>(null);
@@ -116,13 +116,15 @@ export function StressTile() {
     const { data, loading } = useLoad(() => TaskActions.stress(season!.id).then(r => r.payload), [season?.id, refreshKey], !!season);
     const [dismissFor, setDismissFor] = useState<StressAlert | null>(null);
     const cols: GridColDef<StressAlert>[] = [
-        { field: "surveyNumber", headerName: t("survey"), width: 90 },
-        { field: "metric", headerName: tr("Metric"), width: 80 },
-        { field: "observedValue", headerName: tr("Observed"), width: 90 },
-        { field: "expectedValue", headerName: tr("Expected"), width: 90 },
-        { field: "zScore", headerName: "z", width: 70 },
-        { field: "statusCode", headerName: t("status"), width: 170, valueGetter: p => label("CS_ALERT_STATUS", p.value) },
-        { field: "isIllustrative", headerName: "", width: 130, renderCell: p => <IllustrativeChip show={p.value} /> },
+        { field: "surveyNumber", headerName: t("survey"), width: 80 },
+        { field: "metric", headerName: tx("Signal", "సూచన"), width: 150,
+            valueGetter: p => (p.value === "NDVI_DROP" ? tx("Greenness drop", "పచ్చదనం తగ్గుదల") : p.value) },
+        { field: "observedValue", headerName: t("greenness"), width: 130, sortable: false,
+            valueGetter: p => (p.row.observedValue != null ? `${Number(p.row.observedValue).toFixed(2)}${p.row.expectedValue != null ? ` (${tx("expected", "అంచనా")} ${Number(p.row.expectedValue).toFixed(2)})` : ""}` : "—") },
+        { field: "comparisonBasis", headerName: tx("Why flagged", "ఎందుకు సూచించబడింది"), flex: 1, minWidth: 240,
+            valueGetter: p => srv(p.value), renderCell: p => <Tooltip title={p.value ?? ""}><span style={{ overflow: "hidden", textOverflow: "ellipsis" }}>{p.value}</span></Tooltip> },
+        { field: "statusCode", headerName: t("status"), width: 150, valueGetter: p => label("CS_ALERT_STATUS", p.value) },
+        { field: "isIllustrative", headerName: "", width: 110, renderCell: p => <IllustrativeChip show={p.value} /> },
         {
             field: "actions", headerName: t("actions"), width: 200, sortable: false, renderCell: p => p.row.statusCode !== "NEW" || !has("CS_EDIT_STRESS") ? null : (
                 <Stack direction="row" spacing={0.5} onClick={e => e.stopPropagation()}>
@@ -204,7 +206,7 @@ function NoteDialog({ title, actions, onClose, onDone }: {
 
 /** Area-wide drops: most same-crop fields of a village losing greenness on one image (crop_area_alert). */
 function AreaDrops() {
-    const { t, season, refreshKey, label, villageId } = useApp();
+    const { t, season, refreshKey, label, villageId, place } = useApp();
     const { has } = useAuth();
     const [bump, setBump] = useState(0);
     const [actFor, setActFor] = useState<AreaStressAlert | null>(null);
@@ -224,7 +226,7 @@ function AreaDrops() {
                         <Paper key={a.id} variant="outlined" sx={{ p: 1.5, borderLeft: `4px solid ${tone(a.statusCode)}` }}>
                             <Stack direction="row" justifyContent="space-between" alignItems="flex-start" spacing={1}>
                                 <Box>
-                                    <Typography variant="body2" sx={{ fontWeight: 600 }}>{label("CS_CROP", a.cropCode)} · {a.villageName}</Typography>
+                                    <Typography variant="body2" sx={{ fontWeight: 600 }}>{label("CS_CROP", a.cropCode)} · {place(a.villageId, a.villageName)}</Typography>
                                     <Typography variant="caption" sx={{ color: INK.secondary }}>{a.mandalName} · {date(a.observedOn)}</Typography>
                                 </Box>
                                 <Chip size="small" variant="outlined" label={label("CS_ALERT_STATUS", a.statusCode)} />
@@ -248,7 +250,7 @@ function AreaDrops() {
                 })}
             </Box>
             {actFor && (
-                <NoteDialog title={`${label("CS_CROP", actFor.cropCode)} · ${actFor.villageName} · ${date(actFor.observedOn)}`}
+                <NoteDialog title={`${label("CS_CROP", actFor.cropCode)} · ${place(actFor.villageId, actFor.villageName)} · ${date(actFor.observedOn)}`}
                     onClose={() => setActFor(null)} onDone={() => { setActFor(null); setBump(x => x + 1); }}
                     actions={[
                         { label: t("dismiss"), color: "inherit", run: n => TaskActions.areaStressAction(actFor.id, "DISMISSED", n) },

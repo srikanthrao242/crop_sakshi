@@ -20,6 +20,7 @@ settings = Settings()
 app = FastAPI(title="CropSakshi geo/ML service", version="0.1.0")
 _runs: dict[str, dict] = {}
 _busy = threading.Lock()
+_current: str | None = None   # id of the running job, so a page opened later can still stop it
 
 
 def require_token(x_ml_token: str | None = Header(default=None)) -> None:
@@ -51,13 +52,19 @@ def _client() -> CropSakshiClient:
 def _launch(kind: str, work) -> dict:
     if not _busy.acquire(blocking=False):
         raise HTTPException(409, "Another job is running")
+    global _current
+    pipeline.STOP.clear()
     run_id = str(uuid.uuid4())
+    _current = run_id
     _runs[run_id] = {"id": run_id, "kind": kind, "state": "RUNNING", "startedAt": datetime.now(timezone.utc).isoformat()}
 
     def target():
         client = _client()
         try:
             _runs[run_id] |= {"state": "SUCCEEDED", "result": work(client)}
+        except pipeline.Stopped as e:
+            logging.info("run %s stopped: %s", run_id, e)
+            _runs[run_id] |= {"state": "STOPPED", "error": str(e)}
         except Exception as e:
             logging.exception("run %s failed", run_id)
             _runs[run_id] |= {"state": "FAILED", "error": f"{type(e).__name__}: {e}"}
@@ -72,7 +79,8 @@ def _launch(kind: str, work) -> dict:
 
 @app.get("/health")
 def health() -> dict:
-    return {"status": "ok", "busy": _busy.locked(), "stac": settings.stac_url, "api": settings.api_url}
+    busy = _busy.locked()
+    return {"status": "ok", "busy": busy, "runId": _current if busy else None, "stac": settings.stac_url, "api": settings.api_url}
 
 
 @app.post("/runs/season", dependencies=[Depends(require_token)])
@@ -91,6 +99,18 @@ def run_season(req: RunRequest) -> dict:
 def run_train(req: TrainRequest) -> dict:
     return _launch("train", lambda c: pipeline.train_model(settings, c, req.seasonIds, req.includeFarmerConfirmed,
                                                                          req.includeRecords))
+
+
+@app.post("/runs/{run_id}/stop", dependencies=[Depends(require_token)])
+def run_stop(run_id: str) -> dict:
+    """Ask a running job to stop. It stops between scenes (a few seconds to a minute) and keeps what it stored."""
+    run = _runs.get(run_id)
+    if run is None:
+        raise HTTPException(404, "Unknown run")
+    if run["state"] in ("RUNNING", "STOPPING"):
+        pipeline.STOP.set()
+        run["state"] = "STOPPING"
+    return run
 
 
 @app.get("/runs/{run_id}", dependencies=[Depends(require_token)])

@@ -2,7 +2,7 @@ package com.cropsakshi.api.data.entity
 
 import io.circe.Json
 
-import java.time.Instant
+import java.time.{ Instant, LocalDate }
 import java.util.UUID
 
 // Contract between the backend and the Python geo/ML service (CropSakshiML).
@@ -66,6 +66,12 @@ final case class FeaturePoint(
 final case class LabelReq(seasonIds: Option[List[UUID]], includeFarmerConfirmed: Option[Boolean], includeRecords: Option[Boolean] = None)
 final case class TrainingLabel(parcelId: UUID, villageId: UUID, seasonId: UUID, cropCode: String, source: String)
 
+/** Sowing date per parcel and season, so the ML service can measure crop growth in days after sowing instead of days
+  * after the season start. From the parcel's current booking (source BOOKING), else an imported past-season record
+  * (RECORD). Parcels with neither are left out. */
+final case class SowingReq(seasonIds: List[UUID], parcelIds: List[UUID])
+final case class SowingDate(parcelId: UUID, seasonId: UUID, sowingDate: LocalDate, source: String)
+
 /** How close the verified labels are to what `train.py` needs. Counts use the same "latest, most trusted decision per
   * parcel and season" rule as ml/labels. Thresholds mirror CropSakshiML/cropsakshi_ml/train.py - keep them in sync. */
 final case class CropReadiness(cropCode: String, officerVerified: Int, fromRecords: Int, farmerConfirmed: Int, villages: Int,
@@ -118,7 +124,7 @@ final case class JobDto(
 )
 
 /** Starting ML work from the web: the backend forwards to the geo/ML service (CropSakshiML `serve`). */
-final case class MlServiceStatus(configured: Boolean, reachable: Boolean, busy: Boolean, message: String)
+final case class MlServiceStatus(configured: Boolean, reachable: Boolean, busy: Boolean, message: String, runId: Option[String] = None)
 final case class SeasonRunReq(seasonId: UUID, villageIds: Option[List[UUID]], reprocess: Option[Boolean], predict: Option[Boolean])
 final case class TrainRunReq(seasonIds: Option[List[UUID]], includeRecords: Option[Boolean], includeFarmerConfirmed: Option[Boolean])
 /** In-memory progress of one run in the ML service (lost if it restarts; the durable record is processing_job). */

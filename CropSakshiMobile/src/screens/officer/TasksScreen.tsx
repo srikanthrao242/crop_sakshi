@@ -17,7 +17,7 @@ export function openNavigation(lat?: number, lon?: number, label?: string) {
 
 /** Field officer home: today's assigned inspections, highest priority and earliest due first. Cached for no-signal areas. */
 export default function TasksScreen() {
-  const { t, season, label, navigate } = useSession();
+  const { t, season, label, navigate, vname, srv } = useSession();
   const [tasks, setTasks] = useState<Task[] | null>(null);
   const [offline, setOffline] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -29,7 +29,7 @@ export default function TasksScreen() {
       const r = await cached(`tasks:${season.id}`, () => Data.myTasks(season.id));
       setTasks((r.data ?? []).filter(x => x.statusCode !== 'RESOLVED' && x.statusCode !== 'CANCELLED'));
       setOffline(r.offline); setError(null);
-    } catch (e) { setError((e as Error).message); }
+    } catch (e) { setError(srv((e as Error).message)); }
   }, [season]);
   useEffect(() => { void load(); }, [load]);
 
@@ -45,7 +45,7 @@ export default function TasksScreen() {
       <TileLayoutComponent tiles={(tasks ?? []).map(task => ({
         id: task.id,
         children: (
-          <Panel title={`${t('survey')} ${task.surveyNumber}${task.subdivision ? '/' + task.subdivision : ''} · ${task.villageName}`}
+          <Panel title={`${t('survey')} ${task.surveyNumber}${task.subdivision ? '/' + task.subdivision : ''} · ${vname(task)}`}
             accent={task.priority === 1 ? theme.critical : task.statusCode === 'INSPECTED' ? theme.good : theme.warningFill}>
             <Text style={{ fontSize: 17, fontWeight: '700', color: theme.ink }}>{label('CS_TASK_REASON', task.reasonCode)}</Text>
             <Text style={[styles.muted, { marginTop: 4 }]}>

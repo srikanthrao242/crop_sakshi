@@ -23,7 +23,7 @@ async function locate(): Promise<Fix> {
 
 /** Officer inspection: observed crop + GPS fix (accuracy shown and stored separately from upload time). */
 export default function InspectionScreen({ taskId, parcelId, predicted, farmer }: { taskId?: string; parcelId: string; predicted?: string; farmer?: string }) {
-  const { t, season, label, back } = useSession();
+  const { t, season, label, back, srv } = useSession();
   const [crop, setCrop] = useState<string>();
   const [area, setArea] = useState('');
   const [notes, setNotes] = useState('');
@@ -45,11 +45,11 @@ export default function InspectionScreen({ taskId, parcelId, predicted, farmer }
         taskId: taskId ?? null, parcelId, seasonId: season.id, cropCode: crop, sownAreaHa: area ? Number(area) : null,
         notes: notes || null, lat: fix.lat, lon: fix.lon, gpsAccuracyM: Math.round(fix.accuracy * 10) / 10,
         capturedAt: fix.at, idempotencyKey: key,
-      }, `Inspection: ${label('CS_CROP', crop)}`);
+      }, `${t('inspect')}: ${label('CS_CROP', crop)}`);
       Alert.alert(t('appName'), res === 'sent' ? t('saved') : t('queued'));
       back();
     } catch (e) {
-      Alert.alert(t('appName'), (e as Error).message);
+      Alert.alert(t('appName'), srv((e as Error).message));
     } finally { setBusy(false); }
   };
 

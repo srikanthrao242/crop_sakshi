@@ -1,4 +1,4 @@
-"""Per-parcel statistics for one Sentinel-2 scene.
+"""Per-parcel statistics for one optical scene (Sentinel-2 L2A, or HLS Landsat 8/9 harmonised to Sentinel-2).
 
 Only the window covering the requested parcels is read from the cloud-optimised GeoTIFFs. Parcel boundaries are
 shrunk by one pixel (10 m) before sampling so mixed edge pixels (bunds, roads, neighbours) do not leak in.
@@ -50,10 +50,23 @@ def _r4(v: float | None) -> float | None:
     return None if v is None or not np.isfinite(v) else round(float(v), 4)
 
 
+TARGET_RES_M = 10.0
+
+
+def _href(href: str) -> str:
+    """Planetary Computer blobs (HLS) need a short-lived SAS token, added just before reading (tokens expire ~1 h)."""
+    if ".blob.core.windows.net/" in href:
+        import planetary_computer
+        return planetary_computer.sign(href)
+    return href
+
+
 def read_stack(scene: Scene, aoi: tuple[float, float, float, float]) -> SceneStack | None:
-    """Read the AOI window of all bands. Returns None if the scene does not intersect the AOI."""
+    """Read the AOI window of all bands onto a 10 m grid (30 m Landsat pixels are repeated 3x3, so parcel masks work
+    the same way; the values still describe 30 m pixels - see sensorResM in the feature row). Returns None if the
+    scene does not intersect the AOI."""
     with rasterio.Env(**GDAL_ENV):
-        with rasterio.open(scene.bands["nir"].href) as ref:
+        with rasterio.open(_href(scene.bands["nir"].href)) as ref:
             to_crs = Transformer.from_crs("EPSG:4326", ref.crs, always_xy=True)
             xs, ys = to_crs.transform([aoi[0], aoi[2], aoi[0], aoi[2]], [aoi[1], aoi[1], aoi[3], aoi[3]])
             win = from_bounds(min(xs) - 20, min(ys) - 20, max(xs) + 20, max(ys) + 20, ref.transform)
@@ -61,16 +74,20 @@ def read_stack(scene: Scene, aoi: tuple[float, float, float, float]) -> SceneSta
             if win.width < 1 or win.height < 1:
                 return None
             bounds = ref.window_bounds(win)
-            transform = ref.window_transform(win)
+            factor = max(1, int(round(abs(ref.res[0]) / TARGET_RES_M)))
+            transform = ref.window_transform(win) * rasterio.Affine.scale(1 / factor)
             crs = ref.crs
-            shape10 = (int(win.height), int(win.width))
+            shape10 = (int(win.height) * factor, int(win.width) * factor)
 
-        def load(band: Band, resampling: Resampling) -> np.ndarray:
-            with rasterio.open(band.href) as ds:
+        def load(band: Band, resampling: Resampling, fill: int = 0) -> np.ndarray:
+            with rasterio.open(_href(band.href)) as ds:
                 w = from_bounds(*bounds, ds.transform)
-                return ds.read(1, window=w, out_shape=shape10, resampling=resampling, boundless=True, fill_value=0)
+                return ds.read(1, window=w, out_shape=shape10, resampling=resampling, boundless=True, fill_value=fill)
 
-        dn = {b: load(scene.bands[b], Resampling.nearest) for b in ("blue", "green", "red", "nir", "swir16", "scl")}
+        dn = {b: load(scene.bands[b], Resampling.nearest) for b in ("blue", "green", "red", "nir", "swir16")}
+        dn["scl"] = load(scene.bands["scl"], Resampling.nearest, indices.FMASK_FILL if scene.qa == "FMASK" else 0)
+    if scene.qa == "FMASK":
+        dn["scl"] = indices.fmask_to_scl(dn["scl"])
 
     refl = {b: indices.reflectance(dn[b], scene.bands[b].scale, scene.bands[b].offset)
             for b in ("blue", "green", "red", "nir", "swir16")}
@@ -144,5 +161,7 @@ def extract_scene(scene: Scene, parcels: list[ParcelGeom], aoi: tuple[float, flo
             continue  # outside the scene's data footprint, not cloud
         if full and s["extra"] is not None:
             s["extra"]["edgeBufferSkipped"] = True
+        if scene.source != "S2_L2A" and s["extra"] is not None:
+            s["extra"]["sensorResM"] = 30
         rows.append({"parcelId": p.parcel_id, **s})
     return rows
