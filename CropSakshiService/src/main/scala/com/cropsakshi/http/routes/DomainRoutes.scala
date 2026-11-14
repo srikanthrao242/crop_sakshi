@@ -327,6 +327,9 @@ object MlServiceRoutes {
     Secure.post[SimpleRequest[SeasonRunReq], SimpleResponse[MlRun]]("ml/service/run-season", Tag, CS_RUN_SATELLITE)((s, r) =>
       repo.flatMap(_.runSeason(s, r.payload)).map(SimpleResponse(_, "Satellite update started")),
     ),
+    Secure.post[SimpleRequest[AreaRunReq], SimpleResponse[MlRun]]("ml/service/run-area", Tag, CS_RUN_SATELLITE)((s, r) =>
+      repo.flatMap(_.runArea(s, r.payload)).map(SimpleResponse(_, "Mandal area estimate started")),
+    ),
     Secure.post[SimpleRequest[TrainRunReq], SimpleResponse[MlRun]]("ml/service/train", Tag, CS_TRAIN_MODEL)((s, r) =>
       repo.flatMap(_.train(s, r.payload)).map(SimpleResponse(_, "Training started")),
     ),

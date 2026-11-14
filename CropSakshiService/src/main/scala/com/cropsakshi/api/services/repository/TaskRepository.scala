@@ -88,7 +88,7 @@ final case class TaskRepositoryImpl(db: Db, scope: ScopeRepository, audit: Audit
     val userIds = rows.flatMap(_._1.assignedTo).distinct
     val cropIds = rows.flatMap(_._1.resolutionCropId).distinct
     for {
-      names <- Tables.VUser.filter(_.id inSet userIds).map(u => (u.id, u.fullName)).result
+      names <- Tables.VUser.filter(_.id inSet userIds).map(u => (u.id, (u.fullName, u.fullNameTe))).result
       crops <- Tables.DictCrop.filter(_.id inSet cropIds).map(c => (c.id, c.code)).result
     } yield {
       val nameMap = names.collect { case (Some(id), n) => id -> n }.toMap
@@ -106,7 +106,8 @@ final case class TaskRepositoryImpl(db: Db, scope: ScopeRepository, audit: Audit
           statusCode = status,
           priority = t.priority,
           assignedTo = t.assignedTo,
-          assignedToName = t.assignedTo.flatMap(nameMap.get).flatten,
+          assignedToName = t.assignedTo.flatMap(nameMap.get).flatMap(_._1),
+          assignedToNameTe = t.assignedTo.flatMap(nameMap.get).flatMap(_._2),
           dueDate = t.dueDate.map(_.local),
           predictedCropCode = pred,
           farmerCropCode = farmer,

@@ -143,7 +143,7 @@ export default function ParcelDetailTile() {
             {data.tasks.filter(x => x.statusCode !== "RESOLVED" && x.statusCode !== "CANCELLED").map(task => (
                 <Stack key={task.id} direction="row" spacing={1} alignItems="center" sx={{ mt: 1.5, p: 1, bgcolor: "#f6f5f0", borderRadius: 1 }} flexWrap="wrap" useFlexGap>
                     <Chip size="small" label={label("CS_TASK_REASON", task.reasonCode)} />
-                    <Typography variant="body2">{label("CS_TASK_STATUS", task.statusCode)}{task.assignedToName && ` · ${task.assignedToName}`}{task.dueDate && ` · ${t("due")} ${dt(task.dueDate)}`}</Typography>
+                    <Typography variant="body2">{label("CS_TASK_STATUS", task.statusCode)}{task.assignedToName && ` · ${tx(task.assignedToName, task.assignedToNameTe || task.assignedToName)}`}{task.dueDate && ` · ${t("due")} ${dt(task.dueDate)}`}</Typography>
                     <Box sx={{ flex: 1 }} />
                     {has("CS_ASSIGN_TASK") && <Button size="small" onClick={() => setDialog({ kind: "assign", taskId: task.id })}>{t("assign")}</Button>}
                     {has("CS_RESOLVE_DISPUTE") && <Button size="small" variant="contained" onClick={() => setDialog({ kind: "resolve", taskId: task.id, crop: officerV?.cropCode ?? farmerV?.cropCode })}>{t("resolve")}</Button>}

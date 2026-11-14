@@ -12,7 +12,7 @@ function AssigneeSelect({ value, onChange, villageId }: { value: string; onChang
     return (
         <TextField select label={t("assignee")} value={value} onChange={e => onChange(e.target.value)} fullWidth>
             <MenuItem value="">—</MenuItem>
-            {list.map(a => <MenuItem key={a.id} value={a.id}>{a.name} ({a.openTasks} {tx("open", "తెరిచి ఉన్నవి")})</MenuItem>)}
+            {list.map(a => <MenuItem key={a.id} value={a.id}>{tx(a.name, a.nameTe || a.name)} ({a.openTasks} {tx("open", "తెరిచి ఉన్నవి")})</MenuItem>)}
         </TextField>
     );
 }

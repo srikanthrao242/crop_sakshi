@@ -126,6 +126,7 @@ export const MlServiceActions = {
         post("ml/service/run-season", Payload({ seasonId, villageIds, reprocess, predict: null })),
     train: (includeRecords: boolean, includeFarmerConfirmed: boolean, seasonIds: string[] | null = null): R<T.MlRun> =>
         post("ml/service/train", Payload({ seasonIds, includeRecords, includeFarmerConfirmed })),
+    runArea: (seasonId: string, mandalId: string, cellM = 100): R<T.MlRun> => post("ml/service/run-area", Payload({ seasonId, mandalId, cellM })),
     run: (id: string): R<T.MlRun> => post("ml/service/run", Payload(id)),
     stop: (id: string): R<T.MlRun> => post("ml/service/stop", Payload(id)),
 };
@@ -140,6 +141,7 @@ export const CropRecordActions = {
 
 export const InsightActions = {
     areaComparison: (seasonId?: string): R<T.AreaComparison[]> => post("stats/area-comparison", Payload({ seasonId })),
+    importOfficial: (rows: T.OfficialAreaRow[]): R<{ written: number }> => post("stats/official/import", Payload(rows)),
     insuranceUpload: (req: { seasonId: string; rows: T.InsuranceFileRow[]; source: string; isSimulated: boolean }): R<T.InsuranceFileResult> =>
         post("insurance/upload", Payload(req)),
     insurance: (seasonId: string, f: { cropCheck?: string; areaCheck?: string; villageId?: string }): R<T.InsuranceCheckResult> =>

@@ -39,6 +39,14 @@ class RunRequest(BaseModel):
     reprocess: bool = False
 
 
+class AreaRequest(BaseModel):
+    seasonId: str
+    mandalId: str
+    mandalCode: str
+    mandalName: str
+    cellM: int = 100
+
+
 class TrainRequest(BaseModel):
     seasonIds: list[str] | None = None
     includeFarmerConfirmed: bool = False
@@ -100,6 +108,15 @@ def run_season(req: RunRequest) -> dict:
 def run_train(req: TrainRequest) -> dict:
     return _launch("train", lambda c: pipeline.train_model(settings, c, req.seasonIds, req.includeFarmerConfirmed,
                                                                          req.includeRecords))
+
+
+@app.post("/runs/area", dependencies=[Depends(require_token)])
+def run_area(req: AreaRequest) -> dict:
+    """Wall-to-wall crop area for one mandal (cells on the Sentinel-2 grid, cropland only), for Area vs official."""
+    if req.cellM not in (50, 100, 200):
+        raise HTTPException(422, "cellM must be 50, 100 or 200")
+    return _launch("area", lambda c: pipeline.area_estimate(settings, c, req.seasonId, req.mandalId, req.mandalCode,
+                                                            req.mandalName, req.cellM))
 
 
 @app.post("/runs/{run_id}/stop", dependencies=[Depends(require_token)])

@@ -32,7 +32,7 @@ const PRIVILEGED = ["CS_SYS_ADMIN", "CS_STATE_ADMIN", "CS_SYS_OPERATOR"];
 
 export interface Area { level: Level; districtId?: string; mandalId?: string; villageIds: string[] }
 
-const withCount = (n: GeoNode) => `${n.name}${n.code ? ` (${n.code})` : ""} · ${(n.parcels ?? 0).toLocaleString("en-IN")} parcels`;
+const withCount = (n: GeoNode) => `${n.name}${n.code ? ` (${n.code})` : ""} · ${(n.parcels ?? 0).toLocaleString("en-IN")} ${bi("parcels", "భూములు")}`;
 
 /** District -> mandal -> village pickers. Lists come from the geography browser, so each option shows its parcel count
  *  and only places inside the signed-in user's own area are offered. */
@@ -122,7 +122,7 @@ export function UsersTile() {
         { field: "groupCode", headerName: t("role"), width: 190, valueGetter: p => label("CS_PERMISSION_GROUP", p.value) },
         { field: "scopes", headerName: t("scope"), flex: 1.4, minWidth: 220, valueGetter: p => areaText(p.row) },
         { field: "phone", headerName: t("phone"), width: 140 },
-        { field: "lastLoginAt", headerName: tr("Last sign-in"), width: 150, valueGetter: p => (p.value ? new Date(p.value).toLocaleString("en-IN", { dateStyle: "medium", timeStyle: "short" }) : "Never") },
+        { field: "lastLoginAt", headerName: tr("Last sign-in"), width: 150, valueGetter: p => (p.value ? new Date(p.value).toLocaleString("en-IN", { dateStyle: "medium", timeStyle: "short" }) : tr("Never")) },
         { field: "active", headerName: t("active"), width: 80, type: "boolean" },
     ];
     return (
@@ -130,7 +130,7 @@ export function UsersTile() {
             <Stack direction="row" spacing={1} sx={{ p: 1, alignItems: "center" }}>
                 <TextField size="small" label={t("search")} value={search} onChange={e => setSearch(e.target.value)} />
                 {has("CS_EDIT_USER") && <Button variant="contained" onClick={() => setCreating(true)}>{t("newUser")}</Button>}
-                <Typography variant="caption" sx={{ color: INK.secondary }}>{has("CS_EDIT_USER") ? "Click a user to change details, area or password." : ""}</Typography>
+                <Typography variant="caption" sx={{ color: INK.secondary }}>{has("CS_EDIT_USER") ? bi("Click a user to change details, area or password.", "వివరాలు, ప్రాంతం లేదా పాస్‌వర్డ్ మార్చడానికి వినియోగదారుపై క్లిక్ చేయండి.") : ""}</Typography>
             </Stack>
             <DataGrid sx={{ border: 0 }} rows={data?.payload ?? []} columns={cols} loading={loading} density="compact"
                 paginationMode="server" rowCount={data?.totalCount ?? 0} paginationModel={page} onPaginationModelChange={setPage} pageSizeOptions={[25, 50]}

@@ -19,6 +19,12 @@ const today = () => new Date().toISOString().slice(0, 10);
 
 function describe(run: MlRun): string {
     const r = run.result ?? {};
+    if (run.kind === "area") {
+        const ha = r.cropHa ?? {};
+        return bi(`${r.mandal ?? ""}: `, `${r.mandal ?? ""}: `) + Object.entries(ha).map(([k, v]) => `${k} ${Number(v).toLocaleString("en-IN")} ha`).join(", ")
+            + bi(` · ${(r.cellsCropland ?? 0).toLocaleString("en-IN")} cropland cells, ${r.scenes ?? 0} images (see Area vs official)`,
+                 ` · ${(r.cellsCropland ?? 0).toLocaleString("en-IN")} సాగు కణాలు, ${r.scenes ?? 0} చిత్రాలు (అధికారిక గణాంకాలతో పోలిక చూడండి)`);
+    }
     if (run.kind === "train") {
         const m = r.model ?? {};
         const rel = r.metrics?.release;
@@ -48,6 +54,13 @@ const hm = (m: number) => m >= 60 ? `${Math.floor(m / 60)} h ${Math.round(m % 60
 
 /** "Group 15 of 172 · 140 of 1,074 fields · 312 scenes read · about 6 h 50 min left". */
 function progressLine(p: MlRunProgress): string {
+    if (p.kind === "area") {
+        const left = p.minutesLeft != null ? bi(` · about ${hm(p.minutesLeft)} left`, ` · సుమారు ${hm(p.minutesLeft)} మిగిలి ఉంది`) : "";
+        if (p.phase === "classify") return bi(`Classifying ${(p.cellsTotal ?? 0).toLocaleString()} cropland cells…`, `${(p.cellsTotal ?? 0).toLocaleString()} సాగు కణాలను వర్గీకరిస్తోంది…`);
+        if (p.phase === "radar") return bi(`Radar ${p.radarRead} of ${p.radarTotal ?? "?"} dates read`, `రాడార్ ${p.radarTotal ?? "?"}లో ${p.radarRead} తేదీలు చదివాం`);
+        return bi(`Mandal images: ${p.scenesRead} of ${p.scenesTotal ?? "?"} read`, `మండల చిత్రాలు: ${p.scenesTotal ?? "?"}లో ${p.scenesRead} చదివాం`)
+            + (p.scenesFailed ? bi(`, ${p.scenesFailed} failed`, `, ${p.scenesFailed} విఫలం`) : "") + left;
+    }
     if (p.sitesTotal && p.sitesDone >= p.sitesTotal) return bi("All imagery read; estimating crops…", "అన్ని చిత్రాలు చదివాం; పంటలను అంచనా వేస్తోంది…");
     const parts = [
         bi(`Group of nearby villages ${p.site || 1} of ${p.sitesTotal}`, `దగ్గరి గ్రామాల సమూహం ${p.sitesTotal}లో ${p.site || 1}`)
@@ -157,14 +170,16 @@ export function MlRunPanel({ onFinished }: { onFinished: () => void }) {
             </Stack>
             {run && (
                 <Box sx={{ mt: 1.5 }}>
-                    {live(run.state) && (run.progress?.sitesTotal && run.progress.sitesDone < run.progress.sitesTotal
+                    {live(run.state) && (run.progress?.kind === "area" && run.progress.scenesTotal && run.progress.phase === "optical"
+                        ? <LinearProgress variant="determinate" value={100 * run.progress.scenesRead / run.progress.scenesTotal} sx={{ mb: 0.5 }} />
+                        : run.progress?.sitesTotal && run.progress.sitesDone < run.progress.sitesTotal
                         ? <LinearProgress variant="determinate" value={100 * run.progress.parcelsDone / Math.max(1, run.progress.parcelsTotal)} sx={{ mb: 0.5 }} />
                         : <LinearProgress sx={{ mb: 0.5 }} />)}
                     <Stack direction="row" spacing={1} alignItems="center">
                         <Box component="span" sx={{ width: 8, height: 8, borderRadius: "50%", flexShrink: 0,
                             bgcolor: run.state === "SUCCEEDED" ? STATUS.good : run.state === "FAILED" ? STATUS.critical : STATUS.neutral }} />
                         <Typography variant="body2">
-                            <b>{run.kind === "train" ? tr("Training") : tr("Satellite update")}: {run.state === "RUNNING" ? bi("running…", "నడుస్తోంది…")
+                            <b>{run.kind === "train" ? tr("Training") : run.kind === "area" ? bi("Mandal area estimate", "మండల విస్తీర్ణ అంచనా") : tr("Satellite update")}: {run.state === "RUNNING" ? bi("running…", "నడుస్తోంది…")
                                 : run.state === "STOPPING" ? bi("stopping after the scenes being read…", "చదువుతున్న చిత్రాలు పూర్తయ్యాక ఆగుతోంది…")
                                 : run.state === "STOPPED" ? bi("stopped", "ఆపివేయబడింది")
                                 : run.state === "SUCCEEDED" ? bi("succeeded", "విజయవంతం") : run.state === "FAILED" ? bi("failed", "విఫలమైంది") : run.state.toLowerCase()}</b>
@@ -172,11 +187,11 @@ export function MlRunPanel({ onFinished }: { onFinished: () => void }) {
                             {run.state === "STOPPED" && ` · ${bi("Everything read so far is kept. Run the same update again to continue from here.", "ఇప్పటివరకు చదివినవన్నీ ఉంటాయి. ఇక్కడి నుండి కొనసాగించడానికి అదే అప్‌డేట్‌ను మళ్లీ నడపండి.")}`}
                             {run.state === "FAILED" && ` · ${run.error?.startsWith("NotEnoughLabels:") ? bi(`Not enough labelled fields to train: ${run.error.slice(16).trim()}`, `శిక్షణకు సరిపడా ధృవీకరించిన పొలాలు లేవు: ${run.error.slice(16).trim()}`) : run.error}`}
                         </Typography>
-                        {run.state === "RUNNING" && run.kind === "season" && (canRun || canTrain) && (
+                        {run.state === "RUNNING" && (run.kind === "season" || run.kind === "area") && (canRun || canTrain) && (
                             <Button size="small" color="warning" variant="outlined" startIcon={<StopIcon />} onClick={stop} sx={{ ml: "auto" }}>{bi("Stop", "ఆపు")}</Button>
                         )}
                     </Stack>
-                    {live(run.state) && run.progress?.sitesTotal ? <Typography variant="body2" sx={{ color: INK.secondary, mt: 0.5 }}>{progressLine(run.progress)}</Typography> : null}
+                    {live(run.state) && (run.progress?.sitesTotal || run.progress?.kind === "area") ? <Typography variant="body2" sx={{ color: INK.secondary, mt: 0.5 }}>{progressLine(run.progress)}</Typography> : null}
                     {run.state === "RUNNING" && <Typography variant="caption" sx={{ color: INK.muted }}>{tr("You can leave this page; the job keeps running and appears in the list below.")}</Typography>}
                 </Box>
             )}

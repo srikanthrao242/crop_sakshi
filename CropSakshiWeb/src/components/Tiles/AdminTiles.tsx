@@ -10,7 +10,7 @@ import { useAuth } from "../../context/AuthContext";
 import { useNotify } from "../../context/NotifyContext";
 import { useLoad } from "../Common/useLoad";
 import { MlRunPanel } from "./MlRunPanel";
-import { bi, tr } from "../../i18n/tr";
+import { bi, srv, tr } from "../../i18n/tr";
 
 export function RolesTile() {
     const { lang } = useApp();
@@ -116,11 +116,27 @@ export function AuditTile() {
 
 const JOB_COLOR: Record<string, string> = { SUCCEEDED: STATUS.good, RUNNING: STATUS.warning, QUEUED: STATUS.neutral, FAILED: STATUS.critical };
 const fmt = (v?: string) => (v ? new Date(v).toLocaleString("en-IN") : "");
+/** Readable names for the counters a satellite/ML run stores in processing_job.result (unknown keys show as-is). */
+const RESULT_KEY: Record<string, [string, string]> = {
+    sites: ["sites", "ప్రాంతాలు"], sitesFailed: ["sites failed", "విఫలమైన ప్రాంతాలు"], parcels: ["fields", "పొలాలు"],
+    features: ["field readings", "పొలం రీడింగ్‌లు"], written: ["predictions written", "నమోదైన అంచనాలు"],
+    scenes: ["scenes", "చిత్రాలు"], scenesFound: ["scenes found", "దొరికిన చిత్రాలు"], scenesProcessed: ["scenes read", "చదివిన చిత్రాలు"],
+    scenesFailed: ["scenes failed", "విఫలమైన చిత్రాలు"], radarScenes: ["radar scenes", "రాడార్ చిత్రాలు"],
+    radarScenesFound: ["radar scenes found", "దొరికిన రాడార్ చిత్రాలు"], radarScenesProcessed: ["radar scenes read", "చదివిన రాడార్ చిత్రాలు"],
+    radarScenesFailed: ["radar scenes failed", "విఫలమైన రాడార్ చిత్రాలు"], radarSitesFailed: ["radar sites failed", "విఫలమైన రాడార్ ప్రాంతాలు"],
+    radarFeatures: ["radar readings", "రాడార్ రీడింగ్‌లు"], reviewTasksCreated: ["review tasks", "సమీక్ష పనులు"],
+    stressAlerts: ["stress alerts", "ఒత్తిడి సంకేతాలు"], stressAlertsNew: ["new stress alerts", "కొత్త ఒత్తిడి సంకేతాలు"],
+    areaAlerts: ["area alerts", "ప్రాంత సంకేతాలు"], areaAlertsNew: ["new area alerts", "కొత్త ప్రాంత సంకేతాలు"],
+    mandal: ["mandal", "మండలం"], cellsCropland: ["cropland cells", "సాగు భూమి గళ్ళు"], cellsNotCropland: ["non-cropland cells", "సాగు కాని గళ్ళు"],
+    cellsInsufficient: ["cells without enough images", "తగిన చిత్రాలు లేని గళ్ళు"], cropHa: ["crop area (ha)", "పంట విస్తీర్ణం (హె.)"],
+    tile: ["tile", "టైల్"], runId: ["run", "రన్"], byStatus: ["by status", "స్థితి వారీగా"], byCrop: ["by crop", "పంట వారీగా"],
+};
+const resultKey = (k: string) => (RESULT_KEY[k] ? bi(RESULT_KEY[k][0], RESULT_KEY[k][1]) : k);
 const summarise = (j: JobDto) => {
-    if (j.error) return j.error.split("\n")[0];
+    if (j.error) return srv(j.error.split("\n")[0]);
     const r = j.result ?? {};
-    const parts = Object.entries(r).filter(([, v]) => typeof v !== "object" || v === null).map(([k, v]) => `${k}: ${v}`);
-    for (const k of ["byStatus", "byCrop"]) if (r[k]) parts.push(`${k}: ${Object.entries(r[k] as Record<string, number>).map(([a, b]) => `${a} ${b}`).join(", ")}`);
+    const parts = Object.entries(r).filter(([k, v]) => k !== "runId" && (typeof v !== "object" || v === null)).map(([k, v]) => `${resultKey(k)}: ${v}`);
+    for (const k of ["byStatus", "byCrop"]) if (r[k]) parts.push(`${resultKey(k)}: ${Object.entries(r[k] as Record<string, number>).map(([a, b]) => `${a} ${b}`).join(", ")}`);
     return parts.join(" · ");
 };
 
@@ -137,7 +153,7 @@ function TrainingReadinessCard({ r }: { r: TrainingReadiness }) {
         </Stack>
     );
     const headline = r.ready ? bi("Ready to train on verified fields", "ధృవీకరించిన పొలాలపై శిక్షణకు సిద్ధం")
-        : r.readyWithRecords ? bi("Ready if past crop records are included (--include-records)", "పాత పంట రికార్డులు కలిపితే సిద్ధం (--include-records)")
+        : r.readyWithRecords ? bi("Ready if past crop records are included (tick “Past crop records”)", "పాత పంట రికార్డులు కలిపితే సిద్ధం (“గత పంట రికార్డులు” ఎంచుకోండి)")
         : r.readyWithFarmer ? bi("Ready only if records and farmer confirmations are included", "రికార్డులు మరియు రైతు నిర్ధారణలు కలిపితేనే సిద్ధం")
         : bi("Not enough labelled fields yet", "ఇంకా సరిపడా ధృవీకరించిన పొలాలు లేవు");
     return (

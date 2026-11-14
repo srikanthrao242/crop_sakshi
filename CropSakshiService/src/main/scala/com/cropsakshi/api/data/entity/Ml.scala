@@ -126,6 +126,8 @@ final case class JobDto(
 /** Starting ML work from the web: the backend forwards to the geo/ML service (CropSakshiML `serve`). */
 final case class MlServiceStatus(configured: Boolean, reachable: Boolean, busy: Boolean, message: String, runId: Option[String] = None)
 final case class SeasonRunReq(seasonId: UUID, villageIds: Option[List[UUID]], reprocess: Option[Boolean], predict: Option[Boolean])
+/** Wall-to-wall crop area of one mandal for Area vs official (cell size in metres: 50, 100 or 200; default 100). */
+final case class AreaRunReq(seasonId: UUID, mandalId: UUID, cellM: Option[Int])
 final case class TrainRunReq(seasonIds: Option[List[UUID]], includeRecords: Option[Boolean], includeFarmerConfirmed: Option[Boolean])
 /** In-memory progress of one run in the ML service (lost if it restarts; the durable record is processing_job). */
 final case class MlRun(id: String, kind: String, state: String, startedAt: Option[String], finishedAt: Option[String],

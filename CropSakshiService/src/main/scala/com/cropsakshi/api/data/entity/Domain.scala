@@ -238,6 +238,7 @@ final case class TaskDto(
   priority: Int,
   assignedTo: Option[UUID],
   assignedToName: Option[String],
+  assignedToNameTe: Option[String],
   dueDate: Option[LocalDate],
   predictedCropCode: Option[String],
   farmerCropCode: Option[String],

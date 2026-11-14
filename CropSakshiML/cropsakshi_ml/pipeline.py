@@ -52,7 +52,12 @@ def progress_snapshot() -> dict:
     done, total = p.get("sitesDone", 0), p.get("sitesTotal", 0)
     elapsed = time.time() - p.get("startedTs", time.time())
     p["elapsedMinutes"] = round(elapsed / 60, 1)
-    p["minutesLeft"] = round(elapsed / done * (total - done) / 60) if done else None
+    if p.get("kind") == "area":
+        # Reading the images is most of the work; the estimate is by images read so far.
+        done, total = p.get("scenesRead", 0) + p.get("scenesFailed", 0), p.get("scenesTotal", 0)
+        p["minutesLeft"] = round(elapsed / done * (total - done) / 60) if done and p.get("phase") == "optical" else None
+    else:
+        p["minutesLeft"] = round(elapsed / done * (total - done) / 60) if done else None
     p.pop("startedTs", None)
     return p
 
@@ -319,3 +324,48 @@ def train_model(settings: Settings, client: CropSakshiClient, season_ids: list[s
         "trainingData": _describe(ts),
     })
     return {"model": model, "path": str(path), "metrics": metrics}
+
+
+def area_estimate(settings: Settings, client: CropSakshiClient, season_id: str, mandal_id: str, mandal_code: str,
+                  mandal_name: str, cell_m: int = 100) -> dict:
+    """Wall-to-wall crop area for one mandal, written as an area estimate (Area vs official). Uses the same model as
+    the field predictions; cells are an analysis unit only and never become land parcels."""
+    from .realdata import grid
+    season = _season(client, season_id)
+    start, end = date.fromisoformat(season["startDate"]), date.fromisoformat(season["endDate"])
+    outline = [f for f in client.post("geography/map", {"mandalId": mandal_id}).get("features", [])
+               if f["properties"].get("kind") == "mandal" and f.get("geometry")]
+    if not outline:
+        raise RuntimeError(f"No boundary for mandal {mandal_name}: load the villages (Geography) first")
+    geom = shape(outline[0]["geometry"])
+    model = classify.load_model(settings.model_dir)
+    client.register_model({
+        "name": model.meta.name, "version": model.meta.version, "algorithm": model.meta.algorithm,
+        "cropClasses": list(model.meta.classes), "isExperimental": model.meta.experimental, "artifactUri": None,
+        "trainingData": None if isinstance(model, classify.TrainedModel) else "None: expert rules, not trained or validated",
+        "metrics": None,
+    })
+    params = {"mandal": mandal_name, "mandalCode": mandal_code, "seasonId": season_id, "cellM": cell_m,
+              "cropland": "ESA WorldCover 2021", "model": f"{model.meta.name}:{model.meta.version}"}
+    job = client.start_job("PREDICTION", params)
+    try:
+        res = grid.estimate(settings, geom, start, end, model, cell_m)
+        rows = [{"cropCode": c, "harvestWeek": None, "estimatedHa": round(ha, 2)} for c, ha in res.crop_ha.items()]
+        rows += [{"cropCode": c, "harvestWeek": w.isoformat(), "estimatedHa": round(ha, 2)} for (c, w), ha in res.weekly_ha.items()]
+        written = client.post("stats/area-estimate/write", {
+            "seasonId": season_id, "mandalCode": mandal_code,
+            "method": f"S2+S1 grid {cell_m} m + WorldCover cropland + {model.meta.name} {model.meta.version}",
+            "modelName": model.meta.name, "modelVersion": model.meta.version, "cellsTotal": res.cells_total,
+            "cellsInsufficient": res.cells_insufficient, "cellSizeM": cell_m, "jobId": job["id"], "rows": rows})
+        summary = {"mandal": mandal_name, "cropHa": {k: round(v) for k, v in sorted(res.crop_ha.items(), key=lambda kv: -kv[1])},
+                   "cellsCropland": res.cells_total, "cellsNotCropland": res.cells_not_cropland,
+                   "cellsInsufficient": res.cells_insufficient, "scenes": res.scenes_used, "radarScenes": res.radar_scenes,
+                   "tile": res.tile, "runId": written["runId"]}
+    except Stopped as e:
+        client.finish_job(job["id"], False, error=str(e))
+        raise
+    except Exception as e:
+        client.finish_job(job["id"], False, error=f"{type(e).__name__}: {e}\n{traceback.format_exc(limit=3)}")
+        raise
+    client.finish_job(job["id"], True, result=summary)
+    return summary | {"jobId": job["id"]}
