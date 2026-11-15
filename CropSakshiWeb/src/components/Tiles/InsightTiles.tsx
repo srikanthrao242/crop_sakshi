@@ -13,6 +13,9 @@ import { useAuth } from "../../context/AuthContext";
 import { useNotify } from "../../context/NotifyContext";
 import { useLoad } from "../Common/useLoad";
 import { InsuranceUploadDialog } from "./InsuranceUpload";
+import { AreaRunDialog, OfficialStatsUploadDialog } from "./OfficialStats";
+import SatelliteAltIcon from "@mui/icons-material/SatelliteAlt";
+import { bi } from "../../i18n/tr";
 import { INK, SERIES, STATUS } from "../Common/viz";
 
 // ================================================================ shared bits
@@ -47,17 +50,32 @@ const fmtHa = (v: number) => `${Math.round(v).toLocaleString("en-IN")} ha`;
 /** Per mandal: grouped bars per crop, satellite estimate (orange, "model") vs official DES figure (aqua, "register"). */
 export function AreaComparisonTile() {
     const { t, label, seasons, refreshKey } = useApp();
-    const { data, loading } = useLoad(() => InsightActions.areaComparison(undefined).then(r => r.payload), [refreshKey]);
+    const { has } = useAuth();
+    const [bump, setBump] = useState(0);
+    const [dialog, setDialog] = useState<"upload" | "run" | null>(null);
+    const { data, loading } = useLoad(() => InsightActions.areaComparison(undefined).then(r => r.payload), [refreshKey, bump]);
+    const actions = (
+        <>
+            <Stack direction="row" spacing={1} sx={{ px: 2, pt: 2 }}>
+                {has("CS_IMPORT_DATA") && <Button size="small" variant="outlined" startIcon={<CloudUploadIcon />} onClick={() => setDialog("upload")}>{bi("Upload official areas", "అధికారిక విస్తీర్ణాలు అప్‌లోడ్")}</Button>}
+                {has("CS_RUN_SATELLITE") && <Button size="small" variant="outlined" startIcon={<SatelliteAltIcon />} onClick={() => setDialog("run")}>{bi("Estimate a mandal", "మండలాన్ని అంచనా వేయండి")}</Button>}
+            </Stack>
+            {dialog === "upload" && <OfficialStatsUploadDialog onClose={c => { setDialog(null); if (c) setBump(x => x + 1); }} />}
+            {dialog === "run" && <AreaRunDialog onClose={() => setDialog(null)} />}
+        </>
+    );
     const groups = useMemo(() => {
         const m = new Map<string, AreaComparison[]>();
         (data ?? []).forEach(r => { const k = `${r.seasonId}|${r.mandalId}`; m.set(k, [...(m.get(k) ?? []), r]); });
         return Array.from(m.values());
     }, [data]);
     if (loading && !data) return <LinearProgress sx={{ width: "100%" }} />;
-    if (!groups.length) return <Typography sx={{ p: 2, color: INK.muted }}>{t("noEstimates")}</Typography>;
+    if (!groups.length) return <Box sx={{ width: "100%" }}>{actions}<Typography sx={{ p: 2, color: INK.muted }}>{t("noEstimates")}</Typography></Box>;
     const seasonName = (id: string) => { const s = seasons.find(x => x.id === id); return s ? `${s.seasonName} ${s.agriYear}` : ""; };
     return (
-        <Box sx={{ width: "100%", p: 2, overflow: "auto" }}>
+        <Box sx={{ width: "100%", overflow: "auto" }}>
+            {actions}
+            <Box sx={{ p: 2 }}>
             <Legend items={[{ name: t("satelliteEstimate"), color: SERIES.model }, { name: t("official"), color: SERIES.register }]} />
             <Box sx={{ display: "grid", gridTemplateColumns: { xs: "1fr", md: "repeat(auto-fit, minmax(320px, 1fr))" }, gap: 3 }}>
                 {groups.map(rows => {
@@ -94,6 +112,7 @@ export function AreaComparisonTile() {
                         </Box>
                     );
                 })}
+            </Box>
             </Box>
         </Box>
     );
@@ -227,7 +246,9 @@ const BASIS: Record<ProcurementRow["basis"], { en: string; te: string; hint: str
     MODEL: { en: "Model prediction", te: "మోడల్ అంచనా", hint: "Parcels with an unverified model prediction.", hintTe: "ధృవీకరించని మోడల్ అంచనా ఉన్న భూములు." },
 };
 // Telugu name of the marketed produce (the yield table stores the English name).
-const PRODUCE_TE: Record<string, string> = { PADDY: "వడ్లు (ధాన్యం)", MAIZE: "మొక్కజొన్న (గింజలు)", COTTON: "పత్తి (కపాస్)" };
+const PRODUCE_TE: Record<string, string> = {
+    PADDY: "వడ్లు (ధాన్యం)", MAIZE: "మొక్కజొన్న (గింజలు)", COTTON: "పత్తి (కపాస్)", SOYBEAN: "సోయాబీన్ (గింజలు)", REDGRAM: "కంది (గింజలు)", CHILLI: "మిరప (ఎండు)",
+};
 const fmtT = (v: number) => (v < 10 ? v.toFixed(1) : Math.round(v).toLocaleString("en-IN"));
 const weekLabel = (d?: string | null) => (d ? new Date(d).toLocaleDateString("en-IN", { day: "2-digit", month: "short" }) : "—");
 

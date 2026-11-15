@@ -62,7 +62,8 @@ function SeasonCard({ s, canEdit, onChanged, onEdit }: { s: SeasonDetail; canEdi
                         </Stack>
                         <LinearProgress variant="determinate" value={pct} sx={{ height: 6, borderRadius: 3, my: 0.5 }} />
                         <Typography variant="caption" sx={{ color: INK.secondary }}>
-                            {s.farmersBooked.toLocaleString("en-IN")} farmer(s) have reported · {s.parcelsPredicted.toLocaleString("en-IN")} survey number(s) have a satellite prediction
+                            {bi(`${s.farmersBooked.toLocaleString("en-IN")} farmer(s) have reported · ${s.parcelsPredicted.toLocaleString("en-IN")} survey number(s) have a satellite prediction`,
+                                `${s.farmersBooked.toLocaleString("en-IN")} రైతులు నమోదు చేశారు · ${s.parcelsPredicted.toLocaleString("en-IN")} సర్వే నంబర్లకు ఉపగ్రహ అంచనా ఉంది`)}
                         </Typography>
                     </Box>
                 </Box>

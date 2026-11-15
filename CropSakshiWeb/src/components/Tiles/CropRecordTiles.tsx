@@ -239,8 +239,8 @@ export function CropRecordsTile() {
                 <Box>
                     <Typography variant="subtitle1" sx={{ fontWeight: 600 }}>{tr("Uploads")}</Typography>
                     <Typography variant="body2" sx={{ color: INK.secondary, mb: 1 }}>
-                        Next: run the satellite update for each past season (<code>run --season &lt;id&gt;</code>) so the model has imagery for these fields,
-                        then train with <code>--include-records</code>. Withdraw an upload if the file turns out to be wrong; the records are removed and the next training won't use them.
+                        {bi("Next: on Processing jobs, run the satellite update for each past season so the model has imagery for these fields, then train the model with “Past crop records” ticked. Withdraw an upload if the file turns out to be wrong; the records are removed and the next training won't use them.",
+                            "తర్వాత: ప్రాసెసింగ్ పనులు పేజీలో ప్రతి గత సీజన్‌కు ఉపగ్రహ నవీకరణ నడపండి (ఈ పొలాలకు చిత్రాలు వస్తాయి), ఆపై “గత పంట రికార్డులు” ఎంచుకుని మోడల్‌కు శిక్షణ ఇవ్వండి. ఫైల్ తప్పని తేలితే అప్‌లోడ్‌ను ఉపసంహరించండి; ఆ రికార్డులు తొలగించబడతాయి, తదుపరి శిక్షణలో వాడబడవు.")}
                     </Typography>
                     {batches.loading && <LinearProgress />}
                     {!batches.loading && !(batches.data ?? []).length && <Typography variant="body2" sx={{ color: INK.muted }}>{tr("No records imported yet.")}</Typography>}
@@ -250,7 +250,8 @@ export function CropRecordsTile() {
                                 <Box sx={{ flex: 1 }}>
                                     <Typography variant="body2" sx={{ fontWeight: 600 }}>{b.sourceReference}</Typography>
                                     <Typography variant="caption" sx={{ color: INK.secondary }}>
-                                        {b.seasons.join(", ")} · {b.records.toLocaleString("en-IN")} record(s) on {b.surveyNumbers.toLocaleString("en-IN")} survey number(s) in {b.villages} village(s)
+                                        {b.seasons.join(", ")} · {bi(`${b.records.toLocaleString("en-IN")} record(s) on ${b.surveyNumbers.toLocaleString("en-IN")} survey number(s) in ${b.villages} village(s)`,
+                                            `${b.villages} గ్రామాల్లో ${b.surveyNumbers.toLocaleString("en-IN")} సర్వే నంబర్లపై ${b.records.toLocaleString("en-IN")} రికార్డులు`)}
                                         · {b.importedBy ?? "?"} · {fmtDate(b.importedAt)}
                                     </Typography>
                                 </Box>

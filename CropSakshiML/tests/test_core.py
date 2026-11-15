@@ -189,6 +189,17 @@ def test_validated_model_close_call_needs_review():
     assert close["statusCode"] == "NEEDS_REVIEW" and clear["statusCode"] == "PREDICTED"
 
 
+def test_experimental_model_weak_guess_needs_review():
+    """An unvalidated model is never PREDICTED; a confident guess is PROVISIONAL, a weak one opens an inspection."""
+    ph = phenology.compute(curve("cotton"), START, END)
+    weak = classify.decide(_Fixed({"PADDY": 0.40, "MAIZE": 0.30, "COTTON": 0.30}, experimental=True), ph,
+                           parcel_id="p", season_id="s", cutoff=END, is_illustrative=False)
+    sure = classify.decide(_Fixed({"COTTON": 0.85, "MAIZE": 0.15}, experimental=True), ph,
+                           parcel_id="p", season_id="s", cutoff=END, is_illustrative=False)
+    assert weak["statusCode"] == "NEEDS_REVIEW" and weak["cropCode"] == "PADDY"
+    assert sure["statusCode"] == "PROVISIONAL"
+
+
 # ---------------------------------------------------------------- training
 def _labels_and_series(per_class=16, villages=4):
     rng = np.random.default_rng(1)
@@ -429,7 +440,7 @@ def test_rules_do_not_call_a_still_green_field_maize_before_october():
     probs = classify.RulesModel().predict_proba(ph)
     assert probs["COTTON"] == pytest.approx(probs["MAIZE"])
     rec = classify.decide(classify.RulesModel(), ph, parcel_id="p", season_id="s", cutoff=date(2026, 9, 10), is_illustrative=False)
-    assert rec["statusCode"] == "PROVISIONAL" and "top two classes too close (COTTON" in rec["statusReason"]
+    assert rec["statusCode"] == "NEEDS_REVIEW" and "top two classes too close (COTTON" in rec["statusReason"]
     # Once October is seen, the full-season rules decide again.
     late = phenology.compute(curve("cotton"), START, END, cutoff=date(2026, 10, 20))
     assert max(classify.RulesModel().predict_proba(late).items(), key=lambda kv: kv[1])[0] == "COTTON"

@@ -138,6 +138,10 @@ const EXACT: Record<string, string> = {
 type Rule = [RegExp, (m: RegExpMatchArray) => string];
 const RULES: Rule[] = [
     // --- API messages with values
+    [/^Stopped by the operator at site (\d+) of (\d+); run the same update again to continue \(stored scenes are skipped\)$/,
+        m => `ఆపరేటర్ ${m[2]} ప్రాంతాల్లో ${m[1]}వ ప్రాంతం వద్ద ఆపారు; కొనసాగించడానికి అదే నవీకరణ మళ్ళీ నడపండి (సేవ్ అయిన చిత్రాలు దాటవేయబడతాయి)`],
+    [/^Stopped by the operator after (\d+) of (\d+) sites(?: \((.+)\))?; restart the same run to continue - stored scenes are skipped$/,
+        m => `ఆపరేటర్ ${m[2]} ప్రాంతాల్లో ${m[1]} తర్వాత ఆపారు${m[3] ? ` (${m[3]})` : ""}; కొనసాగించడానికి అదే రన్ మళ్ళీ ప్రారంభించండి - సేవ్ అయిన చిత్రాలు దాటవేయబడతాయి`],
     [/^Total crop area ([\d.]+) ha exceeds parcel area ([\d.]+) ha$/, m => `మొత్తం పంట విస్తీర్ణం ${m[1]} హె., భూమి విస్తీర్ణం ${m[2]} హె. కంటే ఎక్కువ`],
     [/^You appear to be ([\d.]+) m from the parcel\. Inspect on site\.$/, m => `మీరు భూమి నుండి ${m[1]} మీ. దూరంలో ఉన్నట్లు కనిపిస్తోంది. స్థలంలోనే తనిఖీ చేయండి.`],
     [/^A season can last at most (\d+) days$/, m => `సీజన్ గరిష్ఠంగా ${m[1]} రోజులు ఉండవచ్చు`],
@@ -216,5 +220,7 @@ export function serverText(msg: string | null | undefined, lang: TextLang): stri
     if (!msg) return msg ?? "";
     if (lang !== "te") return msg;
     if (EXACT[msg.trim()]) return EXACT[msg.trim()];   // whole sentences that contain "; " themselves
+    const whole = part(msg);                             // whole-message patterns (some contain "; " themselves)
+    if (whole !== msg) return whole;
     return msg.includes("; ") ? msg.split("; ").map(part).join("; ") : part(msg);
 }

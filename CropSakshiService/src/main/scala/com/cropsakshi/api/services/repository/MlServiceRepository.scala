@@ -27,6 +27,7 @@ trait MlServiceRepository {
   def status: Task[MlServiceStatus]
   def runSeason(session: CSSession, req: SeasonRunReq): Task[MlRun]
   def train(session: CSSession, req: TrainRunReq): Task[MlRun]
+  def runArea(session: CSSession, req: AreaRunReq): Task[MlRun]
   def run(id: String): Task[MlRun]
   /** Ask the running job to stop between scenes; what it stored stays, and running the same update again continues. */
   def stop(session: CSSession, id: String): Task[MlRun]
@@ -61,7 +62,8 @@ final case class MlServiceRepositoryImpl(config: AppConfig, db: Db, scope: Scope
   private def toRun(j: Json): MlRun = {
     val c = j.hcursor
     MlRun(c.get[String]("id").getOrElse(""), c.get[String]("kind").getOrElse(""), c.get[String]("state").getOrElse(""),
-      c.get[String]("startedAt").toOption, c.get[String]("finishedAt").toOption, c.get[String]("error").toOption, c.downField("result").focus)
+      c.get[String]("startedAt").toOption, c.get[String]("finishedAt").toOption, c.get[String]("error").toOption, c.downField("result").focus,
+      c.downField("progress").focus.filterNot(_.isNull))
   }
 
   private def start(path: String, body: Json): Task[MlRun] =
@@ -111,6 +113,22 @@ final case class MlServiceRepositoryImpl(config: AppConfig, db: Db, scope: Scope
       body     = Json.obj("seasonId" -> r.seasonId.toString.asJson, "villageIds" -> vids.map(_.toString).asJson,
                    "reprocess" -> r.reprocess.getOrElse(false).asJson, "ingest" -> true.asJson, "predict" -> predict.asJson)
       run     <- start("/runs/season", body).flatMap(audited(session, "season", body))
+    } yield run
+
+  override def runArea(session: CSSession, r: AreaRunReq): Task[MlRun] =
+    for {
+      _      <- ZIO.fail(CSError.NotFound("Season")).whenZIO(db.run(Tables.CropSeason.filter(_.id === r.seasonId).exists.result).map(!_))
+      mine   <- scope.villageIds(session)
+      // The caller must have at least one village of the mandal in their area.
+      _      <- ZIO.fail(CSError.OutOfScope("Mandal")).whenZIO(
+                  db.run(Tables.Village.filter(v => v.mandalId === r.mandalId && v.id.inSet(mine)).exists.result).map(!_))
+      mandal <- db.run(Tables.Mandal.filter(_.id === r.mandalId).map(m => (m.lgdCode, m.name)).result.headOption).someOrFail(CSError.NotFound("Mandal"))
+      code   <- ZIO.fromOption(mandal._1).orElseFail(CSError.Validation("This mandal has no LGD code, so its estimate cannot be matched to official statistics"))
+      cell    = r.cellM.getOrElse(100)
+      _      <- ZIO.fail(CSError.Validation("Cell size must be 50, 100 or 200 m")).unless(Set(50, 100, 200).contains(cell))
+      body    = Json.obj("seasonId" -> r.seasonId.toString.asJson, "mandalId" -> r.mandalId.toString.asJson, "mandalCode" -> code.asJson,
+                  "mandalName" -> mandal._2.asJson, "cellM" -> cell.asJson)
+      run    <- start("/runs/area", body).flatMap(audited(session, "area", body))
     } yield run
 
   override def train(session: CSSession, r: TrainRunReq): Task[MlRun] = {

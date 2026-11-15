@@ -56,7 +56,7 @@ export function ParcelListTile() {
 }
 
 export function TaskQueueTile() {
-    const { t, season, villageId, selectParcel, refreshKey, refresh, label, dict } = useApp();
+    const { t, tx, season, villageId, selectParcel, refreshKey, refresh, label, dict } = useApp();
     const { has } = useAuth();
     const [page, setPage] = useState<GridPaginationModel>({ page: 0, pageSize: 25 });
     const [mine, setMine] = useState(!has("CS_ASSIGN_TASK"));
@@ -73,7 +73,7 @@ export function TaskQueueTile() {
         { field: "farmerCropCode", headerName: t("farmer"), width: 110, renderCell: p => <CropChip code={p.value} /> },
         { field: "predictedCropCode", headerName: t("model"), width: 110, renderCell: p => <CropChip code={p.value} /> },
         { field: "statusCode", headerName: t("status"), width: 110, valueGetter: p => label("CS_TASK_STATUS", p.value) },
-        { field: "assignedToName", headerName: t("assignee"), width: 160 },
+        { field: "assignedToName", headerName: t("assignee"), width: 160, valueGetter: p => p.row.assignedToName ? tx(p.row.assignedToName, p.row.assignedToNameTe || p.row.assignedToName) : "" },
         { field: "dueDate", headerName: t("due"), width: 110, valueFormatter: p => dt(p.value as string) },
         {
             field: "actions", headerName: t("actions"), width: 190, sortable: false, renderCell: p => p.row.statusCode === "RESOLVED" || p.row.statusCode === "CANCELLED" ? null : (

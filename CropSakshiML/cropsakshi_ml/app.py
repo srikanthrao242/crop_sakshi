@@ -39,6 +39,14 @@ class RunRequest(BaseModel):
     reprocess: bool = False
 
 
+class AreaRequest(BaseModel):
+    seasonId: str
+    mandalId: str
+    mandalCode: str
+    mandalName: str
+    cellM: int = 100
+
+
 class TrainRequest(BaseModel):
     seasonIds: list[str] | None = None
     includeFarmerConfirmed: bool = False
@@ -54,6 +62,7 @@ def _launch(kind: str, work) -> dict:
         raise HTTPException(409, "Another job is running")
     global _current
     pipeline.STOP.clear()
+    pipeline.PROGRESS.clear()
     run_id = str(uuid.uuid4())
     _current = run_id
     _runs[run_id] = {"id": run_id, "kind": kind, "state": "RUNNING", "startedAt": datetime.now(timezone.utc).isoformat()}
@@ -101,6 +110,15 @@ def run_train(req: TrainRequest) -> dict:
                                                                          req.includeRecords))
 
 
+@app.post("/runs/area", dependencies=[Depends(require_token)])
+def run_area(req: AreaRequest) -> dict:
+    """Wall-to-wall crop area for one mandal (cells on the Sentinel-2 grid, cropland only), for Area vs official."""
+    if req.cellM not in (50, 100, 200):
+        raise HTTPException(422, "cellM must be 50, 100 or 200")
+    return _launch("area", lambda c: pipeline.area_estimate(settings, c, req.seasonId, req.mandalId, req.mandalCode,
+                                                            req.mandalName, req.cellM))
+
+
 @app.post("/runs/{run_id}/stop", dependencies=[Depends(require_token)])
 def run_stop(run_id: str) -> dict:
     """Ask a running job to stop. It stops between scenes (a few seconds to a minute) and keeps what it stored."""
@@ -117,4 +135,7 @@ def run_stop(run_id: str) -> dict:
 def run_status(run_id: str) -> dict:
     if run_id not in _runs:
         raise HTTPException(404, "Unknown run")
-    return _runs[run_id]
+    run = _runs[run_id]
+    if run["state"] in ("RUNNING", "STOPPING") and run_id == _current:
+        return run | {"progress": pipeline.progress_snapshot()}
+    return run

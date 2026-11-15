@@ -69,7 +69,7 @@ export interface Verification {
 }
 export interface TaskDto {
     id: string; parcelId: string; seasonId: string; surveyNumber: string; subdivision: string; villageName: string; villageNameTe?: string | null;
-    reasonCode: string; statusCode: string; priority: number; assignedTo?: string; assignedToName?: string; dueDate?: string;
+    reasonCode: string; statusCode: string; priority: number; assignedTo?: string; assignedToName?: string; assignedToNameTe?: string; dueDate?: string;
     predictedCropCode?: string; farmerCropCode?: string; resolutionCropCode?: string; resolutionNote?: string;
     centroidLat?: number; centroidLon?: number; createdAt: string;
 }
@@ -129,6 +129,11 @@ export interface JobDto {
 }
 
 // ---------------------------------------------------------------- insights (area vs official, insurance, procurement)
+/** One official mandal crop-area row (Department of Agriculture, via Telangana Open Data); names kept as published. */
+export interface OfficialAreaRow {
+    seasonTypeCode: string; agriYear: string; districtName: string; mandalName: string; cropName: string; cropCode: string | null;
+    districtCode: string | null; mandalCode: string | null; normalAreaHa: number | null; actualAreaHa: number | null; source: string; sourceUrl: string | null;
+}
 export interface AreaComparison {
     seasonId: string; mandalId: string; mandalName: string; districtName: string; cropCode: string;
     estimatedHa: number; officialHa?: number | null; officialNormalHa?: number | null; diffPct?: number | null;
@@ -205,7 +210,11 @@ export interface CropRecordBatch {
 }
 
 export interface MlServiceStatus { configured: boolean; reachable: boolean; busy: boolean; message: string; runId?: string | null }
-export interface MlRun { id: string; kind: string; state: "RUNNING" | "STOPPING" | "STOPPED" | "SUCCEEDED" | "FAILED" | string; startedAt?: string; finishedAt?: string; error?: string; result?: any }
+export interface MlRun { id: string; kind: string; state: "RUNNING" | "STOPPING" | "STOPPED" | "SUCCEEDED" | "FAILED" | string; startedAt?: string; finishedAt?: string; error?: string; result?: any; progress?: MlRunProgress }
+/** Live counters of a running satellite update (from the ML service; absent for training and finished runs). */
+export interface MlRunProgress { sitesTotal: number; sitesDone: number; site: number; phase: string; parcelsTotal: number; parcelsDone: number;
+    scenesRead: number; scenesFailed: number; radarRead: number; radarFailed: number; elapsedMinutes?: number; minutesLeft?: number | null;
+    kind?: "ingest" | "area"; scenesTotal?: number; radarTotal?: number; cellsTotal?: number; cellsDone?: number }
 
 export interface InsuranceFileRow {
     rowNo: number; villageCode: string; surveyNumber: string; subdivision: string | null; scheme: string; policyRef: string;

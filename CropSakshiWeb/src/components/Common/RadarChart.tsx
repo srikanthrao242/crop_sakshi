@@ -2,6 +2,7 @@ import { Box, Stack, Table, TableBody, TableCell, TableHead, TableRow, ToggleBut
 import { useEffect, useMemo, useRef, useState } from "react";
 import { FeaturePoint } from "../../api/Types";
 import { INK, SERIES } from "./viz";
+import { bi } from "../../i18n/tr";
 
 /** Sentinel-1 VV backscatter (dB) for one parcel over the season. Same date axis as the NDVI chart above it, so a
  *  flooding dip can be read against the greenness curve. One series, one y-axis; the "standing water" zone below
@@ -57,7 +58,7 @@ export function RadarChart({ points, from, to, seasonStart, t }: {
                     <Typography variant="caption" sx={{ color: INK.secondary }}>{t("floodedBand")}</Typography>
                 </Stack>
                 <Typography variant="caption" sx={{ color: INK.secondary }}>
-                    {pts.length} {t("radarDate").toLowerCase()}s{darkest && ` · darkest ${db(darkest.vvMeanDb)} on ${fmtDate(darkest.acquiredAt)}`}
+                    {bi(`${pts.length} radar dates`, `${pts.length} రాడార్ తేదీలు`)}{darkest && ` · ${bi(`darkest ${db(darkest.vvMeanDb)} on ${fmtDate(darkest.acquiredAt)}`, `అత్యంత చీకటి ${db(darkest.vvMeanDb)} (${fmtDate(darkest.acquiredAt)})`)}`}
                 </Typography>
                 <Box sx={{ flex: 1 }} />
                 <ToggleButtonGroup size="small" exclusive value={view} onChange={(_, v) => v && setView(v)}>

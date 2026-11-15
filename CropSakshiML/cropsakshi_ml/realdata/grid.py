@@ -21,13 +21,16 @@ from pyproj import Transformer
 from rasterio.features import geometry_mask
 from shapely.geometry import mapping
 
-from .. import indices, s1, stac
+from .. import indices, pipeline, s1, stac
 from ..extract import read_stack
 from ..phenology import compute, harvest_date
 
 log = logging.getLogger("cropsakshi_ml.grid")
 MIN_VALID_FRACTION = 0.6  # of a cell's in-mandal pixels
 MIN_CROPLAND_FRACTION = 0.5
+# A model trained only on crops (no FALLOW class) would give every cropland cell a crop. A cell that never got green
+# during the season was not cropped: the same "never green" line the phenology rules use for fallow.
+FALLOW_NDVI_MAX = 0.38
 WORLDCOVER_URL = "https://esa-worldcover.s3.eu-central-1.amazonaws.com/v200/2021/map/ESA_WorldCover_10m_2021_v200_{tile}_Map.tif"
 WORLDCOVER_CROPLAND = 40  # ESA WorldCover 2021 class "Cropland"
 
@@ -93,6 +96,8 @@ def estimate(settings, mandal_geom: shapely.Geometry, start: date, end: date, mo
                                 settings.max_scene_cloud_pct)
     scenes = _dominant_tile(scenes, aoi)
     log.info("%d scenes on tile %s", len(scenes), scenes[0].tile if scenes else None)
+    pipeline.PROGRESS.update(kind="area", phase="optical", scenesTotal=len(scenes), scenesRead=0, scenesFailed=0,
+                             radarRead=0, radarFailed=0, cellsTotal=0, cellsDone=0, startedTs=__import__("time").time())
 
     per_scene: dict[datetime, tuple] = {}
     ref = {}
@@ -112,7 +117,10 @@ def estimate(settings, mandal_geom: shapely.Geometry, start: date, end: date, mo
                 scene, data = fut.result()
             except Exception as e:
                 log.warning("scene failed: %s", e)
+                pipeline._bump(scenesFailed=1)
                 continue
+            pipeline._bump(scenesRead=1)
+            pipeline._check_stop("reading the mandal's images")
             if data is None:
                 continue
             transform, crs, shp, nd, lw, ok, water = data
@@ -156,13 +164,17 @@ def estimate(settings, mandal_geom: shapely.Geometry, start: date, end: date, mo
                 return rs, s1.to_db(np.nanmean(vb, axis=2)).astype(np.float32)
 
         crs_ref = ref["crs"]
+        pipeline.PROGRESS.update(phase="radar", radarTotal=len(rscenes))
         with ThreadPoolExecutor(max_workers=settings.workers) as pool:
             for fut in as_completed([pool.submit(rwork, r) for r in rscenes]):
                 try:
                     rs, db = fut.result()
                     radar[rs.acquired_at] = db
+                    pipeline._bump(radarRead=1)
                 except Exception as e:
                     log.warning("radar scene failed: %s", e)
+                    pipeline._bump(radarFailed=1)
+                pipeline._check_stop("reading the mandal's radar")
     # A cell belongs to the mandal when at least half of its pixels are inside the boundary; it is analysed only
     # when at least half of its pixels are cropland.
     in_mandal = ref["inside"].sum(axis=2) >= (k * k) / 2
@@ -174,7 +186,12 @@ def estimate(settings, mandal_geom: shapely.Geometry, start: date, end: date, mo
     crop_ha: dict[str, float] = defaultdict(float)
     weekly: dict[tuple[str, date], float] = defaultdict(float)
     insufficient = 0
-    for (r, c) in cells:
+    no_fallow = "FALLOW" not in model.meta.classes
+    pipeline.PROGRESS.update(phase="classify", cellsTotal=len(cells), cellsDone=0)
+    for i, (r, c) in enumerate(cells):
+        if i % 2000 == 0:
+            pipeline.PROGRESS["cellsDone"] = i
+            pipeline._check_stop("classifying cells")
         series = []
         for d in dates:
             med, lsw, wat, good = per_scene[d]
@@ -189,6 +206,9 @@ def estimate(settings, mandal_geom: shapely.Geometry, start: date, end: date, mo
         ph = compute(series, start, end)
         if not ph.sufficient:
             insufficient += 1
+            continue
+        if no_fallow and ph.features["ndvi_max"] < FALLOW_NDVI_MAX:
+            crop_ha["FALLOW"] += cell_ha
             continue
         probs = model.predict_proba(ph)
         crop = max(probs, key=probs.get)
