@@ -97,10 +97,14 @@ class CropSakshiClient:
             written += self.post("ml/features/write", rows[i:i + batch])["written"]
         return written
 
-    def series(self, season_id: str, parcel_ids: list[str], batch: int = 1000) -> list[dict]:
+    def series(self, season_id: str, parcel_ids: list[str], batch: int = 1000, history_days: int | None = None) -> list[dict]:
+        """Stored readings for the season, from history_days before its start (default HISTORY_DAYS: the field's
+        previous season, which the early-season models use)."""
+        from .phenology import HISTORY_DAYS
+        back = HISTORY_DAYS if history_days is None else history_days
         out: list[dict] = []
         for i in range(0, len(parcel_ids), batch):
-            out += self.post("ml/features/series", {"seasonId": season_id, "parcelIds": parcel_ids[i:i + batch]})
+            out += self.post("ml/features/series", {"seasonId": season_id, "parcelIds": parcel_ids[i:i + batch], "historyDays": back})
         return out
 
     def labels(self, season_ids: list[str] | None = None, include_farmer_confirmed: bool = False,

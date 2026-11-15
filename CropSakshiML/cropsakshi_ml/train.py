@@ -138,11 +138,13 @@ def train(ts: TrainingSet, name: str = "cropsakshi-rf", random_state: int = 42):
     return est, meta, metrics
 
 
-def save(est, meta: ModelMeta, metrics: dict, model_dir: Path) -> Path:
+def save(est, meta: ModelMeta, metrics: dict, model_dir: Path, season_type: str = "KHARIF") -> Path:
+    """season_type: which season type (KHARIF / RABI / SUMMER) the model was trained on and may be used for; crops and
+    calendars differ, so a Kharif model never labels a Rabi field (classify.load_model)."""
     import joblib
     model_dir.mkdir(parents=True, exist_ok=True)
     path = model_dir / f"{meta.name}-{meta.version}.joblib"
     joblib.dump({"estimator": est, "name": meta.name, "version": meta.version, "algorithm": meta.algorithm,
                  "classes": list(meta.classes), "experimental": meta.experimental, "feature_names": FEATURE_NAMES,
-                 "metrics": metrics}, path)
+                 "metrics": metrics, "seasonType": season_type}, path)
     return path

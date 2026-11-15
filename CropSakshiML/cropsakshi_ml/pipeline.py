@@ -14,14 +14,16 @@ from typing import Callable
 from shapely.geometry import shape
 from shapely.ops import unary_union
 
-from . import classify, hls, s1, stac, stress, train
+from . import classify, early, hls, s1, stac, stress, train
 from .client import CropSakshiClient
 from .config import Settings
 from .extract import ParcelGeom, extract_scene
-from .phenology import compute, harvest_date
+from .phenology import HISTORY_DAYS, MIN_SEASON_DAYS, compute, harvest_date
 
 log = logging.getLogger("cropsakshi_ml")
-PRE_SEASON_DAYS = 30
+# Imagery is fetched from HISTORY_DAYS before the season start: the field's previous season (last Rabi for Kharif, last
+# Kharif for Rabi) feeds the early-season models. Scenes already stored for an earlier season are reused, not re-read.
+PRE_SEASON_DAYS = HISTORY_DAYS
 
 # Set by the service's "stop" request; long loops check it between scenes and sites. Scenes already being read finish,
 # queued ones are dropped, and everything stored so far stays: running the same update again continues from there.
@@ -245,15 +247,22 @@ def predict(settings: Settings, client: CropSakshiClient, season_id: str, villag
     season = _season(client, season_id)
     start, end = date.fromisoformat(season["startDate"]), date.fromisoformat(season["endDate"])
     cutoff = min(cutoff or date.today(), end)
-    model = model or classify.load_model(settings.model_dir)
+    season_type = season.get("seasonCode", "KHARIF")
+    model = model or classify.load_model(settings.model_dir, season_type=season_type)
     client.register_model({
         "name": model.meta.name, "version": model.meta.version, "algorithm": model.meta.algorithm,
         "cropClasses": list(model.meta.classes), "isExperimental": model.meta.experimental, "artifactUri": None,
-        "trainingData": None if isinstance(model, classify.TrainedModel) else "None: expert rules, not trained or validated",
+        "trainingData": None if isinstance(model, classify.TrainedModel) else
+                        ("None: expert rules, not trained or validated" if isinstance(model, classify.RulesModel) else "None"),
         "metrics": None,
     })
+    # Before the full-season model can answer, the early-season model set for this season type does (if trained).
+    season_day = (cutoff - start).days
+    em = early.load(settings.model_dir, season_type) if season_day < MIN_SEASON_DAYS else None
+    if em:
+        _register_early(client, em)
     params = {"seasonId": season_id, "villageIds": village_ids, "cutoff": cutoff.isoformat(),
-              "model": f"{model.meta.name}:{model.meta.version}"}
+              "model": f"{em.name}:{em.version}" if em else f"{model.meta.name}:{model.meta.version}"}
 
     def body() -> dict:
         parcels = client.parcels(village_ids)
@@ -262,9 +271,18 @@ def predict(settings: Settings, client: CropSakshiClient, season_id: str, villag
             by_parcel[f["parcelId"]].append(f)
         sown = client.sowing([season_id], [p["id"] for p in parcels])
         phs = {p["id"]: compute(by_parcel.get(p["id"], []), start, end, cutoff, sown.get((p["id"], season_id))) for p in parcels}
-        records = [classify.decide(model, phs[p["id"]], parcel_id=p["id"], season_id=season_id, cutoff=cutoff,
-                                   is_illustrative=bool(p["isDemo"]))
-                   for p in parcels]
+        records = []
+        for p in parcels:
+            ph = phs[p["id"]]
+            if em and not ph.sufficient:
+                res = em.predict(by_parcel.get(p["id"], []), start, end, season_day)
+                if res:
+                    cd, proba = res
+                    records.append(classify.decide_early(em, cd, proba, ph, parcel_id=p["id"], season_id=season_id,
+                                                         cutoff=cutoff, is_illustrative=bool(p["isDemo"])))
+                    continue
+            records.append(classify.decide(model, ph, parcel_id=p["id"], season_id=season_id, cutoff=cutoff,
+                                           is_illustrative=bool(p["isDemo"])))
         if not records:
             return {"parcels": 0}
         res = client.write_predictions(records)
@@ -294,6 +312,50 @@ def predict(settings: Settings, client: CropSakshiClient, season_id: str, villag
     return _job(client, "PREDICTION", params, body)
 
 
+def _register_early(client: CropSakshiClient, em) -> dict:
+    return client.register_model({
+        "name": em.name, "version": em.version,
+        "algorithm": f"RandomForest per two-week cutoff ({em.season_type} early season; satellite only, incl. previous season)",
+        "cropClasses": list(em.classes), "isExperimental": True, "artifactUri": None,
+        "metrics": em.metrics, "trainingData": em.metrics.get("validation"),
+    })
+
+
+def train_early(settings: Settings, client: CropSakshiClient, season_ids: list[str] | None = None,
+                include_farmer_confirmed: bool = False, include_records: bool = True) -> dict:
+    """Train an early-season model set per season type that has enough labels (FLOWS 12.3)."""
+    seasons = {s["id"]: s for s in client.seasons(active_only=False)}
+    labels = client.labels(season_ids, include_farmer_confirmed, include_records)
+    by_season: dict[str, set[str]] = defaultdict(set)
+    for lab in labels:
+        if lab["seasonId"] in seasons:
+            by_season[lab["seasonId"]].add(lab["parcelId"])
+    series: dict[tuple[str, str], list[dict]] = defaultdict(list)
+    for sid, ids in by_season.items():
+        for f in client.series(sid, sorted(ids)):
+            series[(sid, f["parcelId"])].append(f)
+    samples: dict[str, list[early.Sample]] = defaultdict(list)
+    for lab in labels:
+        s = seasons.get(lab["seasonId"])
+        if not s:
+            continue
+        samples[s["seasonCode"]].append(early.Sample(lab["parcelId"], lab["villageId"], lab["cropCode"],
+                                                     series.get((lab["seasonId"], lab["parcelId"]), []),
+                                                     date.fromisoformat(s["startDate"]), date.fromisoformat(s["endDate"]),
+                                                     lab.get("mandalId")))
+    out = {}
+    for stype, ss in samples.items():
+        bundle = early.train_set(ss, stype)
+        if bundle is None:
+            out[stype] = {"trained": False, "labels": dict(Counter(x.crop for x in ss))}
+            continue
+        path = early.save(bundle, settings.model_dir)
+        em = early.EarlyModel(path)
+        out[stype] = {"trained": True, "path": str(path), "model": _register_early(client, em),
+                      "byDay": bundle["metrics"]["byDay"]}
+    return out
+
+
 def _describe(ts) -> str:
     counts = Counter(ts.sources.tolist()) if ts.sources is not None else Counter({"FIELD_OFFICER": len(ts.y)})
     names = {"SUPERVISOR": "supervisor", "FIELD_OFFICER": "officer", "RECORD": "past record", "FARMER": "farmer-confirmed"}
@@ -302,8 +364,10 @@ def _describe(ts) -> str:
 
 def train_model(settings: Settings, client: CropSakshiClient, season_ids: list[str] | None = None,
                 include_farmer_confirmed: bool = False, include_records: bool = False) -> dict:
-    seasons = {s["id"]: (date.fromisoformat(s["startDate"]), date.fromisoformat(s["endDate"]))
-               for s in client.seasons(active_only=False)}
+    """Full-season model per season type (Kharif, Rabi, Summer) that has enough labels, plus the early-season sets.
+    Raises NotEnoughLabels only when no season type could be trained at all."""
+    all_seasons = {s["id"]: s for s in client.seasons(active_only=False)}
+    seasons = {sid: (date.fromisoformat(s["startDate"]), date.fromisoformat(s["endDate"])) for sid, s in all_seasons.items()}
     labels = client.labels(season_ids, include_farmer_confirmed, include_records)
     series_by_season: dict[str, dict[str, list[dict]]] = defaultdict(lambda: defaultdict(list))
     by_season: dict[str, set[str]] = defaultdict(set)
@@ -315,15 +379,36 @@ def train_model(settings: Settings, client: CropSakshiClient, season_ids: list[s
     sown: dict = {}
     for sid, ids in by_season.items():
         sown |= client.sowing([sid], sorted(ids))
-    ts = train.build_training_set(labels, series_by_season, seasons, sown)
-    est, meta, metrics = train.train(ts)  # raises NotEnoughLabels with an explanation
-    path = train.save(est, meta, metrics, settings.model_dir)
-    model = client.register_model({
-        "name": meta.name, "version": meta.version, "algorithm": meta.algorithm, "cropClasses": list(meta.classes),
-        "isExperimental": meta.experimental, "artifactUri": path.name, "metrics": metrics,
-        "trainingData": _describe(ts),
-    })
-    return {"model": model, "path": str(path), "metrics": metrics}
+    # Early-season model sets first: they need fewer conditions than the full-season model and must not be skipped
+    # when that one cannot be trained yet.
+    early_out = train_early(settings, client, season_ids, include_farmer_confirmed, include_records)
+    log.info("early-season models: %s", {k: v.get("trained") for k, v in early_out.items()})
+    by_type: dict[str, list[dict]] = defaultdict(list)
+    for lab in labels:
+        if lab["seasonId"] in all_seasons:
+            by_type[all_seasons[lab["seasonId"]]["seasonCode"]].append(lab)
+    out: dict = {"early": early_out, "bySeasonType": {}}
+    problems = []
+    for stype, labs in sorted(by_type.items()):
+        ts = train.build_training_set(labs, series_by_season, seasons, sown)
+        try:
+            est, meta, metrics = train.train(ts, name=f"cropsakshi-rf-{stype.lower()}")
+        except train.NotEnoughLabels as e:
+            out["bySeasonType"][stype] = {"trained": False, "why": str(e)}
+            problems.append(f"{stype}: {e}")
+            continue
+        path = train.save(est, meta, metrics, settings.model_dir, stype)
+        model = client.register_model({
+            "name": meta.name, "version": meta.version, "algorithm": f"{meta.algorithm} ({stype.title()})",
+            "cropClasses": list(meta.classes), "isExperimental": meta.experimental, "artifactUri": path.name,
+            "metrics": metrics, "trainingData": _describe(ts),
+        })
+        out["bySeasonType"][stype] = {"trained": True, "model": model, "path": str(path), "metrics": metrics}
+        out.setdefault("model", model)          # first trained model, for callers that show one
+        out.setdefault("metrics", metrics)
+    if not any(v.get("trained") for v in out["bySeasonType"].values()) and not any(v.get("trained") for v in early_out.values()):
+        raise train.NotEnoughLabels("; ".join(problems) or "no labels")
+    return out
 
 
 def area_estimate(settings: Settings, client: CropSakshiClient, season_id: str, mandal_id: str, mandal_code: str,
@@ -338,7 +423,9 @@ def area_estimate(settings: Settings, client: CropSakshiClient, season_id: str, 
     if not outline:
         raise RuntimeError(f"No boundary for mandal {mandal_name}: load the villages (Geography) first")
     geom = shape(outline[0]["geometry"])
-    model = classify.load_model(settings.model_dir)
+    model = classify.load_model(settings.model_dir, season_type=season.get("seasonCode", "KHARIF"))
+    if isinstance(model, classify.NoModel):
+        raise RuntimeError(model.reason())
     client.register_model({
         "name": model.meta.name, "version": model.meta.version, "algorithm": model.meta.algorithm,
         "cropClasses": list(model.meta.classes), "isExperimental": model.meta.experimental, "artifactUri": None,

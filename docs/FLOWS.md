@@ -415,6 +415,21 @@ sequenceDiagram
 - If the service is down or the token is missing, the page says so instead of failing silently.
 - The CLI still works and is what a scheduler (cron) would call; the weekly schedule is not built yet.
 
+### 10.2 Weekly satellite update (2026-11-15)
+
+`WeeklyRunner` (backend) makes "a crop estimate every week of the season" happen without anyone pressing a button.
+Every `ml.weekly.day` at `ml.weekly.hour` (default Monday 06:00, Asia/Kolkata) it takes each **active season whose
+dates include today** and starts a satellite update of every village with mapped fields (new imagery, then fresh
+estimates), one season after another because the ML service runs one job at a time.
+
+It never names a season: on 15 Nov 2026 Kharif 2026-27 (day 167) gets full-season estimates and Rabi 2026-27 (day 45)
+gets early-season ones; from February Summer joins; next June Kharif 2027 starts with early estimates again. Each run is
+audited `ML_RUN_STARTED` with `"trigger": "weekly schedule"` and no user, and shows on Processing jobs. The run panel
+shows the schedule, next run and last result (`ml/service/weekly`).
+
+Off by default (`CS_ML_WEEKLY_RUN=true` turns it on; `CS_ML_WEEKLY_DAY`, `CS_ML_WEEKLY_HOUR`), so a development machine
+never starts a long run in the middle of a demo; a pilot turns it on.
+
 ## 11. Importing real geography and parcels
 
 `python -m cropsakshi_ml.realdata geography | fields | stats | pilot | insurance` (each step is idempotent).
@@ -634,6 +649,99 @@ choosing thresholds for them without labels would be guessing. They are there fo
 
 We did **not** tune any threshold on these 10 fields. They are nearly all cotton, so tuning would only teach the rules
 to say "cotton".
+
+### 12.3 Early-season models: a crop estimate from the first weeks (2026-11-15)
+
+**Why.** The challenge asks for crop mapping "ready within weeks of sowing", with the satellite proposing and the
+farmer verifying. The full-season model (§9) waits for `MIN_SEASON_DAYS` = 75 days, because before that a whole-season
+model sees numbers it was never trained on. The backtest (§12.2) showed answers before day 75 are unstable.
+
+**What.** `CropSakshiML/cropsakshi_ml/early.py` trains **one model per two weeks of the season** (day 0, 14, 28, …),
+**per season type** (Kharif, Rabi, …: crops and calendars differ). Each model is trained only on what would have been
+visible on that day, so its measured accuracy is the accuracy a real run on that day would have.
+
+| Input | Detail |
+|---|---|
+| Previous season | `HISTORY_DAYS` = 180 days before the start, in 30-day bins: greenness (NDVI mean/max), moisture (LSWI), radar VV/VH. Irrigated Rabi paddy tends to be Kharif paddy again; this is what lets the day-0 model say anything before sowing. |
+| This season so far | 15-day bins from 30 days before the start to the cutoff: radar VV, VH, VH−VV (through cloud), NDVI, LSWI; plus the §8 phenology summary on images up to the cutoff. |
+| Not used | Sowing date and booking: they come from the farmer, and a farmer who booked has already told us the crop. |
+
+Validation is the same as §9: random forest, **GroupKFold by village** (test fields come from villages the model never
+saw). Stored with every model set and shown in **Processing jobs → Models** as a week-by-week table: accuracy, macro-F1,
+per-crop recall, and the share of fields the model is **sure** about (top probability ≥ 0.60, the system-wide
+threshold, not tuned here) with the accuracy on those.
+
+**How a result is used** (`classify.decide_early`, `CropRepository.writePredictions`):
+
+| Day of season | Model | Sure (≥ 0.60) | Not sure |
+|---|---|---|---|
+| 0 – 74 | early set for the season type | `EARLY_ESTIMATE`: crop shown to farmer and officers to confirm; the reason says the day and the measured accuracy | `TOO_EARLY`: no crop; the farmer app asks the farmer to book |
+| 75 + | full-season model (§8/§9) | `PROVISIONAL` / `PREDICTED` as before | `NEEDS_REVIEW` → low-confidence inspection |
+
+Early results never enter the register (only verified crops do), never open an inspection task (most fields cannot be
+told apart in week 2, which is not a reason to send an officer), and never count as "the satellite says" in the
+booking check. They do count in the procurement forecast, as their own basis **Early-season estimate**, so planners see
+how much of the forecast rests on them. Each weekly run re-estimates every field; the answer usually firms up and
+sometimes changes (field history on the parcel page).
+
+**Data.** Kharif: the 1,074 Zindi Kharif 2023 fields (§9.1). Rabi: a 1,506-field sample of Zindi Rabi 2023-24 (138
+whole villages; `python -m cropsakshi_ml.realdata zindi-rabi-files` → `data/demo_upload/10_…`, `11_…`), season
+**Rabi 2023-24 = 1 Oct 2023 – 31 Mar 2024**. Rabi rows labelled cotton (1,199) are left out: cotton is a Kharif crop
+in Telangana and an Oct–Dec "cotton" harvested by March is most likely mis-recorded. Bengal gram was added to the crop
+dictionary (Administration → Dictionaries). Summer has no public labels: its early models train once officers have
+verified 15 fields per crop in 3 villages, like any other model.
+
+**Every season type, not just Kharif** (2026-11-15). Crops and calendars differ by season, so every model is per
+season type, and nothing falls back to another season's model:
+
+| | Kharif | Rabi | Summer |
+|---|---|---|---|
+| Early-season sets (`cropsakshi-early-<type>`) | trained from labels | trained from labels | trained once labels exist |
+| Full-season model (`cropsakshi-rf-<type>`, bundle field `seasonType`; older bundles = Kharif) | trained from labels | trained from labels | trained once labels exist |
+| No trained model yet | rules model (Kharif crops only) | **no model**: fields are INSUFFICIENT_DATA with "No crop model for Rabi yet…" and go to officers | same as Rabi |
+| Procurement yields + harvest windows (`crop_yield_norm`) | V202611140001 | V202611150002 (paddy, maize, groundnut, bengal gram, chilli; sources in the file) | add when Summer crops are known |
+| Labels today | 1,074 Zindi Kharif 2023 | 1,506 Zindi Rabi 2023-24 sample | none public: the Zindi rows sown Jan–Jun 2023 have harvests 10–16 months later (year mis-typed) and are not used |
+
+`pipeline.train_model` (web **Train model**) trains every season type that has enough labels and reports each one; the
+readiness card shows labels per season type. Summer needs no code: once officers verify 15 fields per crop in 3
+villages in a Summer season, the next training run builds its models.
+
+**Run it.** Imagery is now fetched from `HISTORY_DAYS` before the season (`pipeline.PRE_SEASON_DAYS`; already stored
+scenes are reused). The backend returns that history only when asked (`ml/features/series` `historyDays`, max 180;
+charts keep 30). Training: **Train model** in the web (trains the early sets too) or
+`python -m cropsakshi_ml train-early [--season <id> ...]`.
+
+**First measurement** (Kharif 2023, 963 fields, 5 crops, satellite only, *before* the previous-season history was
+downloaded; `scratchpad` experiment, same features minus history):
+
+| Day after 1 June | Right (all fields) | Sure fields | Right when sure |
+|---|---|---|---|
+| 28 | 61% | 33% | 79% |
+| 42 | 64% | 31% | 81% |
+| 56 | 69% | 39% | 83% |
+| 70 | 73% | 43% | 86% |
+| 84 | 76% | 47% | 89% |
+| 98 | 82% | 53% | 92% |
+
+**Stricter test, whole mandals held out** (production `early.train_set`, 1,074 fields, 42 mandals, no history yet):
+
+| Day | Right — new village | Right — **new mandal** | Right when sure — new village | Right when sure — **new mandal** |
+|---|---|---|---|---|
+| 0 | 59% | 51% | 70% | 63% |
+| 28 | 62% | 52% | 78% | 71% |
+| 56 | 72% | 59% | 83% | 77% |
+| 84 | 76% | 66% | 86% | 77% |
+| 112 | 82% | 74% | 90% | 86% |
+
+Fields in one mandal look alike (soils, canals, sowing habits), so the village test is optimistic for a mandal the model
+has never seen. Both are stored; the reason text on a field quotes the **new-mandal** figure. The gap is why the
+system keeps asking officers to verify fields in every new mandal: their labels move a mandal from the second column
+towards the first. Holding out whole districts is not a fair test with this data (chilli comes from one district only,
+so some test districts contain crops the model never saw); it is not used.
+
+For comparison, the whole-season summary features alone gave 57% / 57% / 60% / 61% / 66% / 73% at days 28–98;
+picking at random among 5 crops is 20%. Red gram is the hardest early (38–53% recall before day 56). The trained sets
+with history replace these numbers in the Models panel (results: §12.4 when measured).
 
 ## 13. Insurance integrity check
 

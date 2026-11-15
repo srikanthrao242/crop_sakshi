@@ -324,6 +324,9 @@ object MlServiceRoutes {
     Secure.post[SimpleRequest[Empty], SimpleResponse[MlServiceStatus]]("ml/service/status", Tag, CS_MANAGE_JOBS, CS_RUN_SATELLITE, CS_TRAIN_MODEL)((_, _) =>
       repo.flatMap(_.status).map(SimpleResponse(_)),
     ),
+    Secure.post[SimpleRequest[Empty], SimpleResponse[WeeklyRunStatus]]("ml/service/weekly", Tag, CS_MANAGE_JOBS, CS_RUN_SATELLITE, CS_TRAIN_MODEL)((_, _) =>
+      ZIO.serviceWithZIO[WeeklyRunner](_.status).map(SimpleResponse(_)),
+    ),
     Secure.post[SimpleRequest[SeasonRunReq], SimpleResponse[MlRun]]("ml/service/run-season", Tag, CS_RUN_SATELLITE)((s, r) =>
       repo.flatMap(_.runSeason(s, r.payload)).map(SimpleResponse(_, "Satellite update started")),
     ),

@@ -28,7 +28,10 @@ OPTICAL_SOURCES = ("S2_L2A", "HLS_L30")   # HLS Landsat is harmonised to Sentine
 GREEN_NDVI = 0.45
 GREENUP_NDVI = 0.35
 MIN_OBS = 3
-MIN_SEASON_DAYS = 75  # before this, no crop can be told apart; report INSUFFICIENT_DATA
+MIN_SEASON_DAYS = 75  # full-season model: before this, the season shape is not known; early-season models answer instead
+# Days of imagery before the season start that are stored and read: the previous season on the same field (mirrored in
+# MlRepository.HistoryDays - keep in sync).
+HISTORY_DAYS = 180
 
 
 @dataclass
@@ -186,7 +189,8 @@ def compute(series: list[dict], start: date, end: date, cutoff: date | None = No
 
 
 # Typical days from NDVI peak to harvest when the drop has not been observed yet (planning defaults, Telangana Kharif).
-DAYS_PEAK_TO_HARVEST = {"PADDY": 35, "MAIZE": 40, "COTTON": 60, "REDGRAM": 60}
+DAYS_PEAK_TO_HARVEST = {"PADDY": 35, "MAIZE": 40, "COTTON": 60, "REDGRAM": 60,
+                        "GROUNDNUT": 35, "BENGALGRAM": 30, "SOYBEAN": 30}   # Rabi crops: same planning-default basis
 DEFAULT_PEAK_TO_HARVEST = 40
 # Earliest plausible harvest, in days after the season start (Kharif starts 1 June). A fall in greenness before this is
 # not a harvest (weeding, a pre-sowing weed flush, cloud edge); same numbers as crop_yield_norm.harvest_earliest_day.

@@ -5,6 +5,7 @@ import com.cropsakshi.api.data.error.CSError
 import com.cropsakshi.api.services.persistence.Db
 import com.cropsakshi.api.services.persistence.MyPostgresDriver.api.*
 import com.cropsakshi.api.table.Tables
+import com.cropsakshi.api.util.Time.*
 import com.cropsakshi.config.AppConfig
 import io.circe.Json
 import io.circe.parser.parse
@@ -26,6 +27,8 @@ import java.util.UUID
 trait MlServiceRepository {
   def status: Task[MlServiceStatus]
   def runSeason(session: CSSession, req: SeasonRunReq): Task[MlRun]
+  /** The weekly scheduler's run: every village with mapped fields, imagery + estimates, audited with no user. */
+  def runSeasonSystem(seasonId: UUID): Task[Option[MlRun]]
   def train(session: CSSession, req: TrainRunReq): Task[MlRun]
   def runArea(session: CSSession, req: AreaRunReq): Task[MlRun]
   def run(id: String): Task[MlRun]
@@ -113,6 +116,19 @@ final case class MlServiceRepositoryImpl(config: AppConfig, db: Db, scope: Scope
       body     = Json.obj("seasonId" -> r.seasonId.toString.asJson, "villageIds" -> vids.map(_.toString).asJson,
                    "reprocess" -> r.reprocess.getOrElse(false).asJson, "ingest" -> true.asJson, "predict" -> predict.asJson)
       run     <- start("/runs/season", body).flatMap(audited(session, "season", body))
+    } yield run
+
+  override def runSeasonSystem(seasonId: UUID): Task[Option[MlRun]] =
+    for {
+      vids <- db.run(Tables.LandParcel.filter(_.active).map(_.villageId).distinct.result).map(_.toList)
+      run  <- if (vids.isEmpty) ZIO.none
+              else {
+                val body = Json.obj("seasonId" -> seasonId.toString.asJson, "villageIds" -> vids.take(MlServiceRepository.MaxRunVillages).map(_.toString).asJson,
+                  "reprocess" -> false.asJson, "ingest" -> true.asJson, "predict" -> true.asJson)
+                start("/runs/season", body).tap(run => db.run(Tables.AuditLog += Tables.AuditLogRow(UUID.randomUUID(), now(), None,
+                  "ML_RUN_STARTED", "processing_job", None, Some(Json.obj("kind" -> "season".asJson, "runId" -> run.id.asJson,
+                    "trigger" -> "weekly schedule".asJson, "seasonId" -> seasonId.toString.asJson, "villages" -> vids.size.asJson)), None))).asSome
+              }
     } yield run
 
   override def runArea(session: CSSession, r: AreaRunReq): Task[MlRun] =

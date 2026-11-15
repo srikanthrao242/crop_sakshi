@@ -171,7 +171,7 @@ final case class InsuranceCheckResult(rows: List[InsuranceCheckRow], byCropCheck
 // ---------------------------------------------------------------- procurement planning
 final case class ProcurementReq(seasonId: UUID, cropCode: Option[String])
 final case class ProcurementRow(
-  basis: String,                  // AREA_ESTIMATE (wall-to-wall satellite) | REGISTER (verified parcels) | MODEL (predicted parcels)
+  basis: String,                  // AREA_ESTIMATE (wall-to-wall satellite) | REGISTER (verified parcels) | EARLY_MODEL (early-season estimate) | MODEL (predicted parcels)
   districtName: String,
   mandalId: UUID,
   mandalName: String,

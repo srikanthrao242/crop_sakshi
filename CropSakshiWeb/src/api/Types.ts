@@ -114,7 +114,10 @@ export interface AuditEntry {
     id: string; occurredAt: string; actorId?: string; actorUsername?: string; actorName?: string; action: string;
     entity: string; entityId?: string; detail?: unknown;
 }
-export interface ModelVersion { id: string; name: string; version: string; algorithm: string; cropClasses: string[]; isExperimental: boolean; trainingData?: string; createdAt: string }
+export interface ModelVersion { id: string; name: string; version: string; algorithm: string; cropClasses: string[]; isExperimental: boolean; trainingData?: string; createdAt: string; metrics?: ModelMetrics | null }
+/** Per-cutoff validation of an early-season model set (CropSakshiML early.py); byDay keyed by day of the season. */
+export interface EarlyDayMetrics { fields: number; accuracy: number; macroF1: number; recall: Record<string, number>; sureShare: number; sureAccuracy: number | null }
+export interface ModelMetrics { validation?: string; macroF1?: number; byDay?: Record<string, EarlyDayMetrics>; byDayNewMandal?: Record<string, EarlyDayMetrics>; validationNewMandal?: string | null; sureThreshold?: number; [k: string]: unknown }
 
 // ---------------------------------------------------------------- Satellite evidence / ML jobs
 export interface FeaturePoint {
@@ -150,7 +153,7 @@ export interface InsuranceCheckRow {
 }
 export interface InsuranceCheckResult { rows: InsuranceCheckRow[]; byCropCheck: Record<string, number>; byAreaCheck: Record<string, number>; total: number }
 export interface ProcurementRow {
-    basis: "AREA_ESTIMATE" | "REGISTER" | "MODEL"; districtName: string; mandalId: string; mandalName: string; cropCode: string;
+    basis: "AREA_ESTIMATE" | "REGISTER" | "MODEL" | "EARLY_MODEL"; districtName: string; mandalId: string; mandalName: string; cropCode: string;
     produce: string; harvestWeek?: string | null; areaHa: number; tonnes: number; yieldTPerHa: number; yieldIsAssumption: boolean;
     calendarAreaHa: number; // part of areaHa whose harvest week comes from the crop calendar, not the satellite
 }
@@ -198,7 +201,9 @@ export interface TrainingReadiness {
     officerVerified: number; fromRecords: number; farmerConfirmed: number; villages: number; villagesWithRecords: number; villagesWithFarmer: number;
     cropsReady: number; cropsReadyWithRecords: number; cropsReadyWithFarmer: number;
     ready: boolean; readyWithRecords: boolean; readyWithFarmer: boolean; crops: CropReadiness[];
+    bySeasonType?: SeasonTypeReadiness[];
 }
+export interface SeasonTypeReadiness { seasonType: string; officerVerified: number; fromRecords: number; farmerConfirmed: number; cropsReady: number; cropsReadyWithRecords: number; villagesWithRecords: number; readyWithRecords: boolean }
 export interface CropRecordRow {
     rowNo: number; seasonCode: string; agriYear: string; villageCode: string; surveyNumber: string; subdivision: string | null;
     crop: string; areaHa: number | null; sowingDate: string | null; recordedByRole: string | null;
@@ -209,6 +214,8 @@ export interface CropRecordBatch {
     importedBy: string | null; importedAt: string;
 }
 
+/** Weekly satellite update of every season in progress (backend WeeklyRunner). */
+export interface WeeklyRunStatus { enabled: boolean; day: string; hour: number; zone: string; nextRunAt?: string | null; lastRunAt?: string | null; lastRunSummary?: string | null; running: boolean }
 export interface MlServiceStatus { configured: boolean; reachable: boolean; busy: boolean; message: string; runId?: string | null }
 export interface MlRun { id: string; kind: string; state: "RUNNING" | "STOPPING" | "STOPPED" | "SUCCEEDED" | "FAILED" | string; startedAt?: string; finishedAt?: string; error?: string; result?: any; progress?: MlRunProgress }
 /** Live counters of a running satellite update (from the ML service; absent for training and finished runs). */

@@ -25,6 +25,7 @@ object Server {
     SwaggerInterpreter().fromServerEndpoints[AppTask](endpoints, "CropSakshi API", "0.1.0")
 
   val run: RIO[AppEnv, Unit] =
+    ZIO.serviceWithZIO[com.cropsakshi.api.services.repository.WeeklyRunner](_.loop.forkDaemon) *>
     ZIO.executor.flatMap { executor =>
       ZIO.serviceWithZIO[AppConfig] { cfg =>
         val routes: HttpRoutes[AppTask] = ZHttp4sServerInterpreter[AppEnv]().from(endpoints ++ swagger).toRoutes

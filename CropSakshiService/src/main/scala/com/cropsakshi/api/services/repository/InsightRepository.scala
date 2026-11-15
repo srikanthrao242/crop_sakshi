@@ -561,8 +561,12 @@ final case class InsightRepositoryImpl(db: Db, scope: ScopeRepository, audit: Au
                   } yield {
                     val fromEstimate = estimate.map { case (m, crop, week, ha) => ("AREA_ESTIMATE", m, crop, week, ha) }
                     val fromParcels  = parcels.collect { case ((Some(m), register, status, predicted, harvest), Some(ha)) =>
-                                         val crop = register.orElse(predicted.filter(_ => status.exists(Set("PREDICTED", "PROVISIONAL").contains)))
-                                         crop.map(c => (if (register.isDefined) "REGISTER" else "MODEL", m, c, harvest, ha))
+                                         // Early-season estimates count too, as their own basis, so planners can see how much of
+                                         // the forecast rests on them (they firm up as the season goes on).
+                                         val modelCrop = predicted.filter(_ => status.exists(Set("PREDICTED", "PROVISIONAL", "EARLY_ESTIMATE").contains))
+                                         val crop      = register.orElse(modelCrop)
+                                         val basis     = if (register.isDefined) "REGISTER" else if (status.contains("EARLY_ESTIMATE")) "EARLY_MODEL" else "MODEL"
+                                         crop.map(c => (basis, m, c, harvest, ha))
                                        }.flatten
                     val dated = (fromEstimate ++ fromParcels).filter(r => req.cropCode.forall(_ == r._3)).flatMap { case (basis, m, crop, harvest, ha) =>
                       for {

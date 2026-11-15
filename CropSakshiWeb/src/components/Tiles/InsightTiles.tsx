@@ -244,10 +244,12 @@ const BASIS: Record<ProcurementRow["basis"], { en: string; te: string; hint: str
     AREA_ESTIMATE: { en: "Satellite area estimate", te: "ఉపగ్రహ విస్తీర్ణ అంచనా", hint: "Wall-to-wall mandal estimate from satellite cells.", hintTe: "ఉపగ్రహ కణాల నుండి మొత్తం మండల అంచనా." },
     REGISTER: { en: "Verified register", te: "ధృవీకరించిన రిజిస్టర్", hint: "Parcels with a farmer- or officer-verified crop.", hintTe: "రైతు లేదా అధికారి ధృవీకరించిన పంట ఉన్న భూములు." },
     MODEL: { en: "Model prediction", te: "మోడల్ అంచనా", hint: "Parcels with an unverified model prediction.", hintTe: "ధృవీకరించని మోడల్ అంచనా ఉన్న భూములు." },
+    EARLY_MODEL: { en: "Early-season estimate", te: "ముందస్తు అంచనా", hint: "Parcels with an early-season satellite estimate (first weeks of the season; firms up later).", hintTe: "సీజన్ తొలి వారాల ఉపగ్రహ అంచనా ఉన్న భూములు (తర్వాత స్థిరపడుతుంది)." },
 };
 // Telugu name of the marketed produce (the yield table stores the English name).
 const PRODUCE_TE: Record<string, string> = {
     PADDY: "వడ్లు (ధాన్యం)", MAIZE: "మొక్కజొన్న (గింజలు)", COTTON: "పత్తి (కపాస్)", SOYBEAN: "సోయాబీన్ (గింజలు)", REDGRAM: "కంది (గింజలు)", CHILLI: "మిరప (ఎండు)",
+    GROUNDNUT: "వేరుశనగ (కాయలు)", BENGALGRAM: "శనగ (గింజలు)",
 };
 const fmtT = (v: number) => (v < 10 ? v.toFixed(1) : Math.round(v).toLocaleString("en-IN"));
 const weekLabel = (d?: string | null) => (d ? new Date(d).toLocaleDateString("en-IN", { day: "2-digit", month: "short" }) : "—");

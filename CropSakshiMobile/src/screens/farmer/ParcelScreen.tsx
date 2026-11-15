@@ -51,8 +51,10 @@ export default function ParcelScreen({ parcelId }: { parcelId: string }) {
       <Panel title={t('satelliteSays')} accent="#eb6834">
         {!pred ? <Text style={styles.muted}>{t('noEstimate')}</Text>
           : pred.statusCode === 'INSUFFICIENT_DATA' ? <Text style={{ fontSize: 16, color: theme.inkSoft }}>{t('insufficient')}</Text>
+          : pred.statusCode === 'TOO_EARLY' ? <Text style={{ fontSize: 16, color: theme.inkSoft }}>{t('tooEarly')}</Text>
             : (<>
               <Text style={{ fontSize: 30, fontWeight: '800', color: theme.ink }}>{label('CS_CROP', pred.cropCode)}</Text>
+              {pred.statusCode === 'EARLY_ESTIMATE' && <Text style={{ color: theme.inkSoft, fontWeight: '700', marginTop: 4 }}>{t('earlyEstimate')}</Text>}
               {pred.confidence != null && <Text style={styles.muted}>{Math.round(pred.confidence * 100)}% {t('confidence')}</Text>}
               {pred.isIllustrative && <Text style={{ color: theme.warning, fontWeight: '700', marginTop: 6 }}>{t('illustrative')}</Text>}
             </>)}

@@ -2,7 +2,7 @@ import { Box, Button, Checkbox, Divider, LinearProgress, Dialog, DialogActions, 
 import { DataGrid, GridColDef, GridPaginationModel } from "@mui/x-data-grid";
 import { useCallback, useEffect, useState } from "react";
 import { DictionaryActions, PermissionActions, PredictionActions, SatelliteActions } from "../../api/actions/Actions";
-import { AuditEntry, DictionaryEntry, JobDto, TrainingReadiness } from "../../api/Types";
+import { AuditEntry, DictionaryEntry, JobDto, ModelVersion, TrainingReadiness } from "../../api/Types";
 import { Chip } from "@mui/material";
 import { INK, STATUS } from "../Common/viz";
 import { useApp } from "../../context/AppContext";
@@ -168,6 +168,21 @@ function TrainingReadinessCard({ r }: { r: TrainingReadiness }) {
                 {line(bi(`${r.cropsReady} of 2 crops with ≥ ${r.minPerCrop} verified fields (${r.cropsReadyWithRecords} with records)`, `≥ ${r.minPerCrop} ధృవీకరించిన పొలాలున్న పంటలు: 2 లో ${r.cropsReady} (రికార్డులతో ${r.cropsReadyWithRecords})`), r.cropsReady >= 2)}
                 {line(bi(`${r.villages} of ${r.minVillages} villages verified (${r.villagesWithRecords} with records); the model is tested on villages it hasn't seen`, `ధృవీకరించిన గ్రామాలు: ${r.minVillages} లో ${r.villages} (రికార్డులతో ${r.villagesWithRecords}); నమూనా చూడని గ్రామాలపై పరీక్షించబడుతుంది`), r.villages >= r.minVillages)}
             </Stack>
+            {(r.bySeasonType ?? []).length > 0 && (
+                <Box sx={{ mb: 1 }}>
+                    <Typography variant="caption" component="div" sx={{ fontWeight: 600 }}>{bi("Per season type (each gets its own models)", "సీజన్ రకం వారీగా (ప్రతిదానికి వేరే మోడళ్లు)")}</Typography>
+                    <Stack spacing={0.25}>
+                        {r.bySeasonType!.map(st => line(
+                            bi(`${label("CS_SEASON_TYPE", st.seasonType)}: ${st.officerVerified} verified + ${st.fromRecords} records · ${st.cropsReadyWithRecords} crop(s) ready · ${st.villagesWithRecords} villages`,
+                               `${label("CS_SEASON_TYPE", st.seasonType)}: ${st.officerVerified} ధృవీకరించినవి + ${st.fromRecords} రికార్డులు · సిద్ధమైన పంటలు ${st.cropsReadyWithRecords} · ${st.villagesWithRecords} గ్రామాలు`),
+                            st.readyWithRecords))}
+                    </Stack>
+                    <Typography variant="caption" component="div" sx={{ color: INK.muted }}>
+                        {bi("A season type without enough labels gets no model: its fields go to officers, and their verifications train the first one.",
+                            "సరిపడా లేబుళ్లు లేని సీజన్ రకానికి మోడల్ ఉండదు: దాని పొలాలు అధికారులకు వెళ్తాయి, వారి ధృవీకరణలతో మొదటి మోడల్ తయారవుతుంది.")}
+                    </Typography>
+                </Box>
+            )}
             {r.crops.length === 0
                 ? <Typography variant="caption" component="div" sx={{ color: INK.muted }}>{tr("No labelled crops yet. Labels come from AEO inspections, MAO resolutions, past crop records and farmer confirmations, never from satellite runs.")}</Typography>
                 : r.crops.map(c => (
@@ -225,9 +240,56 @@ export function JobsTile() {
                         <Typography variant="caption" component="div" sx={{ color: INK.muted }}>{m.cropClasses.map(c => label("CS_CROP", c)).join(", ")}</Typography>
                         {m.trainingData && <Typography variant="caption" component="div" sx={{ color: INK.muted }}>{m.trainingData}</Typography>}
                         {m.isExperimental && <Chip size="small" variant="outlined" sx={{ mt: 0.5 }} label={t("experimental")} />}
+                        {m.metrics?.byDay && <EarlyAccuracyTable m={m} />}
                     </Box>
                 ))}
             </Box>
+        </Box>
+    );
+}
+
+/** Week-by-week validation of an early-season model set: how often it is right on fields in villages it never saw,
+ *  and how often it is sure (and right when sure). Satellite only, measured, not tuned (CropSakshiML early.py). */
+function EarlyAccuracyTable({ m }: { m: ModelVersion }) {
+    const mm = m.metrics!;
+    const nm = mm.byDayNewMandal ?? {};
+    const hasM = Object.keys(nm).length > 0;
+    const rows = Object.entries(mm.byDay!).map(([d, v]) => ({ day: Number(d), v, n: nm[d] })).sort((a, b) => a.day - b.day);
+    const pct = (x: number | null | undefined) => (x == null ? "–" : `${Math.round(100 * x)}`);
+    const pair = (a: number | null | undefined, b: number | null | undefined) => (hasM ? `${pct(a)} / ${pct(b)}%` : `${pct(a)}%`);
+    const cell = { px: 0.5, py: 0.25, textAlign: "right" as const, fontVariantNumeric: "tabular-nums", whiteSpace: "nowrap" as const };
+    return (
+        <Box sx={{ mt: 1 }}>
+            <Typography variant="caption" component="div" sx={{ fontWeight: 600 }}>
+                {bi("Early-season accuracy, measured on fields the model never saw", "తొలి సీజన్ ఖచ్చితత్వం, మోడల్ చూడని పొలాలపై కొలిచినది")}
+            </Typography>
+            {hasM && <Typography variant="caption" component="div" sx={{ color: INK.secondary }}>
+                {bi("new village / new mandal", "కొత్త గ్రామం / కొత్త మండలం")}
+            </Typography>}
+            <Box component="table" sx={{ width: "100%", borderCollapse: "collapse", fontSize: 12, color: INK.primary }}>
+                <thead>
+                    <tr style={{ color: INK.secondary }}>
+                        <Box component="th" sx={{ ...cell, textAlign: "left" }}>{bi("Day", "రోజు")}</Box>
+                        <Box component="th" sx={cell}>{bi("Right", "సరైనవి")}</Box>
+                        <Box component="th" sx={cell}>{bi("Sure", "నిశ్చితం")}</Box>
+                        <Box component="th" sx={cell}>{bi("Right when sure", "నిశ్చితమైనప్పుడు సరైనవి")}</Box>
+                    </tr>
+                </thead>
+                <tbody>
+                    {rows.map(r => (
+                        <tr key={r.day} style={{ borderTop: `1px solid ${INK.grid}` }}>
+                            <Box component="td" sx={{ ...cell, textAlign: "left" }}>{r.day}</Box>
+                            <Box component="td" sx={cell}>{pair(r.v.accuracy, r.n?.accuracy)}</Box>
+                            <Box component="td" sx={cell}>{pair(r.v.sureShare, r.n?.sureShare)}</Box>
+                            <Box component="td" sx={cell}>{pair(r.v.sureAccuracy, r.n?.sureAccuracy)}</Box>
+                        </tr>
+                    ))}
+                </tbody>
+            </Box>
+            <Typography variant="caption" component="div" sx={{ color: INK.muted, mt: 0.5 }}>
+                {bi(`Day = days after the season start. Sure = top crop probability ≥ ${mm.sureThreshold ?? 0.6}: shown as an early estimate; the rest show "too early to tell". Satellite only (incl. the field's previous season), no sowing date or booking. "New mandal" is the stricter test: whole mandals held out.`,
+                    `రోజు = సీజన్ ప్రారంభం నుండి రోజులు. నిశ్చితం = ఉత్తమ పంట సంభావ్యత ≥ ${mm.sureThreshold ?? 0.6}: ముందస్తు అంచనాగా చూపబడుతుంది; మిగిలినవి "ఇంకా చెప్పలేం". ఉపగ్రహం మాత్రమే (పొలం గత సీజన్‌తో సహా), విత్తన తేదీ లేదా బుకింగ్ లేదు. "కొత్త మండలం" కఠినమైన పరీక్ష: మొత్తం మండలాలను పక్కన పెట్టి కొలిచినది.`)}
+            </Typography>
         </Box>
     );
 }
