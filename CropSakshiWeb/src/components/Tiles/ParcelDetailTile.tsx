@@ -114,7 +114,7 @@ export default function ParcelDetailTile() {
 
     const history = [
         ...data.bookings.map(b => ({ at: b.createdAt, icon: <AgricultureIcon />, text: `${tx("Crop reported by", "పంట నమోదు చేసినవారు")} ${b.reportedByName ?? tx("farmer", "రైతు")}${b.farmerName && b.farmerName !== b.reportedByName ? ` ${tx("for", "తరఫున")} ${b.farmerName}` : ""}: ${b.items.map(i => `${label("CS_CROP", i.cropCode)} ${i.areaHa} ha`).join(", ")}${b.superseded ? tx(" (superseded)", " (మార్చబడింది)") : ""}` })),
-        ...data.predictions.map(p => ({ at: p.createdAt, icon: <SatelliteAltIcon />, text: `${p.modelName} ${p.modelVersion}: ${p.cropCode ? label("CS_CROP", p.cropCode) : tx("no crop", "పంట లేదు")} · ${label("CS_PREDICTION_STATUS", p.statusCode)}${p.confidence != null ? ` · ${pct(p.confidence)}` : ""}${p.isIllustrative ? ` · ${t("illustrative")}` : ""}` })),
+        ...data.predictions.map(p => ({ at: p.createdAt, icon: <SatelliteAltIcon />, text: `${p.modelName} ${p.modelVersion}: ${p.cropCode ? label("CS_CROP", p.cropCode) : tx("no crop", "పంట లేదు")} · ${label("CS_PREDICTION_STATUS", p.statusCode)}${p.confidence != null ? ` · ${pct(p.confidence)}` : ""}${p.isIllustrative ? ` · ${t("illustrative")}` : ""} · ${tx("images to", "చిత్రాలు")} ${dt(p.evidenceCutoff)}` })),
         ...data.verifications.map(v => ({ at: v.uploadedAt, icon: v.sourceCode === "SUPERVISOR" ? <GavelIcon /> : <BadgeIcon />, text: `${label("CS_EVIDENCE_SOURCE", v.sourceCode)} (${v.verifiedByName ?? ""}): ${label("CS_VERIFICATION_DECISION", v.decisionCode)} ${label("CS_CROP", v.cropCode)}${v.notes ? ` — “${v.notes}”` : ""}${v.gpsAccuracyM != null ? ` · GPS ±${v.gpsAccuracyM} m` : ""}` })),
     ].sort((a, b) => b.at.localeCompare(a.at));
 
