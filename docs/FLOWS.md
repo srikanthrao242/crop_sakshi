@@ -799,6 +799,17 @@ What this means:
 Stored with each model: `metrics.byDay[day].oddOneOut` and `metrics.byDayNewMandal[day].oddOneOut`
 (`early.odd_one_out`).
 
+**Full-season models per season type** (`python -m cropsakshi_ml train --include-records`, 16 Nov 2026; GroupKFold by
+village; both experimental because release needs officer-verified fields): Kharif `cropsakshi-rf-kharif` 943 fields,
+macro-F1 0.76, lowest recall 72% (maize); Rabi `cropsakshi-rf-rabi` 1,477 fields, macro-F1 0.84, lowest recall 61% (red
+gram). The place-clustering above applies to these too, less strongly (a whole season shows the crop's own curve).
+
+**Live check, Shapur (Sangareddy; not in any training mandal).** Rabi 2026-27 on 16 Nov (day 46, day-42 model): 3 of
+173 fields sure (2 paddy, 1 groundnut), 170 "too early to tell". Kharif 2026 replayed at 15 Jun – 10 Aug: 6–27 sure
+fields per date, all cotton (and one paddy). Shapur has two verified Kharif fields, so these cannot be scored here;
+the low "sure" share is the expected behaviour for a mandal unlike the training data. One stress alert raised on an
+early-estimate field (a Kharif harvest seen as a drop) led to the rule that early estimates never feed stress alerts.
+
 ## 13. Insurance integrity check
 
 PMFBY insurance pays by crop and area. Two common problems: the insured crop is not what was grown, and the insured

@@ -1,11 +1,24 @@
 # CropSakshi — session handoff
 
 Read this first when resuming work (with `README.md` for run instructions and design rules, `docs/FLOWS.md` for the
-learning guide). Last updated: 2026-11-15.
+learning guide). Last updated: 2026-11-16.
 
 ## Resume here (TL;DR)
 
-**15 Nov 2026 — early-season models, Rabi, previous-season history (branch `early-season-models`, uncommitted):**
+**16 Nov 2026 — early-season work finished (draft PR #5, branch `early-season-models`):**
+- Downloads done; backend compiled and restarted (migrations V202611150001/2 applied); `WeeklyRunnerSpec` (4 tests).
+- Trained: early sets Kharif + Rabi, full-season `cropsakshi-rf-kharif` (F1 0.76) and `cropsakshi-rf-rabi` (F1 0.84),
+  all experimental. Numbers: FLOWS §12.4.
+- **Key finding:** labelled fields cluster by place (89% of a village's fields share a crop); location alone scores
+  70% (Kharif) / 77% (Rabi) on new mandals. New measure "odd one out" (fields unlike their village) is stored with
+  every early model, quoted in the field reason and shown in the Models table. Kharif early 55–60% there (real
+  signal); Rabi early ~40% (mostly place) until ~day 84. **Do not quote Rabi 77–88% early figures as satellite skill**
+  in the deck/video.
+- Fixes: no stress alert from early estimates; "Experimental model" note (was "rules model"); Telugu for early reasons.
+- Live: Shapur Rabi 2026-27 day 46 → 3 early estimates, 170 too early; Kharif 2026 replayed 15 Jun–10 Aug (history).
+- Next: deck/PDF/video updates (17–18 Nov), mark PR #5 ready, user merges and submits by 19 Nov.
+
+**15 Nov 2026 — early-season models, Rabi, previous-season history (branch `early-season-models`):**
 - Why: the challenge wants the satellite to propose the crop "within weeks of sowing"; the full-season model waits 75
   days. Design and measured results: FLOWS §12.3.
 - ML: `early.py` (one model per 2 weeks of the season, per season type; GroupKFold by village AND by mandal, both
