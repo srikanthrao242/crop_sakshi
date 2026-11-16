@@ -15,7 +15,9 @@ booked has already told us the crop):
   cloud), optical NDVI and LSWI; plus the phenology summary computed on images up to the cutoff.
 
 Validation: GroupKFold by village (the fields in a test fold come from villages the model never saw), same random
-forest as train.py; and, stricter, GroupKFold by mandal (a mandal the model never saw), published next to it. Published per cutoff: accuracy, macro-F1, per-crop recall, and the share of fields the model is
+forest as train.py; and, stricter, GroupKFold by mandal (a mandal the model never saw), published next to it. Both
+are also reported on "odd one out" fields (odd_one_out): labelled fields cluster by place, so a model can look good by
+recognising the place; these fields show whether it recognises the crop. Published per cutoff: accuracy, macro-F1, per-crop recall, and the share of fields the model is
 sure about (top probability >= classify.PREDICT_MIN_CONFIDENCE) with the accuracy on those. The thresholds are the
 same as the rest of the system and are not tuned on these results.
 
@@ -107,7 +109,22 @@ class Sample:
     mandal_id: str | None = None
 
 
-def _metrics(y: np.ndarray, proba: np.ndarray, classes: list[str]) -> dict:
+def odd_one_out(y: np.ndarray, villages: np.ndarray) -> np.ndarray:
+    """Fields whose crop differs from the most common crop of the OTHER labelled fields in their village. Labelled
+    fields cluster by place (in the Zindi sample ~89% of a village's fields share one crop), so a model can score well
+    by recognising the place rather than the crop; on these fields the place gives the answer away the wrong way, so
+    accuracy here shows whether the model sees the crop itself."""
+    odd = np.zeros(len(y), bool)
+    idx = np.arange(len(y))
+    for v in set(villages.tolist()):
+        members = idx[villages == v]
+        for i in members:
+            others = Counter(y[members[members != i]].tolist())
+            odd[i] = bool(others) and others.most_common(1)[0][0] != y[i]
+    return odd
+
+
+def _metrics(y: np.ndarray, proba: np.ndarray, classes: list[str], odd: np.ndarray | None = None) -> dict:
     from sklearn.metrics import classification_report, f1_score
     pred = np.array(classes)[proba.argmax(1)]
     top = proba.max(1)
@@ -120,6 +137,8 @@ def _metrics(y: np.ndarray, proba: np.ndarray, classes: list[str]) -> dict:
         "recall": {c: round(float(rep[c]["recall"]), 4) for c in classes},
         "sureShare": round(float(sure.mean()), 4),
         "sureAccuracy": round(float((pred[sure] == y[sure]).mean()), 4) if sure.any() else None,
+        **({"oddOneOut": {"fields": int(odd.sum()), "accuracy": round(float((pred[odd] == y[odd]).mean()), 4)}}
+           if odd is not None and odd.any() else {}),
     }
 
 
@@ -141,6 +160,7 @@ def train_set(samples: list[Sample], season_type: str, min_per_class: int = 15, 
     y = np.array([s.crop for s in samples])
     g = np.array([s.village_id for s in samples])
     folds = min(5, len(villages))
+    odd = odd_one_out(y, g)
     # Stricter check: whole mandals held out. Fields in one mandal look alike (same soils, canals, sowing habits), so
     # "villages it never saw" is optimistic for a mandal the model never saw. Both are published.
     gm = np.array([s.mandal_id or "" for s in samples])
@@ -154,10 +174,10 @@ def train_set(samples: list[Sample], season_type: str, min_per_class: int = 15, 
             return RandomForestClassifier(n_estimators=300, min_samples_leaf=2, class_weight="balanced",
                                           random_state=random_state, n_jobs=-1)
         proba = cross_val_predict(forest(), X, y, cv=GroupKFold(n_splits=folds), groups=g, method="predict_proba")
-        metrics[cd] = _metrics(y, proba, classes)
+        metrics[cd] = _metrics(y, proba, classes, odd)
         if by_mandal:
             pm = cross_val_predict(forest(), X, y, cv=GroupKFold(n_splits=5), groups=gm, method="predict_proba")
-            metrics_m[cd] = _metrics(y, pm, classes)
+            metrics_m[cd] = _metrics(y, pm, classes, odd)
         est = forest().fit(X, y)
         models[cd] = est
         log.info("early %s day %d: villages %s | mandals %s", season_type, cd, metrics[cd], metrics_m.get(cd))
@@ -168,6 +188,7 @@ def train_set(samples: list[Sample], season_type: str, min_per_class: int = 15, 
                         "labels": dict(Counter(y.tolist())), "stepDays": STEP_DAYS, "byDay": {str(k): v for k, v in metrics.items()},
                         "byDayNewMandal": {str(k): v for k, v in metrics_m.items()},
                         "validationNewMandal": f"GroupKFold by mandal, 5 folds, {len(mandals)} mandals" if by_mandal else None,
+                        "oddOneOut": "fields growing a different crop from the rest of their village: the place cannot give the answer away",
                         "sureThreshold": SURE, "basis": "satellite only (no sowing date, no booking)"}}
 
 

@@ -116,7 +116,7 @@ export interface AuditEntry {
 }
 export interface ModelVersion { id: string; name: string; version: string; algorithm: string; cropClasses: string[]; isExperimental: boolean; trainingData?: string; createdAt: string; metrics?: ModelMetrics | null }
 /** Per-cutoff validation of an early-season model set (CropSakshiML early.py); byDay keyed by day of the season. */
-export interface EarlyDayMetrics { fields: number; accuracy: number; macroF1: number; recall: Record<string, number>; sureShare: number; sureAccuracy: number | null }
+export interface EarlyDayMetrics { fields: number; accuracy: number; macroF1: number; recall: Record<string, number>; sureShare: number; sureAccuracy: number | null; oddOneOut?: { fields: number; accuracy: number } }
 export interface ModelMetrics { validation?: string; macroF1?: number; byDay?: Record<string, EarlyDayMetrics>; byDayNewMandal?: Record<string, EarlyDayMetrics>; validationNewMandal?: string | null; sureThreshold?: number; [k: string]: unknown }
 
 // ---------------------------------------------------------------- Satellite evidence / ML jobs

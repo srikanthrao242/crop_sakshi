@@ -180,6 +180,9 @@ def decide_early(em, cutoff_day: int, proba: dict[str, float], ph: Phenology, *,
         where = "mandals" if em.metrics.get("byDayNewMandal") else "villages"
         measured = (f"; day-{cutoff_day} model: right on {round(100 * m['sureAccuracy'])}% of the fields it was sure about "
                     f"in {where} it never saw ({round(100 * m['sureShare'])}% of fields were sure)")
+        if m.get("oddOneOut"):
+            measured += (f"; {round(100 * m['oddOneOut']['accuracy'])}% right on fields growing a different crop "
+                         f"from the rest of their village")
     if p1 >= PREDICT_MIN_CONFIDENCE:
         return base | {"cropCode": top, "confidence": round(p1, 4), "probabilities": {k: round(v, 4) for k, v in ranked},
                        "statusCode": "EARLY_ESTIMATE",

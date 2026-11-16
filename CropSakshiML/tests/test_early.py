@@ -83,3 +83,19 @@ def test_early_decision_shows_a_crop_only_when_sure(tmp_path):
     assert sure["statusCode"] == "EARLY_ESTIMATE" and sure["cropCode"] == "PADDY" and "day-28 model" in sure["statusReason"]
     unsure = classify.decide_early(em, 28, {"PADDY": 0.55, "COTTON": 0.45}, ph, **kw)
     assert unsure["statusCode"] == "TOO_EARLY" and unsure["cropCode"] is None and unsure["confidence"] is None
+
+
+def test_odd_one_out_marks_fields_unlike_their_village():
+    import numpy as np
+    y = np.array(["PADDY", "PADDY", "PADDY", "COTTON", "COTTON", "MAIZE"])
+    v = np.array(["a", "a", "a", "a", "b", "c"])
+    # a: the cotton field is the odd one out; b and c have no other labelled field to compare with
+    assert early.odd_one_out(y, v).tolist() == [False, False, False, True, False, False]
+
+
+def test_metrics_report_odd_one_out_accuracy():
+    bundle = early.train_set(_samples(), "KHARIF")
+    # synthetic villages are half paddy, half cotton: every field's crop differs from the village's other-majority
+    # only when its crop is the minority among the others, so the measure must be present and a fraction
+    m = bundle["metrics"]["byDay"]["56"]
+    assert "oddOneOut" in m and 0.0 <= m["oddOneOut"]["accuracy"] <= 1.0

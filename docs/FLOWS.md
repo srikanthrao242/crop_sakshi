@@ -675,7 +675,7 @@ threshold, not tuned here) with the accuracy on those.
 
 | Day of season | Model | Sure (≥ 0.60) | Not sure |
 |---|---|---|---|
-| 0 – 74 | early set for the season type | `EARLY_ESTIMATE`: crop shown to farmer and officers to confirm; the reason says the day and the measured accuracy | `TOO_EARLY`: no crop; the farmer app asks the farmer to book |
+| 0 – 74 | early set for the season type | `EARLY_ESTIMATE`: crop shown to farmer and officers to confirm; the reason says the day, the measured new-mandal accuracy and the odd-one-out accuracy (§12.4) | `TOO_EARLY`: no crop; the farmer app asks the farmer to book |
 | 75 + | full-season model (§8/§9) | `PROVISIONAL` / `PREDICTED` as before | `NEEDS_REVIEW` → low-confidence inspection |
 
 Early results never enter the register (only verified crops do), never open an inspection task (most fields cannot be
@@ -740,8 +740,64 @@ towards the first. Holding out whole districts is not a fair test with this data
 so some test districts contain crops the model never saw); it is not used.
 
 For comparison, the whole-season summary features alone gave 57% / 57% / 60% / 61% / 66% / 73% at days 28–98;
-picking at random among 5 crops is 20%. Red gram is the hardest early (38–53% recall before day 56). The trained sets
-with history replace these numbers in the Models panel (results: §12.4 when measured).
+picking at random among 5 crops is 20%. Red gram is the hardest early (38–53% recall before day 56).
+
+### 12.4 Final early-season measurements, and what they really show (2026-11-16)
+
+Trained with the previous season downloaded (Kharif: 172 sites, 68,813 optical + 14,789 radar readings back to Dec 2022;
+Rabi: 159 sites, 243,034 + 42,829 readings back to Apr 2023). Satellite only, no sowing date, no booking. Registered
+models `cropsakshi-early-kharif-20261116.121919` and `cropsakshi-early-rabi-20261116.121841`.
+
+**Kharif** (1,075 fields, 284 villages, 43 mandals; paddy, cotton, maize, red gram, chilli)
+
+| Day after 1 June | New village | New mandal | Right when sure — new mandal (share sure) | **Odd one out** — new mandal |
+|---|---|---|---|---|
+| 0 | 69% | 62% | 74% (49%) | 55% |
+| 28 | 71% | 62% | 76% (49%) | 53% |
+| 56 | 76% | 66% | 80% (48%) | 56% |
+| 84 | 77% | 68% | 81% (52%) | 57% |
+| 98 | 82% | 74% | 83% (55%) | 60% |
+| 126 | 82% | 75% | 85% (61%) | 58% |
+
+**Rabi** (1,506 fields, 138 villages, 43 mandals; groundnut, paddy, maize, bengal gram, chilli, red gram)
+
+| Day after 1 October | New village | New mandal | Right when sure — new mandal (share sure) | **Odd one out** — new mandal |
+|---|---|---|---|---|
+| 0 | 78% | 77% | 88% (60%) | 40% |
+| 28 | 81% | 77% | 89% (66%) | 37% |
+| 56 | 82% | 76% | 91% (60%) | 40% |
+| 84 | 85% | 83% | 90% (76%) | 42% |
+| 98 | 85% | 83% | 91% (79%) | 44% |
+| 126 | 86% | 84% | 91% (79%) | 44% |
+
+**The labelled fields cluster by place.** In the Zindi data, 89% of a village's labelled fields grow the same crop
+(both seasons). So a model can score well by recognising *where* a field is (soil colour, canal command, the village's
+usual crop) rather than *what* is growing. Checked three ways (`scratchpad` experiment, same forest):
+
+| Test (new mandal unless stated) | Kharif day 0 / 56 / 98 | Rabi day 0 / 56 / 98 |
+|---|---|---|
+| Field location only (latitude, longitude; no satellite) | 70% (all days) | 77% (all days) |
+| Early model | 62 / 66 / 74% | 77 / 76 / 83% |
+| Early model, whole 55 km squares held out | 52 / 57 / 62% | 63 / 62 / 74% |
+| **Odd one out**: fields growing a different crop from the rest of their village — location only | 33% | 21% |
+| **Odd one out** — early model | 55 / 56 / 60% | 40 / 40 / 44% |
+
+What this means:
+* **Kharif:** the satellite sees the crop, not just the place: on odd-one-out fields it is right 55–60% against 33%
+  from location. But headline accuracy for a new area is closer to 55–65% than to 75–82% before day 98.
+* **Rabi:** before about day 84 the early model mostly recognises the place (it gains little over location, and only
+  40% on odd-one-out fields). From day 84–98 it clearly adds information (74% on held-out 55 km squares vs 62% from
+  location). The high Rabi day-0 figure is the place, not a crop seen from space.
+* **Consequence for the product** (no threshold changed): early estimates stay what they were designed to be — a
+  suggestion for the farmer and officer to confirm, never a register entry and never a task. The reason text on each
+  field now quotes the odd-one-out accuracy next to the new-mandal figure, and the Models panel shows it as a column
+  ("Odd one out"), so nobody reads 88% as "the satellite knows the crop by week 2". Farmer booking and officer
+  verification remain the source of truth; every verified field in a new mandal is a label the next model learns from.
+* **Not fair to compare with ground truth everywhere:** the Zindi sample is not a random sample of fields; a real
+  district will need its own validation from officer-verified fields (Processing jobs → Models updates as they come in).
+
+Stored with each model: `metrics.byDay[day].oddOneOut` and `metrics.byDayNewMandal[day].oddOneOut`
+(`early.odd_one_out`).
 
 ## 13. Insurance integrity check
 

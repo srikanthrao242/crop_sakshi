@@ -254,6 +254,7 @@ function EarlyAccuracyTable({ m }: { m: ModelVersion }) {
     const mm = m.metrics!;
     const nm = mm.byDayNewMandal ?? {};
     const hasM = Object.keys(nm).length > 0;
+    const hasOdd = Object.values(mm.byDay!).some(v => v.oddOneOut);
     const rows = Object.entries(mm.byDay!).map(([d, v]) => ({ day: Number(d), v, n: nm[d] })).sort((a, b) => a.day - b.day);
     const pct = (x: number | null | undefined) => (x == null ? "–" : `${Math.round(100 * x)}`);
     const pair = (a: number | null | undefined, b: number | null | undefined) => (hasM ? `${pct(a)} / ${pct(b)}%` : `${pct(a)}%`);
@@ -273,6 +274,7 @@ function EarlyAccuracyTable({ m }: { m: ModelVersion }) {
                         <Box component="th" sx={cell}>{bi("Right", "సరైనవి")}</Box>
                         <Box component="th" sx={cell}>{bi("Sure", "నిశ్చితం")}</Box>
                         <Box component="th" sx={cell}>{bi("Right when sure", "నిశ్చితమైనప్పుడు సరైనవి")}</Box>
+                        {hasOdd && <Box component="th" sx={cell}>{bi("Odd one out", "భిన్నమైన పొలాలు")}</Box>}
                     </tr>
                 </thead>
                 <tbody>
@@ -282,13 +284,14 @@ function EarlyAccuracyTable({ m }: { m: ModelVersion }) {
                             <Box component="td" sx={cell}>{pair(r.v.accuracy, r.n?.accuracy)}</Box>
                             <Box component="td" sx={cell}>{pair(r.v.sureShare, r.n?.sureShare)}</Box>
                             <Box component="td" sx={cell}>{pair(r.v.sureAccuracy, r.n?.sureAccuracy)}</Box>
+                            {hasOdd && <Box component="td" sx={cell}>{pair(r.v.oddOneOut?.accuracy, r.n?.oddOneOut?.accuracy)}</Box>}
                         </tr>
                     ))}
                 </tbody>
             </Box>
             <Typography variant="caption" component="div" sx={{ color: INK.muted, mt: 0.5 }}>
-                {bi(`Day = days after the season start. Sure = top crop probability ≥ ${mm.sureThreshold ?? 0.6}: shown as an early estimate; the rest show "too early to tell". Satellite only (incl. the field's previous season), no sowing date or booking. "New mandal" is the stricter test: whole mandals held out.`,
-                    `రోజు = సీజన్ ప్రారంభం నుండి రోజులు. నిశ్చితం = ఉత్తమ పంట సంభావ్యత ≥ ${mm.sureThreshold ?? 0.6}: ముందస్తు అంచనాగా చూపబడుతుంది; మిగిలినవి "ఇంకా చెప్పలేం". ఉపగ్రహం మాత్రమే (పొలం గత సీజన్‌తో సహా), విత్తన తేదీ లేదా బుకింగ్ లేదు. "కొత్త మండలం" కఠినమైన పరీక్ష: మొత్తం మండలాలను పక్కన పెట్టి కొలిచినది.`)}
+                {bi(`Day = days after the season start. Sure = top crop probability ≥ ${mm.sureThreshold ?? 0.6}: shown as an early estimate; the rest show "too early to tell". Satellite only (incl. the field's previous season), no sowing date or booking. "New mandal" is the stricter test: whole mandals held out. Odd one out = fields growing a different crop from the rest of their village; labelled fields cluster by place, so this shows whether the model sees the crop rather than the place.`,
+                    `రోజు = సీజన్ ప్రారంభం నుండి రోజులు. నిశ్చితం = ఉత్తమ పంట సంభావ్యత ≥ ${mm.sureThreshold ?? 0.6}: ముందస్తు అంచనాగా చూపబడుతుంది; మిగిలినవి "ఇంకా చెప్పలేం". ఉపగ్రహం మాత్రమే (పొలం గత సీజన్‌తో సహా), విత్తన తేదీ లేదా బుకింగ్ లేదు. "కొత్త మండలం" కఠినమైన పరీక్ష: మొత్తం మండలాలను పక్కన పెట్టి కొలిచినది. భిన్నమైన పొలాలు = గ్రామంలోని మిగతా పొలాల కంటే వేరే పంట వేసిన పొలాలు; ఇది మోడల్ ప్రదేశాన్ని కాకుండా పంటను గుర్తిస్తుందో లేదో చూపిస్తుంది.`)}
             </Typography>
         </Box>
     );
