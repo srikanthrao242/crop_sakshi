@@ -31,10 +31,12 @@ learning guide). Last updated: 2026-11-16.
   `page_croplist_models` (recorder scene `croplist`; en 7.4 min, te 7.1 min), project document subsection.
   Note: after changing a case class used by a derived circe encoder, sbt's incremental compile kept the old encoder
   (IndexOutOfBoundsException at runtime); `CropSakshiService/clean` fixed it.
-- Running-cost estimate (docs/RUNNING_COST.md, sources inside): pilot mandal ≈ ₹30,000/month, all Telangana ≈ ₹6.2
-  lakh/month (OTP SMS ₹3.8 lakh of it), AWS Mumbai list prices Nov 2026. Deck slide 29 "What it costs to run" (30
-  slides); title and pilot slides say "ready for a one-mandal pilot"; project document gains Readiness + cost sections;
-  video closing caption updated.
+- Running-cost estimate kept OUT of the submission material (user's choice): separate document
+  `data/cost_estimate/CropSakshi_Running_Cost_Estimate.docx|pdf` (from cost.html) and docs/RUNNING_COST.md. Pilot
+  mandal ≈ ₹30,000/month, all Telangana ≈ ₹6.2 lakh/month. Deck (29 slides), PDF, project document and video say
+  "ready for a one-mandal pilot" with no cost figures.
+- Upload limit 10 MB per file: `data/submission_video/CropSakshi_demo_{en,te}UI_10MB.mp4` (two-pass x264, ~9.7 MB,
+  1080p, text checked readable); deck 2.3 MB, PDF 2.9 MB, project document 1.0 MB.
 - Field page now orders predictions by evidence date (matches the parcel list).
 - Next: user reviews deck/video/doc, merges PR #5, submits by 19 Nov.
 
