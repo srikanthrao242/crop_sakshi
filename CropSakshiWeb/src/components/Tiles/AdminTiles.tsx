@@ -233,7 +233,10 @@ export function JobsTile() {
             <Box sx={{ width: { md: 320 }, borderLeft: { md: `1px solid ${INK.grid}` }, p: 1.5, overflow: "auto" }}>
                 {readiness.data && <TrainingReadinessCard r={readiness.data} />}
                 <Typography variant="overline" sx={{ color: INK.secondary }}>{t("models")}</Typography>
-                {(models.data ?? []).map(m => (
+                {(models.data ?? [])
+                    // "No model yet for <type>" is a placeholder; hide it once a trained model of that season type exists.
+                    .filter(m => !(m.name === "cropsakshi-no-model" && (models.data ?? []).some(x => x.name === `cropsakshi-rf-${m.version}`)))
+                    .map(m => (
                     <Box key={m.id} sx={{ py: 1, borderBottom: `1px solid ${INK.grid}` }}>
                         <Typography variant="body2" sx={{ fontWeight: 600 }}>{m.name} {m.version}</Typography>
                         <Typography variant="caption" component="div" sx={{ color: INK.secondary }}>{m.algorithm}</Typography>
@@ -259,6 +262,8 @@ function EarlyAccuracyTable({ m }: { m: ModelVersion }) {
     const pct = (x: number | null | undefined) => (x == null ? "–" : `${Math.round(100 * x)}`);
     const pair = (a: number | null | undefined, b: number | null | undefined) => (hasM ? `${pct(a)} / ${pct(b)}%` : `${pct(a)}%`);
     const cell = { px: 0.5, py: 0.25, textAlign: "right" as const, fontVariantNumeric: "tabular-nums", whiteSpace: "nowrap" as const };
+    // Headers wrap (Telugu headers are long); numbers never do.
+    const th = { ...cell, whiteSpace: "normal" as const, verticalAlign: "bottom" as const, lineHeight: 1.2 };
     return (
         <Box sx={{ mt: 1 }}>
             <Typography variant="caption" component="div" sx={{ fontWeight: 600 }}>
@@ -270,11 +275,11 @@ function EarlyAccuracyTable({ m }: { m: ModelVersion }) {
             <Box component="table" sx={{ width: "100%", borderCollapse: "collapse", fontSize: 12, color: INK.primary }}>
                 <thead>
                     <tr style={{ color: INK.secondary }}>
-                        <Box component="th" sx={{ ...cell, textAlign: "left" }}>{bi("Day", "రోజు")}</Box>
-                        <Box component="th" sx={cell}>{bi("Right", "సరైనవి")}</Box>
-                        <Box component="th" sx={cell}>{bi("Sure", "నిశ్చితం")}</Box>
-                        <Box component="th" sx={cell}>{bi("Right when sure", "నిశ్చితమైనప్పుడు సరైనవి")}</Box>
-                        {hasOdd && <Box component="th" sx={cell}>{bi("Odd one out", "భిన్నమైన పొలాలు")}</Box>}
+                        <Box component="th" sx={{ ...th, textAlign: "left" }}>{bi("Day", "రోజు")}</Box>
+                        <Box component="th" sx={th}>{bi("Right", "సరైనవి")}</Box>
+                        <Box component="th" sx={th}>{bi("Sure", "నిశ్చితం")}</Box>
+                        <Box component="th" sx={th}>{bi("Right when sure", "నిశ్చితమైనప్పుడు సరైనవి")}</Box>
+                        {hasOdd && <Box component="th" sx={th}>{bi("Odd one out", "భిన్నమైన పొలాలు")}</Box>}
                     </tr>
                 </thead>
                 <tbody>

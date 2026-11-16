@@ -745,19 +745,20 @@ picking at random among 5 crops is 20%. Red gram is the hardest early (38–53% 
 ### 12.4 Final early-season measurements, and what they really show (2026-11-16)
 
 Trained with the previous season downloaded (Kharif: 172 sites, 68,813 optical + 14,789 radar readings back to Dec 2022;
-Rabi: 159 sites, 243,034 + 42,829 readings back to Apr 2023). Satellite only, no sowing date, no booking. Registered
-models `cropsakshi-early-kharif-20261116.121919` and `cropsakshi-early-rabi-20261116.121841`.
+Rabi: 159 sites, 243,034 + 42,829 readings back to Apr 2023). Satellite only, no sowing date, no booking. Models in use:
+`cropsakshi-early-kharif 20261116.123236` and `cropsakshi-early-rabi 20261116.123158` (retrained by `train`; a retrain on
+the same labels moves the figures by 1–2 points).
 
 **Kharif** (1,075 fields, 284 villages, 43 mandals; paddy, cotton, maize, red gram, chilli)
 
 | Day after 1 June | New village | New mandal | Right when sure — new mandal (share sure) | **Odd one out** — new mandal |
 |---|---|---|---|---|
-| 0 | 69% | 62% | 74% (49%) | 55% |
-| 28 | 71% | 62% | 76% (49%) | 53% |
-| 56 | 76% | 66% | 80% (48%) | 56% |
-| 84 | 77% | 68% | 81% (52%) | 57% |
-| 98 | 82% | 74% | 83% (55%) | 60% |
-| 126 | 82% | 75% | 85% (61%) | 58% |
+| 0 | 68% | 62% | 75% (48%) | 56% |
+| 28 | 71% | 62% | 75% (50%) | 51% |
+| 56 | 76% | 66% | 80% (48%) | 57% |
+| 84 | 78% | 69% | 80% (52%) | 57% |
+| 98 | 81% | 74% | 83% (56%) | 60% |
+| 126 | 82% | 75% | 85% (62%) | 58% |
 
 **Rabi** (1,506 fields, 138 villages, 43 mandals; groundnut, paddy, maize, bengal gram, chilli, red gram)
 
@@ -780,10 +781,10 @@ usual crop) rather than *what* is growing. Checked three ways (`scratchpad` expe
 | Early model | 62 / 66 / 74% | 77 / 76 / 83% |
 | Early model, whole 55 km squares held out | 52 / 57 / 62% | 63 / 62 / 74% |
 | **Odd one out**: fields growing a different crop from the rest of their village — location only | 33% | 21% |
-| **Odd one out** — early model | 55 / 56 / 60% | 40 / 40 / 44% |
+| **Odd one out** — early model | 56 / 57 / 60% | 40 / 40 / 44% |
 
 What this means:
-* **Kharif:** the satellite sees the crop, not just the place: on odd-one-out fields it is right 55–60% against 33%
+* **Kharif:** the satellite sees the crop, not just the place: on odd-one-out fields it is right 51–60% against 33%
   from location. But headline accuracy for a new area is closer to 55–65% than to 75–82% before day 98.
 * **Rabi:** before about day 84 the early model mostly recognises the place (it gains little over location, and only
   40% on odd-one-out fields). From day 84–98 it clearly adds information (74% on held-out 55 km squares vs 62% from

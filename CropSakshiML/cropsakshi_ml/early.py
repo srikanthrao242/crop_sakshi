@@ -31,7 +31,7 @@ import logging
 import math
 from collections import Counter
 from dataclasses import dataclass
-from datetime import date, datetime, timedelta
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
 import numpy as np
@@ -181,7 +181,7 @@ def train_set(samples: list[Sample], season_type: str, min_per_class: int = 15, 
         est = forest().fit(X, y)
         models[cd] = est
         log.info("early %s day %d: villages %s | mandals %s", season_type, cd, metrics[cd], metrics_m.get(cd))
-    version = datetime.now().strftime("%Y%m%d.%H%M%S")
+    version = datetime.now(timezone.utc).strftime("%Y%m%d.%H%M%S")  # UTC, like train.py
     return {"name": f"cropsakshi-early-{season_type.lower()}", "version": version, "seasonType": season_type,
             "featureVersion": FEATURE_VERSION, "historyDays": HISTORY_DAYS, "classes": classes, "models": models,
             "metrics": {"validation": f"GroupKFold by village, {folds} folds, {len(y)} fields, {len(villages)} villages",

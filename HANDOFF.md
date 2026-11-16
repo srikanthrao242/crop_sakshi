@@ -16,7 +16,15 @@ learning guide). Last updated: 2026-11-16.
   in the deck/video.
 - Fixes: no stress alert from early estimates; "Experimental model" note (was "rules model"); Telugu for early reasons.
 - Live: Shapur Rabi 2026-27 day 46 → 3 early estimates, 170 too early; Kharif 2026 replayed 15 Jun–10 Aug (history).
-- Next: deck/PDF/video updates (17–18 Nov), mark PR #5 ready, user merges and submits by 19 Nov.
+- Submission material updated 16 Nov evening: deck (28 slides; new "A crop estimate from the first weeks" and "Every
+  season, updated every week"; Rabi data, yields, statuses, current model numbers) → `data/submission/*.pptx|pdf`;
+  videos with a new section "3 · Early-season estimates" (slides s10/s11, clips `page_early_field`, `page_early_models`,
+  recorder scene `early`) → `data/demo_video/` (en 6.9 min, te 6.7 min, + .srt); project document
+  `docs/submission/CropSakshi_Project_Documentation.docx` gains "Status at 16 November 2026". Build scripts live in the
+  session scratchpad (`deck/build_deck.js`, `video/v2/build2.py`, `video/web_scenes.py`, `specwork/edit_spec16.py`).
+- UI fixes found while recording: stale "No model yet for RABI" placeholder hidden once a Rabi model exists; accuracy
+  table headers wrap (Telugu column was cut off); early model versions now UTC like full-season ones.
+- Next: user reviews deck/video/doc, merges PR #5, submits by 19 Nov.
 
 **15 Nov 2026 — early-season models, Rabi, previous-season history (branch `early-season-models`):**
 - Why: the challenge wants the satellite to propose the crop "within weeks of sowing"; the full-season model waits 75
