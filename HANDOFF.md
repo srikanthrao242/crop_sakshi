@@ -24,6 +24,13 @@ learning guide). Last updated: 2026-11-16.
   session scratchpad (`deck/build_deck.js`, `video/v2/build2.py`, `video/web_scenes.py`, `specwork/edit_spec16.py`).
 - UI fixes found while recording: stale "No model yet for RABI" placeholder hidden once a Rabi model exists; accuracy
   table headers wrap (Telugu column was cut off); early model versions now UTC like full-season ones.
+- 17 Nov plan item done early (16 Nov evening): "crop list grows with verified labels". Processing jobs → "Crops the
+  model knows" (per season type: known crops, crops learned next with progress to 15 fields / 3 villages, Summer "no
+  model yet"); field page note "<crop> is not in this model yet" (Shapur S89, Kharif 2026, verified soybean). Backend:
+  `SeasonTypeReadiness.crops`. FLOWS 12.5. Deck slide 16 (29 slides), video slide s12 + clips `page_croplist_field`,
+  `page_croplist_models` (recorder scene `croplist`; en 7.4 min, te 7.1 min), project document subsection.
+  Note: after changing a case class used by a derived circe encoder, sbt's incremental compile kept the old encoder
+  (IndexOutOfBoundsException at runtime); `CropSakshiService/clean` fixed it.
 - Next: user reviews deck/video/doc, merges PR #5, submits by 19 Nov.
 
 **15 Nov 2026 — early-season models, Rabi, previous-season history (branch `early-season-models`):**

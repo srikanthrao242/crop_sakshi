@@ -811,6 +811,35 @@ fields per date, all cotton (and one paddy). Shapur has two verified Kharif fiel
 the low "sure" share is the expected behaviour for a mandal unlike the training data. One stress alert raised on an
 early-estimate field (a Kharif harvest seen as a drop) led to the rule that early estimates never feed stress alerts.
 
+### 12.5 The crop list grows with verified labels (2026-11-17)
+
+A model can only name crops it was trained on: Kharif knows paddy, cotton, maize, red gram and chilli; Rabi also knows
+groundnut and bengal gram; Summer has no model yet. Telangana grows more (soybean, jowar, sunflower, vegetables). The rule
+that adds a crop already exists in `train.py` (`MIN_PER_CLASS = 15`, `MIN_VILLAGES = 3`); it is now visible in the app.
+
+```mermaid
+flowchart LR
+    F[Field grows soybean] --> M{Model knows soybean?}
+    M -- no --> W[Estimate shows another crop or 'too early'<br/>+ note: 'Soybean is not in this model yet']
+    W --> O[Farmer books / AEO verifies soybean]
+    O --> C[Label counted per season type<br/>Processing jobs → 'Crops the model knows']
+    C --> R{15 fields in 3 villages?}
+    R -- not yet --> W
+    R -- yes --> T[Next training: soybean joins the model]
+    M -- yes --> E[Normal estimate]
+```
+
+* **Processing jobs → "Crops the model knows"**, per season type: the crops of the newest model (green), the crops it
+  learns next with progress towards 15 fields and 3 villages (officer-verified plus past records, the same tiers the
+  `train` command can use), and crops with no labels yet. A season type with no model (Summer) says so.
+  Data: `ml/training/readiness` → `bySeasonType[].crops` (new), model crops from `ml/models`.
+* **Field page:** when the officer-verified (else farmer-reported) crop is not among the model's crops, a note says
+  "Soybean is not in this model yet", names the crops it knows, and says whether this field's verification counts
+  towards adding it. Shapur S89 (Kharif 2026, soybean, verified by AEO and MAO) shows it: soybean 1/15 fields, 1/3
+  villages.
+* Nothing changes in prediction: no threshold, no model. Until a crop is learned its fields keep going to officers when
+  the model is unsure, and a disagreement with a verified crop still opens an inspection.
+
 ## 13. Insurance integrity check
 
 PMFBY insurance pays by crop and area. Two common problems: the insured crop is not what was grown, and the insured

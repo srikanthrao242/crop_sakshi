@@ -110,6 +110,7 @@ final case class SeasonTypeReadiness(
   cropsReadyWithRecords: Int,
   villagesWithRecords: Int,
   readyWithRecords: Boolean,
+  crops: List[CropReadiness] = Nil,   // per crop, so the app can show which crops a season's model can learn next
 )
 
 final case class ModelRegister(

@@ -264,12 +264,13 @@ final case class MlRepositoryImpl(db: Db, scope: ScopeRepository, audit: AuditRe
       def isOfficer(l: TrainingLabel) = l.source == "SUPERVISOR" || l.source == "FIELD_OFFICER"
       val officer     = all.filter(isOfficer)
       val withRecords = all.filter(l => isOfficer(l) || l.source == "RECORD")
-      val crops = all.groupBy(_.cropCode).toList.map { case (crop, ls) =>
+      def cropsOf(labels: List[TrainingLabel]) = labels.groupBy(_.cropCode).toList.map { case (crop, ls) =>
         val off = ls.filter(isOfficer)
         val rec = ls.filter(l => isOfficer(l) || l.source == "RECORD")
         CropReadiness(crop, off.size, rec.size - off.size, ls.size - rec.size, off.map(_.villageId).distinct.size,
           rec.map(_.villageId).distinct.size, ls.map(_.villageId).distinct.size)
       }.sortBy(c => (-c.officerVerified, -c.fromRecords, -c.farmerConfirmed, c.cropCode))
+      val crops = cropsOf(all)
       val ready     = crops.count(_.officerVerified >= MinPerCrop)
       val readyRec  = crops.count(c => c.officerVerified + c.fromRecords >= MinPerCrop)
       val readyFarm = crops.count(c => c.officerVerified + c.fromRecords + c.farmerConfirmed >= MinPerCrop)
@@ -289,7 +290,7 @@ final case class MlRepositoryImpl(db: Db, scope: ScopeRepository, audit: AuditRe
             val byCropRec = rec.groupBy(_.cropCode).values.count(_.size >= MinPerCrop)
             val vRec      = rec.map(_.villageId).distinct.size
             SeasonTypeReadiness(st, off.size, rec.size - off.size, ls.size - rec.size, byCropOff, byCropRec, vRec,
-              byCropRec >= 2 && vRec >= MinVillages)
+              byCropRec >= 2 && vRec >= MinVillages, cropsOf(ls))
           }
         },
       )

@@ -205,6 +205,74 @@ function TrainingReadinessCard({ r }: { r: TrainingReadiness }) {
     );
 }
 
+/** Which crops each season type's model knows, and which it can learn next: a crop joins the model at the next
+ *  training once it has minPerCrop labelled fields from minVillages villages (train.py). Nothing here is a setting;
+ *  it makes the existing rule visible, so a crop the model has never seen (e.g. soybean) reads as "not yet", not "wrong". */
+function CropListCard({ r, models }: { r: TrainingReadiness; models: ModelVersion[] }) {
+    const { label, dict } = useApp();
+    // Every season type, including one with no labels yet (Summer): it shows "no model yet" rather than disappearing.
+    const labelled = r.bySeasonType ?? [];
+    const types = [...labelled, ...(dict["CS_SEASON_TYPE"] ?? []).map(e => e.code).filter(code => !labelled.some(s => s.seasonType === code))
+        .map(code => ({ seasonType: code, crops: [] as TrainingReadiness["crops"] }))];
+    if (types.length === 0) return null;
+    const modelFor = (st: string) => {
+        const newest = (name: string) => models.filter(m => m.name === name).sort((a, b) => b.createdAt.localeCompare(a.createdAt))[0];
+        return newest(`cropsakshi-rf-${st.toLowerCase()}`) ?? (st === "KHARIF" ? newest("cropsakshi-phenology-rules") : undefined);
+    };
+    const notCrops = new Set(["FALLOW", "OTHER"]);
+    const allCrops = (dict["CS_CROP"] ?? []).map(e => e.code).filter(c => !notCrops.has(c));
+    const chip = (code: string, known: boolean) => (
+        <Chip key={code} size="small" variant={known ? "filled" : "outlined"} label={label("CS_CROP", code)}
+            sx={{ mr: 0.5, mb: 0.5, ...(known ? { bgcolor: "#E3F1E5", color: "#1F5F2E" } : {}) }} />
+    );
+    return (
+        <Box sx={{ pb: 1.5 }}>
+            <Typography variant="overline" sx={{ color: INK.secondary }}>{bi("Crops the model knows", "మోడల్‌కు తెలిసిన పంటలు")}</Typography>
+            {types.map(st => {
+                const m = modelFor(st.seasonType);
+                const known = (m?.cropClasses ?? []).filter(c => !notCrops.has(c));
+                const waiting = (st.crops ?? []).filter(c => !known.includes(c.cropCode) && !notCrops.has(c.cropCode));
+                const labelled = new Set((st.crops ?? []).map(c => c.cropCode));
+                const none = allCrops.filter(c => !known.includes(c) && !labelled.has(c));
+                return (
+                    <Box key={st.seasonType} sx={{ mb: 1.25 }}>
+                        <Typography variant="caption" component="div" sx={{ fontWeight: 600 }}>
+                            {label("CS_SEASON_TYPE", st.seasonType)}{m ? ` · ${m.name} ${m.version}` : bi(" · no model yet", " · ఇంకా మోడల్ లేదు")}
+                        </Typography>
+                        <Box sx={{ mt: 0.5 }}>{known.length ? known.map(c => chip(c, true))
+                            : <Typography variant="caption" sx={{ color: INK.muted }}>{bi("none yet: fields go to officers", "ఇంకా లేవు: పొలాలు అధికారులకు వెళ్తాయి")}</Typography>}</Box>
+                        {waiting.length > 0 && <>
+                            <Typography variant="caption" component="div" sx={{ color: INK.secondary, mt: 0.25 }}>{bi("Learns next, once verified:", "ధృవీకరించిన తర్వాత నేర్చుకునేవి:")}</Typography>
+                            {waiting.map(c => {
+                                const n = c.officerVerified + c.fromRecords;
+                                return (
+                                    <Box key={c.cropCode} sx={{ mb: 0.5 }}>
+                                        <Stack direction="row" justifyContent="space-between">
+                                            <Typography variant="caption">{label("CS_CROP", c.cropCode)}</Typography>
+                                            <Typography variant="caption" sx={{ fontVariantNumeric: "tabular-nums" }}>
+                                                {bi(`${n}/${r.minPerCrop} fields · ${c.villagesWithRecords}/${r.minVillages} villages`, `${n}/${r.minPerCrop} పొలాలు · ${c.villagesWithRecords}/${r.minVillages} గ్రామాలు`)}
+                                            </Typography>
+                                        </Stack>
+                                        <LinearProgress variant="determinate" value={Math.min(100, (100 * n) / r.minPerCrop)} sx={{ height: 5, borderRadius: 3 }} />
+                                    </Box>
+                                );
+                            })}
+                        </>}
+                        {none.length > 0 && <Typography variant="caption" component="div" sx={{ color: INK.muted, mt: 0.25 }}>
+                            {bi("No labelled fields yet: ", "ఇంకా ధృవీకరించిన పొలాలు లేవు: ")}{none.map(c => label("CS_CROP", c)).join(", ")}
+                        </Typography>}
+                    </Box>
+                );
+            })}
+            <Typography variant="caption" component="div" sx={{ color: INK.muted }}>
+                {bi(`A crop joins the model at the next training once ${r.minPerCrop} fields of it are verified (or recorded) in ${r.minVillages} villages. Until then the model cannot name it, so such fields go to officers.`,
+                    `ఒక పంటకు ${r.minVillages} గ్రామాల్లో ${r.minPerCrop} పొలాలు ధృవీకరించబడితే (లేదా రికార్డులో ఉంటే) తదుపరి శిక్షణలో మోడల్ దానిని నేర్చుకుంటుంది. అప్పటివరకు మోడల్ దానిని చెప్పలేదు, కాబట్టి అలాంటి పొలాలు అధికారులకు వెళ్తాయి.`)}
+            </Typography>
+            <Divider sx={{ mt: 1.5 }} />
+        </Box>
+    );
+}
+
 export function JobsTile() {
     const { t, label, refreshKey } = useApp();
     const { has } = useAuth();
@@ -231,6 +299,7 @@ export function JobsTile() {
                     initialState={{ pagination: { paginationModel: { pageSize: 25 } } }} />
             </Box>
             <Box sx={{ width: { md: 320 }, borderLeft: { md: `1px solid ${INK.grid}` }, p: 1.5, overflow: "auto" }}>
+                {readiness.data && <CropListCard r={readiness.data} models={models.data ?? []} />}
                 {readiness.data && <TrainingReadinessCard r={readiness.data} />}
                 <Typography variant="overline" sx={{ color: INK.secondary }}>{t("models")}</Typography>
                 {(models.data ?? [])

@@ -203,7 +203,7 @@ export interface TrainingReadiness {
     ready: boolean; readyWithRecords: boolean; readyWithFarmer: boolean; crops: CropReadiness[];
     bySeasonType?: SeasonTypeReadiness[];
 }
-export interface SeasonTypeReadiness { seasonType: string; officerVerified: number; fromRecords: number; farmerConfirmed: number; cropsReady: number; cropsReadyWithRecords: number; villagesWithRecords: number; readyWithRecords: boolean }
+export interface SeasonTypeReadiness { seasonType: string; officerVerified: number; fromRecords: number; farmerConfirmed: number; cropsReady: number; cropsReadyWithRecords: number; villagesWithRecords: number; readyWithRecords: boolean; crops?: CropReadiness[] }
 export interface CropRecordRow {
     rowNo: number; seasonCode: string; agriYear: string; villageCode: string; surveyNumber: string; subdivision: string | null;
     crop: string; areaHa: number | null; sowingDate: string | null; recordedByRole: string | null;
