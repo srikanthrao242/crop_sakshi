@@ -289,7 +289,10 @@ def predict(settings: Settings, client: CropSakshiClient, season_id: str, villag
         # Stress alerts on the same evidence: growing fields that dropped abnormally on a recent image.
         contexts = []
         for p, r in zip(parcels, records):
-            ph, crop = phs[p["id"]], r.get("cropCode")
+            # An early estimate is an unconfirmed guess with no harvest date, and early in a season a greenness drop is
+            # usually the previous season's crop being harvested: no stress alert from it (Rabi 2026 Shapur, day 46).
+            ph = phs[p["id"]]
+            crop = None if r.get("statusCode") in ("EARLY_ESTIMATE", "TOO_EARLY") else r.get("cropCode")
             g = ph.features.get("greenup_day")
             greenup = start + timedelta(days=int(g)) if g == g and g is not None and g < (end - start).days else None
             harvest, observed = harvest_date(ph, crop) if ph.sufficient else (None, False)
