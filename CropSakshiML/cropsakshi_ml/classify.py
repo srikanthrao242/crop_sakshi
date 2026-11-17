@@ -101,6 +101,7 @@ class TrainedModel:
         self.estimator = bundle["estimator"]
         self.meta = ModelMeta(bundle["name"], bundle["version"], bundle["algorithm"], tuple(bundle["classes"]),
                               bool(bundle["experimental"]))
+        self.season_type = bundle.get("seasonType", "KHARIF")   # models saved before 15 Nov 2026 were all Kharif
 
     def predict_proba(self, ph: Phenology) -> dict[str, float]:
         p = self.estimator.predict_proba(np.array([ph.vector()], dtype=float))[0]
@@ -110,6 +111,21 @@ class TrainedModel:
         return f"{self.meta.algorithm}; {ph.n_obs} clear scenes"
 
 
+class NoModel:
+    """A season type with no trained model and no rules (the rules model knows Kharif crops only). Every field is
+    INSUFFICIENT_DATA, which asks for a field visit: the verified crops from those visits are what train the model."""
+
+    def __init__(self, season_type: str):
+        self.season_type = season_type
+        self.meta = ModelMeta("cropsakshi-no-model", season_type.lower(),
+                              f"No model yet for {season_type}: needs officer-verified fields (15 per crop, 3 villages)",
+                              (), experimental=True)
+
+    def reason(self) -> str:
+        return (f"No crop model for {self.season_type.title()} yet: officer verifications in this season train one "
+                f"(15 verified fields per crop from 3 villages)")
+
+
 def decide(model, ph: Phenology, *, parcel_id: str, season_id: str, cutoff, is_illustrative: bool) -> dict:
     """Build the prediction/write record. Never forces a crop when the evidence is not there."""
     base = {
@@ -117,6 +133,9 @@ def decide(model, ph: Phenology, *, parcel_id: str, season_id: str, cutoff, is_i
         "evidenceCutoff": cutoff.isoformat(), "observationCount": ph.n_obs,
         "validPixelCount": ph.valid_pixels or None, "isIllustrative": is_illustrative,
     }
+    if isinstance(model, NoModel):
+        return base | {"cropCode": None, "confidence": None, "probabilities": None,
+                       "statusCode": "INSUFFICIENT_DATA", "statusReason": model.reason()}
     if not ph.sufficient:
         return base | {"cropCode": None, "confidence": None, "probabilities": None,
                        "statusCode": "INSUFFICIENT_DATA", "statusReason": ph.reason}
@@ -143,12 +162,46 @@ def decide(model, ph: Phenology, *, parcel_id: str, season_id: str, cutoff, is_i
                    "expectedHarvestDate": harvest.isoformat() if harvest else None}
 
 
-def load_model(model_dir: Path, name: str | None = None):
-    """Which model a prediction run uses, best first:
+def decide_early(em, cutoff_day: int, proba: dict[str, float], ph: Phenology, *, parcel_id: str, season_id: str,
+                 cutoff, is_illustrative: bool) -> dict:
+    """Early-season result (before the full-season model can answer). Sure (top >= PREDICT_MIN_CONFIDENCE) ->
+    EARLY_ESTIMATE with the crop; otherwise TOO_EARLY without one. Neither enters the register or opens a task
+    (CropRepository.writePredictions); the farmer is asked to confirm an early estimate like any other."""
+    base = {
+        "parcelId": parcel_id, "seasonId": season_id, "modelName": em.name, "modelVersion": em.version,
+        "evidenceCutoff": cutoff.isoformat(), "observationCount": ph.n_obs,
+        "validPixelCount": ph.valid_pixels or None, "isIllustrative": is_illustrative,
+    }
+    ranked = sorted(proba.items(), key=lambda kv: kv[1], reverse=True)
+    (top, p1) = ranked[0]
+    m = em.day_metrics(cutoff_day)
+    measured = ""
+    if m.get("sureAccuracy") is not None:
+        where = "mandals" if em.metrics.get("byDayNewMandal") else "villages"
+        measured = (f"; day-{cutoff_day} model: right on {round(100 * m['sureAccuracy'])}% of the fields it was sure about "
+                    f"in {where} it never saw ({round(100 * m['sureShare'])}% of fields were sure)")
+        if m.get("oddOneOut"):
+            measured += (f"; {round(100 * m['oddOneOut']['accuracy'])}% right on fields growing a different crop "
+                         f"from the rest of their village")
+    if p1 >= PREDICT_MIN_CONFIDENCE:
+        return base | {"cropCode": top, "confidence": round(p1, 4), "probabilities": {k: round(v, 4) for k, v in ranked},
+                       "statusCode": "EARLY_ESTIMATE",
+                       "statusReason": (f"Early estimate on day {cutoff_day} of the season: {top} {p1:.2f}" + measured)[:500],
+                       "expectedHarvestDate": None}
+    second = f", {ranked[1][0]} {ranked[1][1]:.2f}" if len(ranked) > 1 else ""
+    return base | {"cropCode": None, "confidence": None, "probabilities": {k: round(v, 4) for k, v in ranked},
+                   "statusCode": "TOO_EARLY",
+                   "statusReason": (f"Too early to tell on day {cutoff_day}: best guesses {top} {p1:.2f}{second}" + measured)[:500]}
 
-    1. the newest trained model that passed its release check (experimental=False) - may emit PREDICTED;
-    2. else the newest trained model (still experimental - learned from local labels, results stay PROVISIONAL);
-    3. else the rules model (always experimental).
+
+def load_model(model_dir: Path, name: str | None = None, season_type: str = "KHARIF"):
+    """Which full-season model a prediction run uses for a season of `season_type`, best first:
+
+    1. the newest trained model for that season type that passed its release check (experimental=False) - may emit
+       PREDICTED;
+    2. else the newest trained model for that season type (still experimental - results stay PROVISIONAL);
+    3. else, for Kharif, the rules model (always experimental); for other season types NoModel (fields are
+       INSUFFICIENT_DATA and go to officers, whose verifications train the first model).
 
     Picking simply "the newest file" let a weaker retrain silently replace a released model. Files trained with a
     different feature set are skipped, not fatal.
@@ -156,12 +209,18 @@ def load_model(model_dir: Path, name: str | None = None):
     trained: list[TrainedModel] = []
     if model_dir.is_dir():
         for path in sorted(model_dir.glob(f"{name or '*'}*.joblib"), key=lambda p: p.stat().st_mtime, reverse=True):
+            if path.name.startswith("cropsakshi-early-"):
+                continue  # early-season sets are loaded by early.load
             try:
                 m = TrainedModel(path)
             except Exception as e:  # noqa: BLE001 - an unreadable or outdated file must not stop the run
                 log.warning("skipping model %s: %s", path.name, e)
                 continue
+            if m.season_type != season_type:
+                continue
             if not m.meta.experimental:
                 return m
             trained.append(m)
-    return trained[0] if trained else RulesModel()
+    if trained:
+        return trained[0]
+    return RulesModel() if season_type == "KHARIF" else NoModel(season_type)

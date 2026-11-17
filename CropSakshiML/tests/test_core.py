@@ -522,3 +522,23 @@ def test_stop_ends_a_job_as_stopped_with_a_resume_hint():
         pipeline.STOP.clear()
     job_id, ok, error = Fake.finished
     assert job_id == "j1" and not ok and error.startswith("Stopped by the operator at site 3 of 3") and "again to continue" in error
+
+
+def test_models_are_per_season_type_and_rules_are_kharif_only(tmp_path):
+    import dataclasses, joblib
+    labels, series = _labels_and_series()
+    est, meta, metrics = train.train(train.build_training_set(labels, series, {"s": (START, END)}))
+    assert isinstance(classify.load_model(tmp_path, season_type="KHARIF"), classify.RulesModel)
+    none = classify.load_model(tmp_path, season_type="RABI")                       # no Rabi model, no Rabi rules
+    assert isinstance(none, classify.NoModel)
+    ph = phenology.compute(curve("paddy"), START, END)
+    rec = classify.decide(none, ph, parcel_id="p", season_id="s", cutoff=END, is_illustrative=False)
+    assert rec["statusCode"] == "INSUFFICIENT_DATA" and rec["cropCode"] is None and "Rabi" in rec["statusReason"]
+    train.save(est, dataclasses.replace(meta, name="cropsakshi-rf-rabi", version="r1"), metrics, tmp_path, "RABI")
+    assert classify.load_model(tmp_path, season_type="RABI").meta.version == "r1"
+    assert isinstance(classify.load_model(tmp_path, season_type="KHARIF"), classify.RulesModel)   # never crosses over
+    legacy = tmp_path / "cropsakshi-rf-old.joblib"                                 # saved before season types
+    b = joblib.load(tmp_path / "cropsakshi-rf-rabi-r1.joblib"); b.pop("seasonType"); b["version"] = "old"
+    joblib.dump(b, legacy)
+    assert classify.load_model(tmp_path, season_type="KHARIF").meta.version == "old"
+    assert isinstance(classify.load_model(tmp_path, season_type="SUMMER"), classify.NoModel)

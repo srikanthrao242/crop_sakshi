@@ -9,7 +9,11 @@ final case class SessionConfig(sessionExpireMinutes: Int, refreshExpireHours: In
 final case class OtpConfig(devMode: Boolean, ttlMinutes: Int, maxAttempts: Int)
 final case class StorageConfig(photoDir: String)
 /** The Python geo/ML service (CropSakshiML `serve`). The token is shared with it (CS_ML_SERVICE_TOKEN); never sent to browsers. */
-final case class MlServiceConfig(url: String, token: Option[String])
+final case class MlServiceConfig(url: String, token: Option[String], weekly: WeeklyRunConfig = WeeklyRunConfig())
+/** The weekly satellite update (WeeklyRunner): every `day` at `hour` (in `zone`), each season in progress gets new
+  * imagery and fresh estimates (early-season ones in its first weeks). Off unless enabled (CS_ML_WEEKLY_RUN=true). */
+final case class WeeklyRunConfig(enabled: Boolean = false, day: java.time.DayOfWeek = java.time.DayOfWeek.MONDAY, hour: Int = 6,
+                                 zone: java.time.ZoneId = java.time.ZoneId.of("Asia/Kolkata"))
 
 final case class AppConfig(
   env: String,
@@ -41,7 +45,13 @@ object AppConfig {
       session = SessionConfig(c.getInt("session.session-expire-minutes"), c.getInt("session.refresh-expire-hours")),
       otp = OtpConfig(c.getBoolean("otp.dev-mode"), c.getInt("otp.ttl-minutes"), c.getInt("otp.max-attempts")),
       storage = StorageConfig(c.getString("storage.photo-dir")),
-      ml = MlServiceConfig(c.getString("ml.url").stripSuffix("/"), Some(c.getString("ml.token").trim).filter(_.nonEmpty)),
+      ml = MlServiceConfig(c.getString("ml.url").stripSuffix("/"), Some(c.getString("ml.token").trim).filter(_.nonEmpty),
+        WeeklyRunConfig(
+          enabled = c.getBoolean("ml.weekly.enabled"),
+          day = java.time.DayOfWeek.valueOf(c.getString("ml.weekly.day").trim.toUpperCase),
+          hour = c.getInt("ml.weekly.hour"),
+          zone = java.time.ZoneId.of(c.getString("ml.weekly.zone")),
+        )),
     )
   }
 

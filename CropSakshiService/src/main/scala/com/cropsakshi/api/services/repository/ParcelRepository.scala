@@ -143,7 +143,7 @@ final case class ParcelRepositoryImpl(db: Db, scope: ScopeRepository, tasks: Tas
                                 st <- Tables.DictPredictionStatus if st.id === cp.dictPredictionStatusId
                                 mv <- Tables.ModelVersion if mv.id === cp.modelVersionId
                               } yield (cp, st.code, mv)).joinLeft(Tables.DictCrop).on(_._1.dictCropId === _.id)
-                                .sortBy(_._1._1.createdAt.desc).result
+                                .sortBy(r => (r._1._1.evidenceCutoff.desc, r._1._1.createdAt.desc)).result // same order as v_latest_prediction
                   verifs   <- (for {
                                 v  <- Tables.CropVerification if v.parcelId === req.parcelId && v.seasonId === req.seasonId
                                 es <- Tables.DictEvidenceSource if es.id === v.dictEvidenceSourceId

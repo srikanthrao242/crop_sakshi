@@ -9,6 +9,7 @@ Steps (run in this order; each is idempotent):
   zindi-files real labelled Telangana fields (Zindi Telangana Crop Health Challenge, Kharif 2023) -> upload files for
               the web UI (parcels GeoJSON + past crop records CSV, full and STARTER) in data/demo_upload/; needs
               data/zindi_tchc/Train.csv and data/demo_upload/01_villages_telangana.geojson (see zindi.py)
+  zindi-rabi-files  the same for Rabi 2023-24: a ~1,500-field sample of whole villages (files 10 and 11)
 
 Default file locations are the repo's gitignored data/ folder (see docs/FLOWS.md for the download sources).
 """
@@ -169,7 +170,7 @@ def step_insurance(client: CropSakshiClient, agri_year: str) -> dict:
 
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(prog="cropsakshi_ml.realdata")
-    ap.add_argument("step", choices=["geography", "fields", "stats", "pilot", "insurance", "zindi-files"])
+    ap.add_argument("step", choices=["geography", "fields", "stats", "pilot", "insurance", "zindi-files", "zindi-rabi-files"])
     ap.add_argument("--agri-year", default=None, help="pilot default 2018-19, insurance default 2026-27")
     ap.add_argument("--mandal", action="append", help=f"pilot mandal in {PILOT_DISTRICT} (repeatable)")
     ap.add_argument("--cell", type=int, default=100, help="grid cell size in metres (multiple of 10)")
@@ -178,6 +179,9 @@ def main(argv: list[str] | None = None) -> int:
     for noisy in ("httpx", "rasterio"):
         logging.getLogger(noisy).setLevel(logging.WARNING)
 
+    if args.step == "zindi-rabi-files":  # offline: Rabi 2023-24 sample for the Rabi early-season models
+        print(json.dumps(zindi.write_rabi_sample(ZINDI, UPLOAD / "01_villages_telangana.geojson", UPLOAD), indent=2))
+        return 0
     if args.step == "zindi-files":  # offline: no backend needed
         print(json.dumps(zindi.write_upload_files(ZINDI, UPLOAD / "01_villages_telangana.geojson", UPLOAD), indent=2))
         return 0

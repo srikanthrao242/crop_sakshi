@@ -4,7 +4,7 @@ import StopIcon from "@mui/icons-material/Stop";
 import { Alert, Box, Button, Checkbox, FormControlLabel, LinearProgress, MenuItem, Stack, TextField, Typography } from "@mui/material";
 import { useEffect, useState } from "react";
 import { MlServiceActions } from "../../api/actions/Actions";
-import { MlRun, MlRunProgress, MlServiceStatus } from "../../api/Types";
+import { MlRun, MlRunProgress, MlServiceStatus, WeeklyRunStatus } from "../../api/Types";
 import { useApp } from "../../context/AppContext";
 import { useAuth } from "../../context/AuthContext";
 import { useNotify } from "../../context/NotifyContext";
@@ -24,6 +24,16 @@ function describe(run: MlRun): string {
         return bi(`${r.mandal ?? ""}: `, `${r.mandal ?? ""}: `) + Object.entries(ha).map(([k, v]) => `${k} ${Number(v).toLocaleString("en-IN")} ha`).join(", ")
             + bi(` · ${(r.cellsCropland ?? 0).toLocaleString("en-IN")} cropland cells, ${r.scenes ?? 0} images (see Area vs official)`,
                  ` · ${(r.cellsCropland ?? 0).toLocaleString("en-IN")} సాగు కణాలు, ${r.scenes ?? 0} చిత్రాలు (అధికారిక గణాంకాలతో పోలిక చూడండి)`);
+    }
+    if (run.kind === "train" && r.bySeasonType) {
+        // One full-season model per season type, plus early-season sets (CropSakshiML pipeline.train_model).
+        const full = Object.entries(r.bySeasonType as Record<string, any>).map(([st, v]) => v.trained
+            ? `${st}: ${v.model?.name ?? ""} ${v.model?.version ?? ""} ` + (v.model?.isExperimental ? bi("(experimental)", "(ప్రయోగాత్మకం)") : bi("(RELEASED)", "(విడుదలైంది)"))
+              + (v.metrics?.macroF1 != null ? ` macro-F1 ${Number(v.metrics.macroF1).toFixed(2)}` : "")
+            : `${st}: ` + bi("not trained", "శిక్షణ కాలేదు") + (v.why ? ` (${v.why})` : ""));
+        const early = Object.entries((r.early ?? {}) as Record<string, any>).map(([st, v]) =>
+            `${st}: ` + (v.trained ? bi("early-season models trained (see Models)", "తొలి సీజన్ మోడళ్లు సిద్ధం (మోడళ్లు చూడండి)") : bi("early-season: not enough labels", "తొలి సీజన్: లేబుళ్లు సరిపోవు")));
+        return [...full, ...early].join(" · ");
     }
     if (run.kind === "train") {
         const m = r.model ?? {};
@@ -87,6 +97,8 @@ export function MlRunPanel({ onFinished }: { onFinished: () => void }) {
     const [records, setRecords] = useState(true);
     const [farmer, setFarmer] = useState(false);
     const [run, setRun] = useState<MlRun | null>(null);
+    const [weekly, setWeekly] = useState<WeeklyRunStatus | null>(null);
+    useEffect(() => { MlServiceActions.weekly().then(r => setWeekly(r.payload)).catch(() => undefined); }, [run?.state]);
 
     useEffect(() => { if (!seasonId && season) setSeasonId(season.id); }, [season, seasonId]);
     useEffect(() => { MlServiceActions.status().then(r => setStatus(r.payload)).catch(() => undefined); }, [run?.state]);
@@ -126,6 +138,17 @@ export function MlRunPanel({ onFinished }: { onFinished: () => void }) {
                 <Alert severity="warning" sx={{ mb: 1.5 }}>
                     {srv(status!.message)}. {status!.configured ? bi("Ask the system operator to start it (scripts/dev-ml-service.sh in development).", "దాన్ని ప్రారంభించమని సిస్టమ్ ఆపరేటర్‌ను అడగండి (డెవలప్‌మెంట్‌లో scripts/dev-ml-service.sh).") : ""}
                 </Alert>
+            )}
+            {weekly && (
+                <Typography variant="caption" component="div" sx={{ color: INK.secondary, mb: 1 }}>
+                    {weekly.enabled
+                        ? bi(`Weekly satellite update: every ${weekly.day.toLowerCase()} at ${weekly.hour}:00 (${weekly.zone}), every season in progress, all villages with fields.`,
+                             `వారపు ఉపగ్రహ నవీకరణ: ప్రతి ${weekly.day.toLowerCase()} ${weekly.hour}:00 (${weekly.zone}), నడుస్తున్న ప్రతి సీజన్, పొలాలున్న అన్ని గ్రామాలు.`)
+                          + (weekly.nextRunAt ? bi(` Next: ${new Date(weekly.nextRunAt).toLocaleString()}.`, ` తదుపరి: ${new Date(weekly.nextRunAt).toLocaleString()}.`) : "")
+                          + (weekly.lastRunAt ? bi(` Last: ${new Date(weekly.lastRunAt).toLocaleString()} (${weekly.lastRunSummary ?? ""}).`, ` చివరిది: ${new Date(weekly.lastRunAt).toLocaleString()} (${weekly.lastRunSummary ?? ""}).`) : "")
+                        : bi("Weekly satellite update is off: start updates below (a pilot turns it on with CS_ML_WEEKLY_RUN=true).",
+                             "వారపు ఉపగ్రహ నవీకరణ ఆఫ్‌లో ఉంది: కింద నవీకరణ ప్రారంభించండి (పైలట్‌లో CS_ML_WEEKLY_RUN=true తో ఆన్ అవుతుంది).")}
+                </Typography>
             )}
             <Stack direction={{ xs: "column", lg: "row" }} spacing={3} divider={<Box sx={{ borderLeft: { lg: `1px solid ${INK.grid}` } }} />}>
                 {canRun && (

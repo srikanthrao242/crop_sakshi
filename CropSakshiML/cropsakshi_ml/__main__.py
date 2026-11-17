@@ -1,7 +1,8 @@
 """Command line:  python -m cropsakshi_ml {ingest|predict|run|train|serve} ...
 
   python -m cropsakshi_ml run --season <uuid> [--village <uuid> ...] [--cutoff 2026-10-31]
-  python -m cropsakshi_ml train [--season <uuid> ...] [--include-farmer-confirmed]
+  python -m cropsakshi_ml train [--season <uuid> ...] [--include-farmer-confirmed]   (also trains the early-season sets)
+  python -m cropsakshi_ml train-early [--season <uuid> ...] [--no-records]            (early-season sets only)
   python -m cropsakshi_ml backtest --season <uuid> [--village <uuid> ...] [--step-days 7] [--json out.json]
   python -m cropsakshi_ml simulate-train [--fields 600] [--villages 6] [--seed 2026] [--register]
   python -m cropsakshi_ml serve [--port 9200]
@@ -34,6 +35,10 @@ def main(argv: list[str] | None = None) -> int:
     t.add_argument("--season", action="append")
     t.add_argument("--include-farmer-confirmed", action="store_true")
     t.add_argument("--include-records", action="store_true", help="also learn from imported past-season crop records")
+    te = sub.add_parser("train-early", help="early-season model sets only (one per season type), validated on unseen villages")
+    te.add_argument("--season", action="append")
+    te.add_argument("--include-farmer-confirmed", action="store_true")
+    te.add_argument("--no-records", action="store_true", help="do not learn from imported past crop records")
     b = sub.add_parser("backtest", help="replay a season week by week: when is the crop known, and is it right?")
     b.add_argument("--season", required=True)
     b.add_argument("--village", action="append")
@@ -89,6 +94,8 @@ def main(argv: list[str] | None = None) -> int:
                 "name": meta.name, "version": meta.version, "algorithm": meta.algorithm + " (SIMULATED training data)",
                 "cropClasses": list(meta.classes), "isExperimental": True, "artifactUri": "simulated/" + Path(out["path"]).name,
                 "metrics": out["metrics"], "trainingData": f"SIMULATED: {out['rows']} generated fields, not real labels"})
+        elif args.cmd == "train-early":
+            out = pipeline.train_early(settings, client, args.season, args.include_farmer_confirmed, not args.no_records)
         elif args.cmd == "train":
             out = pipeline.train_model(settings, client, args.season, args.include_farmer_confirmed,
                                        args.include_records)

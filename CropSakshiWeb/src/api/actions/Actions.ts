@@ -122,6 +122,7 @@ export const SatelliteActions = {
 /** Start ML work from the web; the backend forwards to the geo/ML service. */
 export const MlServiceActions = {
     status: (): R<T.MlServiceStatus> => post("ml/service/status", Payload({})),
+    weekly: (): R<T.WeeklyRunStatus> => post("ml/service/weekly", Payload({})),
     runSeason: (seasonId: string, villageIds: string[] | null, reprocess = false): R<T.MlRun> =>
         post("ml/service/run-season", Payload({ seasonId, villageIds, reprocess, predict: null })),
     train: (includeRecords: boolean, includeFarmerConfirmed: boolean, seasonIds: string[] | null = null): R<T.MlRun> =>

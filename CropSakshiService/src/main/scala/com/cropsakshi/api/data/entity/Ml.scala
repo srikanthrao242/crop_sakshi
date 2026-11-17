@@ -41,7 +41,9 @@ final case class FeatureWrite(
 )
 final case class FeatureWriteResult(written: Int)
 
-final case class FeatureSeriesReq(seasonId: UUID, parcelIds: List[UUID])
+/** historyDays: imagery before the season start to include (default 30 for charts; the ML service asks for the previous
+  * season too, up to MlRepository.HistoryDays). */
+final case class FeatureSeriesReq(seasonId: UUID, parcelIds: List[UUID], historyDays: Option[Int] = None)
 final case class FeaturePoint(
   parcelId: UUID,
   observationId: UUID,
@@ -64,7 +66,8 @@ final case class FeaturePoint(
 /** Training labels come from field evidence (officer / supervisor), optionally past-season department records
   * (crop_record, source RECORD) and farmer-confirmed crops. Never from predictions. */
 final case class LabelReq(seasonIds: Option[List[UUID]], includeFarmerConfirmed: Option[Boolean], includeRecords: Option[Boolean] = None)
-final case class TrainingLabel(parcelId: UUID, villageId: UUID, seasonId: UUID, cropCode: String, source: String)
+/** mandalId: for the stricter "new mandal" validation of early-season models (fields of one mandal look alike). */
+final case class TrainingLabel(parcelId: UUID, villageId: UUID, seasonId: UUID, cropCode: String, source: String, mandalId: Option[UUID] = None)
 
 /** Sowing date per parcel and season, so the ML service can measure crop growth in days after sowing instead of days
   * after the season start. From the parcel's current booking (source BOOKING), else an imported past-season record
@@ -94,6 +97,20 @@ final case class TrainingReadiness(
   readyWithRecords: Boolean,
   readyWithFarmer: Boolean,
   crops: List[CropReadiness],
+  bySeasonType: List[SeasonTypeReadiness] = Nil,   // models are trained per season type (Kharif / Rabi / Summer)
+)
+
+/** Training readiness of one season type: crops with >= minPerCrop labels and villages, per evidence tier. */
+final case class SeasonTypeReadiness(
+  seasonType: String,
+  officerVerified: Int,
+  fromRecords: Int,
+  farmerConfirmed: Int,
+  cropsReady: Int,
+  cropsReadyWithRecords: Int,
+  villagesWithRecords: Int,
+  readyWithRecords: Boolean,
+  crops: List[CropReadiness] = Nil,   // per crop, so the app can show which crops a season's model can learn next
 )
 
 final case class ModelRegister(
@@ -125,6 +142,9 @@ final case class JobDto(
 
 /** Starting ML work from the web: the backend forwards to the geo/ML service (CropSakshiML `serve`). */
 final case class MlServiceStatus(configured: Boolean, reachable: Boolean, busy: Boolean, message: String, runId: Option[String] = None)
+/** The weekly satellite update (WeeklyRunner) as shown on Processing jobs. */
+final case class WeeklyRunStatus(enabled: Boolean, day: String, hour: Int, zone: String, nextRunAt: Option[String],
+                                 lastRunAt: Option[String], lastRunSummary: Option[String], running: Boolean)
 final case class SeasonRunReq(seasonId: UUID, villageIds: Option[List[UUID]], reprocess: Option[Boolean], predict: Option[Boolean])
 /** Wall-to-wall crop area of one mandal for Area vs official (cell size in metres: 50, 100 or 200; default 100). */
 final case class AreaRunReq(seasonId: UUID, mandalId: UUID, cellM: Option[Int])

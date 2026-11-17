@@ -178,7 +178,7 @@ def backtest(client, model_dir, season_id: str, village_ids: list[str] | None, s
         series[f["parcelId"]].append(f)
     with_data = [p for p in parcels if series.get(p["id"])]
     labels = labels_by_parcel(client.labels([season_id], include_farmer_confirmed, include_records), season_id)
-    model = classify.load_model(model_dir)
+    model = classify.load_model(model_dir, season_type=season.get("seasonCode", "KHARIF"))
     sown = {pid: d for (pid, _), d in client.sowing([season_id], [p["id"] for p in with_data]).items()}
     result = run(model, series, [p["id"] for p in with_data], start, end, last, labels, step_days, sown)
     result["parcelsWithSowingDate"] = len(sown)

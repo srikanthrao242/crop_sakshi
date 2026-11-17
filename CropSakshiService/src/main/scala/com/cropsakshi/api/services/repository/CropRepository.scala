@@ -25,6 +25,10 @@ trait CropRepository {
 }
 
 object CropRepository {
+  /** Statuses a prediction write may carry, and the ones that carry no crop (CropSakshiML classify.py). */
+  val PredictionStatuses: Set[String] = Set("PROVISIONAL", "PREDICTED", "NEEDS_REVIEW", "INSUFFICIENT_DATA", "EARLY_ESTIMATE", "TOO_EARLY")
+  val NoCropStatuses: Set[String]     = Set("INSUFFICIENT_DATA", "TOO_EARLY")
+
   val live: ZLayer[Db & ScopeRepository & AuditRepository, Nothing, CropRepository] =
     ZLayer.fromFunction(CropRepositoryImpl.apply)
 
@@ -316,12 +320,13 @@ final case class CropRepositoryImpl(db: Db, scope: ScopeRepository, audit: Audit
       _       <- ZIO.fail(CSError.Validation("No predictions supplied")).when(preds.isEmpty)
       _       <- ZIO.fail(CSError.Validation("At most 5000 predictions per call")).when(preds.size > 5000)
       _       <- ZIO.foreachDiscard(preds) { p =>
-                   val valid = Set("PROVISIONAL", "PREDICTED", "NEEDS_REVIEW", "INSUFFICIENT_DATA").contains(p.statusCode)
+                   val valid = CropRepository.PredictionStatuses.contains(p.statusCode)
+                   val noCrop = CropRepository.NoCropStatuses.contains(p.statusCode)
                    ZIO.fail(CSError.Validation(s"Invalid status ${p.statusCode}", Some("statusCode"))).unless(valid) *>
-                     ZIO.fail(CSError.Validation("INSUFFICIENT_DATA must not carry a crop", Some("cropCode")))
-                       .when(p.statusCode == "INSUFFICIENT_DATA" && p.cropCode.isDefined) *>
-                     ZIO.fail(CSError.Validation("A crop is required unless INSUFFICIENT_DATA", Some("cropCode")))
-                       .when(p.statusCode != "INSUFFICIENT_DATA" && p.cropCode.isEmpty) *>
+                     ZIO.fail(CSError.Validation(s"${p.statusCode} must not carry a crop", Some("cropCode")))
+                       .when(noCrop && p.cropCode.isDefined) *>
+                     ZIO.fail(CSError.Validation("A crop is required unless INSUFFICIENT_DATA or TOO_EARLY", Some("cropCode")))
+                       .when(!noCrop && p.cropCode.isEmpty) *>
                      ZIO.fail(CSError.Validation("confidence must be between 0 and 1", Some("confidence")))
                        .when(p.confidence.exists(c => c < 0 || c > 1))
                  }
@@ -334,6 +339,10 @@ final case class CropRepositoryImpl(db: Db, scope: ScopeRepository, audit: Audit
                                  }
                      status <- Dict.id(Dict.PredictionStatus, p.statusCode)
                      crop   <- Dict.idOpt(Dict.Crop, p.cropCode)
+                     // A result for an earlier date than one already stored (a replay) is history only: it neither opens
+                     // nor cancels tasks, and v_latest_prediction keeps showing the later evidence.
+                     newest <- Tables.CropPrediction.filter(c => c.parcelId === p.parcelId && c.seasonId === p.seasonId).map(_.evidenceCutoff).max.result
+                     replay  = newest.exists(_.after(p.evidenceCutoff.sql))
                      id      = UUID.randomUUID()
                      _      <- Tables.CropPrediction += Tables.CropPredictionRow(
                                  id = id, parcelId = p.parcelId, seasonId = p.seasonId, modelVersionId = model, dictCropId = crop,
@@ -342,16 +351,19 @@ final case class CropRepositoryImpl(db: Db, scope: ScopeRepository, audit: Audit
                                  validPixelCount = p.validPixelCount, isIllustrative = p.isIllustrative, createdAt = now(),
                                  expectedHarvestDate = p.expectedHarvestDate.map(_.sql),
                                )
-                     review  = p.statusCode == "NEEDS_REVIEW" || (p.statusCode == "PREDICTED" && p.confidence.exists(_ < CropRepository.ReviewConfidence))
-                     task   <- if (review) TaskRepository.openTask(p.parcelId, p.seasonId, "LOW_CONFIDENCE", Some(id), None, None, None, 2)
+                     review  = !replay && (p.statusCode == "NEEDS_REVIEW" || (p.statusCode == "PREDICTED" && p.confidence.exists(_ < CropRepository.ReviewConfidence)))
+                     task   <- if (replay) DBIO.successful(None)
+                               else if (review) TaskRepository.openTask(p.parcelId, p.seasonId, "LOW_CONFIDENCE", Some(id), None, None, None, 2)
                                else if (p.statusCode == "INSUFFICIENT_DATA") TaskRepository.openTask(p.parcelId, p.seasonId, "INSUFFICIENT_DATA", Some(id), None, None, None, 3)
                                else DBIO.successful(None)
                      // The satellite can now see this field: an "insufficient data" visit nobody has made yet is no longer
                      // needed. Only OPEN / ASSIGNED tasks are cancelled; one already inspected stays for the supervisor.
-                     _      <- if (p.statusCode == "INSUFFICIENT_DATA") DBIO.successful(0)
+                     // Early-season results (EARLY_ESTIMATE, TOO_EARLY) open no task at all: in the first weeks most fields
+                     // cannot be told apart yet, and that is not a reason to send an officer (FLOWS 12.3).
+                     _      <- if (replay || CropRepository.NoCropStatuses.contains(p.statusCode)) DBIO.successful(0)
                                else CropRepository.cancelOpenTasks(p.parcelId, p.seasonId, "INSUFFICIENT_DATA",
                                       s"Cancelled automatically: satellite data became available (prediction $id)")
-                     mismatch <- CropRepository.bookingMismatchTask(p.parcelId, p.seasonId)
+                     mismatch <- if (replay) DBIO.successful(None) else CropRepository.bookingMismatchTask(p.parcelId, p.seasonId)
                    } yield task.orElse(mismatch)
                  }).flatMap(tasks => audit.action(session, "PREDICTIONS_WRITE", "crop_prediction", None, Json.fromInt(preds.size)).map(_ => tasks)))
     } yield PredictionWriteResult(preds.size, created.count(_.isDefined))

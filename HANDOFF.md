@@ -1,9 +1,73 @@
 # CropSakshi — session handoff
 
 Read this first when resuming work (with `README.md` for run instructions and design rules, `docs/FLOWS.md` for the
-learning guide). Last updated: 2026-11-12.
+learning guide). Last updated: 2026-11-16.
 
 ## Resume here (TL;DR)
+
+**16 Nov 2026 — early-season work finished (draft PR #5, branch `early-season-models`):**
+- Downloads done; backend compiled and restarted (migrations V202611150001/2 applied); `WeeklyRunnerSpec` (4 tests).
+- Trained: early sets Kharif + Rabi, full-season `cropsakshi-rf-kharif` (F1 0.76) and `cropsakshi-rf-rabi` (F1 0.84),
+  all experimental. Numbers: FLOWS §12.4.
+- **Key finding:** labelled fields cluster by place (89% of a village's fields share a crop); location alone scores
+  70% (Kharif) / 77% (Rabi) on new mandals. New measure "odd one out" (fields unlike their village) is stored with
+  every early model, quoted in the field reason and shown in the Models table. Kharif early 55–60% there (real
+  signal); Rabi early ~40% (mostly place) until ~day 84. **Do not quote Rabi 77–88% early figures as satellite skill**
+  in the deck/video.
+- Fixes: no stress alert from early estimates; "Experimental model" note (was "rules model"); Telugu for early reasons.
+- Live: Shapur Rabi 2026-27 day 46 → 3 early estimates, 170 too early; Kharif 2026 replayed 15 Jun–10 Aug (history).
+- Submission material updated 16 Nov evening: deck (28 slides; new "A crop estimate from the first weeks" and "Every
+  season, updated every week"; Rabi data, yields, statuses, current model numbers) → `data/submission/*.pptx|pdf`;
+  videos with a new section "3 · Early-season estimates" (slides s10/s11, clips `page_early_field`, `page_early_models`,
+  recorder scene `early`) → `data/demo_video/` (en 6.9 min, te 6.7 min, + .srt); project document
+  `docs/submission/CropSakshi_Project_Documentation.docx` gains "Status at 16 November 2026". Build scripts live in the
+  session scratchpad (`deck/build_deck.js`, `video/v2/build2.py`, `video/web_scenes.py`, `specwork/edit_spec16.py`).
+- UI fixes found while recording: stale "No model yet for RABI" placeholder hidden once a Rabi model exists; accuracy
+  table headers wrap (Telugu column was cut off); early model versions now UTC like full-season ones.
+- 17 Nov plan item done early (16 Nov evening): "crop list grows with verified labels". Processing jobs → "Crops the
+  model knows" (per season type: known crops, crops learned next with progress to 15 fields / 3 villages, Summer "no
+  model yet"); field page note "<crop> is not in this model yet" (Shapur S89, Kharif 2026, verified soybean). Backend:
+  `SeasonTypeReadiness.crops`. FLOWS 12.5. Deck slide 16 (29 slides), video slide s12 + clips `page_croplist_field`,
+  `page_croplist_models` (recorder scene `croplist`; en 7.4 min, te 7.1 min), project document subsection.
+  Note: after changing a case class used by a derived circe encoder, sbt's incremental compile kept the old encoder
+  (IndexOutOfBoundsException at runtime); `CropSakshiService/clean` fixed it.
+- Running-cost estimate kept OUT of the submission material (user's choice): separate document
+  `data/cost_estimate/CropSakshi_Running_Cost_Estimate.docx|pdf` (from cost.html) and docs/RUNNING_COST.md. Pilot
+  mandal ≈ ₹30,000/month, all Telangana ≈ ₹6.2 lakh/month. Deck (29 slides), PDF, project document and video say
+  "ready for a one-mandal pilot" with no cost figures.
+- Upload limit 10 MB per file: `data/submission_video/CropSakshi_demo_{en,te}UI_10MB.mp4` (two-pass x264, ~9.7 MB,
+  1080p, text checked readable); deck 2.3 MB, PDF 2.9 MB, project document 1.0 MB.
+- Field page now orders predictions by evidence date (matches the parcel list).
+- Next: user reviews deck/video/doc, merges PR #5, submits by 19 Nov.
+
+**15 Nov 2026 — early-season models, Rabi, previous-season history (branch `early-season-models`):**
+- Why: the challenge wants the satellite to propose the crop "within weeks of sowing"; the full-season model waits 75
+  days. Design and measured results: FLOWS §12.3.
+- ML: `early.py` (one model per 2 weeks of the season, per season type; GroupKFold by village AND by mandal, both
+  stored), `classify.decide_early` (EARLY_ESTIMATE if top ≥ 0.60 else TOO_EARLY), `pipeline.predict` uses the early set
+  before day 75, `pipeline.train_early` (also run by `train`), CLI `train-early`. History: `phenology.HISTORY_DAYS`=180,
+  ingest fetches from start−180 (`PRE_SEASON_DAYS`), `client.series(historyDays=180)`. Tests: `tests/test_early.py`.
+- Backend: migration `V202611150001__early_season_estimates.sql` (statuses EARLY_ESTIMATE, TOO_EARLY; register view
+  treats TOO_EARLY like INSUFFICIENT_DATA); `writePredictions` opens no task for either; `FeatureSeriesReq.historyDays`
+  (default 30, max 180); `TrainingLabel.mandalId`; procurement basis `EARLY_MODEL`. **Not compiled yet** (backend was
+  left running for the downloads) → `sbt CropSakshiService/compile`, then restart the backend.
+- Web: Models panel week-by-week table (new village / new mandal); procurement basis label. Mobile: TOO_EARLY text,
+  "early estimate" note.
+- Data: crop BENGALGRAM (dictionary), season Rabi 2023-24 (2023-10-01..2024-03-31, id 6be749c0-…), 1,506 Rabi Zindi
+  fields + records loaded (files 10/11). Downloads started 15 Nov ~18:40: Kharif 2023 history (Dec 2022–May 2023, 283
+  villages) and Rabi 2023-24 (Apr 2023–Mar 2024, 138 villages); logs in the session scratchpad `early/`.
+- Every season type (later the same day): full-season models per season type (`cropsakshi-rf-<type>`, bundle
+  `seasonType`, old bundles = Kharif), rules model Kharif-only, `classify.NoModel` for a season type without a model
+  (INSUFFICIENT_DATA → officers), readiness per season type, Rabi yields `V202611150002`, model registry accepts a
+  0-crop experimental placeholder. FLOWS §12.3 table.
+- Weekly scheduler: backend `WeeklyRunner` (FLOWS §10.2), config `ml.weekly` (off unless `CS_ML_WEEKLY_RUN=true`),
+  `ml/service/weekly`, line in the web run panel. Season **Rabi 2026-27** (2026-10-01..2027-03-31, id c9313c37-…)
+  created for the live early-season demo; its Shapur imagery is fetched after the backend restart.
+- Next: compile + restart backend → `python -m cropsakshi_ml train-early` → fill FLOWS §12.4 with the numbers → run
+  Shapur Kharif 2026 at an early cutoff (`run --cutoff 2026-07-27`) for screenshots → deck + video.
+- Honest finding: holding out whole mandals lowers early accuracy (day 56: 72% → 59% overall, 83% → 77% when sure).
+  The field reason quotes the new-mandal figure.
+
 
 **12 Nov 2026 later — early-season backtest, rules 0.3.0, HLS Landsat, days after sowing (uncommitted):**
 - `python -m cropsakshi_ml backtest` (new `backtest.py`, read-only) replays a season week by week (FLOWS §12.2).

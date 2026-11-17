@@ -29,7 +29,31 @@ function EvidenceColumn({ title, color, icon, children }: { title: string; color
     );
 }
 
-function SatelliteEvidence({ parcelId, prediction }: { parcelId: string; prediction?: Prediction }) {
+/** A crop the model has never learned cannot be predicted: say so, and say how it gets learned, so the field reads as
+ *  "not yet" rather than "the model is wrong" (FLOWS 12.5). The model's crops are the keys of its probabilities. */
+function UnknownCropNote({ prediction, actual }: { prediction?: Prediction; actual?: { code: string; byOfficer: boolean } }) {
+    const { tx, label } = useApp();
+    const known = Object.keys(prediction?.probabilities ?? {});
+    if (!actual || known.length === 0 || known.includes(actual.code) || ["FALLOW", "OTHER"].includes(actual.code)) return null;
+    const crop = label("CS_CROP", actual.code);
+    const list = known.filter(c => !["FALLOW", "OTHER"].includes(c)).map(c => label("CS_CROP", c)).join(", ");
+    return (
+        <Box sx={{ mt: 1, p: 1, borderRadius: 1, bgcolor: "#E8F0F8" }}>
+            <Typography variant="body2" sx={{ fontWeight: 600, color: "#2F6FB0" }}>
+                {tx(`${crop} is not in this model yet`, `${crop} ఇంకా ఈ మోడల్‌లో లేదు`)}
+            </Typography>
+            <Typography variant="caption" component="div">
+                {tx(`The model knows ${known.length} crops (${list}), so it cannot name ${crop}. A crop is added at the next training once 15 fields of it are verified in 3 villages. `,
+                    `మోడల్‌కు ${known.length} పంటలు తెలుసు (${list}), కాబట్టి ${crop} ను చెప్పలేదు. ఒక పంటకు 3 గ్రామాల్లో 15 పొలాలు ధృవీకరించబడితే తదుపరి శిక్షణలో అది చేరుతుంది. `)}
+                {actual.byOfficer
+                    ? tx("This field's verification counts towards that.", "ఈ పొలం ధృవీకరణ దానికి లెక్కలోకి వస్తుంది.")
+                    : tx("An officer's verification of this field would count towards that.", "ఈ పొలాన్ని అధికారి ధృవీకరిస్తే అది లెక్కలోకి వస్తుంది.")}
+            </Typography>
+        </Box>
+    );
+}
+
+function SatelliteEvidence({ parcelId, prediction, actual }: { parcelId: string; prediction?: Prediction; actual?: { code: string; byOfficer: boolean } }) {
     const { t, season, refreshKey, label } = useApp();
     const { data, loading } = useLoad(() => SatelliteActions.series(season!.id, [parcelId]).then(r => r.payload), [parcelId, season?.id, refreshKey], !!season);
     if (!season) return null;
@@ -56,6 +80,7 @@ function SatelliteEvidence({ parcelId, prediction }: { parcelId: string; predict
                     <CropProbabilities probabilities={prediction.probabilities} chosen={prediction.cropCode} label={c => label("CS_CROP", c)} />
                     {prediction.statusReason && <Typography variant="body2" sx={{ mt: 1 }}>{srv(prediction.statusReason)}</Typography>}
                     {prediction.modelIsExperimental && <Typography variant="caption" component="div" sx={{ color: INK.secondary, mt: 0.5 }}>{t("provisionalNote")}</Typography>}
+                    <UnknownCropNote prediction={prediction} actual={actual} />
                 </>
             )}
         </>
@@ -82,10 +107,14 @@ export default function ParcelDetailTile() {
     const officerV = data.verifications.find(v => v.sourceCode === "FIELD_OFFICER");
     const supervisorV = data.verifications.find(v => v.sourceCode === "SUPERVISOR");
     const booking = data.bookings.find(b => !b.superseded);
+    // What the field really grows, best evidence first: an officer's or supervisor's verification, else the farmer's word.
+    const officerCrop = supervisorV?.cropCode ?? officerV?.cropCode;
+    const farmerCrop = farmerV?.cropCode ?? booking?.items[0]?.cropCode;
+    const actual = officerCrop ? { code: officerCrop, byOfficer: true } : farmerCrop ? { code: farmerCrop, byOfficer: false } : undefined;
 
     const history = [
         ...data.bookings.map(b => ({ at: b.createdAt, icon: <AgricultureIcon />, text: `${tx("Crop reported by", "పంట నమోదు చేసినవారు")} ${b.reportedByName ?? tx("farmer", "రైతు")}${b.farmerName && b.farmerName !== b.reportedByName ? ` ${tx("for", "తరఫున")} ${b.farmerName}` : ""}: ${b.items.map(i => `${label("CS_CROP", i.cropCode)} ${i.areaHa} ha`).join(", ")}${b.superseded ? tx(" (superseded)", " (మార్చబడింది)") : ""}` })),
-        ...data.predictions.map(p => ({ at: p.createdAt, icon: <SatelliteAltIcon />, text: `${p.modelName} ${p.modelVersion}: ${p.cropCode ? label("CS_CROP", p.cropCode) : tx("no crop", "పంట లేదు")} · ${label("CS_PREDICTION_STATUS", p.statusCode)}${p.confidence != null ? ` · ${pct(p.confidence)}` : ""}${p.isIllustrative ? ` · ${t("illustrative")}` : ""}` })),
+        ...data.predictions.map(p => ({ at: p.createdAt, icon: <SatelliteAltIcon />, text: `${p.modelName} ${p.modelVersion}: ${p.cropCode ? label("CS_CROP", p.cropCode) : tx("no crop", "పంట లేదు")} · ${label("CS_PREDICTION_STATUS", p.statusCode)}${p.confidence != null ? ` · ${pct(p.confidence)}` : ""}${p.isIllustrative ? ` · ${t("illustrative")}` : ""} · ${tx("images to", "చిత్రాలు")} ${dt(p.evidenceCutoff)}` })),
         ...data.verifications.map(v => ({ at: v.uploadedAt, icon: v.sourceCode === "SUPERVISOR" ? <GavelIcon /> : <BadgeIcon />, text: `${label("CS_EVIDENCE_SOURCE", v.sourceCode)} (${v.verifiedByName ?? ""}): ${label("CS_VERIFICATION_DECISION", v.decisionCode)} ${label("CS_CROP", v.cropCode)}${v.notes ? ` — “${v.notes}”` : ""}${v.gpsAccuracyM != null ? ` · GPS ±${v.gpsAccuracyM} m` : ""}` })),
     ].sort((a, b) => b.at.localeCompare(a.at));
 
@@ -150,7 +179,7 @@ export default function ParcelDetailTile() {
                 </Stack>
             ))}
 
-            {has("CS_VIEW_SATELLITE", "CS_MANAGE_JOBS") && <SatelliteEvidence parcelId={s.id} prediction={latest} />}
+            {has("CS_VIEW_SATELLITE", "CS_MANAGE_JOBS") && <SatelliteEvidence parcelId={s.id} prediction={latest} actual={actual} />}
 
             <Divider sx={{ my: 1.5 }} />
             <Typography variant="overline" sx={{ color: INK.secondary }}>{t("history")}</Typography>

@@ -38,6 +38,9 @@ object MlRepository {
 
   val MaxFeatureBatch = 5000
   val MaxSeriesParcels = 2000
+  // Mirror of phenology.HISTORY_DAYS: how far before the season start the ML service may read imagery (previous season).
+  val HistoryDays      = 180
+  val DefaultHistory   = 30
 
   // Mirror of train.py (MIN_PER_CLASS, MIN_VILLAGES, RELEASE_MACRO_F1, RELEASE_MIN_RECALL).
   val MinPerCrop       = 15
@@ -125,10 +128,13 @@ final case class MlRepositoryImpl(db: Db, scope: ScopeRepository, audit: AuditRe
   override def series(session: CSSession, req: FeatureSeriesReq): Task[List[FeaturePoint]] =
     for {
       _      <- ZIO.fail(CSError.Validation(s"At most ${MlRepository.MaxSeriesParcels} parcels per call")).when(req.parcelIds.size > MlRepository.MaxSeriesParcels)
+      _      <- ZIO.fail(CSError.Validation(s"historyDays must be 0-${MlRepository.HistoryDays}"))
+                  .when(req.historyDays.exists(d => d < 0 || d > MlRepository.HistoryDays))
       _      <- requireParcels(session, req.parcelIds.toSet)
       season <- db.run(Tables.CropSeason.filter(_.id === req.seasonId).map(s => (s.startDate, s.endDate)).result.headOption)
       rows   <- season.fold(ZIO.succeed(Seq.empty)) { case (start, end) =>
-                  val from = Timestamp.valueOf(start.toLocalDate.minusDays(30).atStartOfDay)
+                  val back = req.historyDays.getOrElse(MlRepository.DefaultHistory).toLong
+                  val from = Timestamp.valueOf(start.toLocalDate.minusDays(back).atStartOfDay)
                   val to   = Timestamp.valueOf(end.toLocalDate.plusDays(1).atStartOfDay)
                   db.run((for {
                     f   <- Tables.ParcelFeature if f.parcelId inSet req.parcelIds
@@ -212,7 +218,8 @@ final case class MlRepositoryImpl(db: Db, scope: ScopeRepository, audit: AuditRe
       db.run(for {
         ev  <- evidence.result
         rec <- if (req.includeRecords.getOrElse(false)) records.result else DBIO.successful(Seq.empty)
-      } yield (ev, rec)).map { case (ev, rec) =>
+        mnd <- Tables.Village.filter(_.id.inSet((ev.map(_._2) ++ rec.map(_._2)).toSet)).map(v => (v.id, v.mandalId)).result
+      } yield (ev, rec, mnd.toMap)).map { case (ev, rec, mandalOf) =>
         val fromRecords = rec.groupBy(r => (r._1, r._3)).values.flatMap { rs =>
           val main  = rs.sortBy(r => (r._5.map(-_), r._4)).head // largest recorded area first (unknown area last), then crop code
           val areas = rs.flatMap(_._5)
@@ -222,7 +229,7 @@ final case class MlRepositoryImpl(db: Db, scope: ScopeRepository, audit: AuditRe
         (ev ++ fromRecords).groupBy(e => (e._1, e._3)).values
           .map(_.minBy(e => (rank(e._5), -e._6.getTime)))
           .toList.sortBy(e => (e._1.toString, e._3.toString))
-          .map { case (parcel, village, season, crop, src, _) => TrainingLabel(parcel, village, season, crop, src) }
+          .map { case (parcel, village, season, crop, src, _) => TrainingLabel(parcel, village, season, crop, src, mandalOf.get(village)) }
       }
     }
 
@@ -249,18 +256,21 @@ final case class MlRepositoryImpl(db: Db, scope: ScopeRepository, audit: AuditRe
     }
 
   override def readiness(session: CSSession, req: LabelReq): Task[TrainingReadiness] =
-    labels(session, req.copy(includeFarmerConfirmed = Some(true), includeRecords = Some(true))).map { all =>
+    (labels(session, req.copy(includeFarmerConfirmed = Some(true), includeRecords = Some(true))) <*>
+      db.run((Tables.CropSeason join Tables.DictSeasonType on (_.dictSeasonTypeId === _.id)).map { case (s, t) => (s.id, t.code) }.result)
+    ).map { case (all, seasonTypes) =>
       import MlRepository.*
       // Three tiers, each including the one before: officer/supervisor -> + past records -> + farmer-confirmed.
       def isOfficer(l: TrainingLabel) = l.source == "SUPERVISOR" || l.source == "FIELD_OFFICER"
       val officer     = all.filter(isOfficer)
       val withRecords = all.filter(l => isOfficer(l) || l.source == "RECORD")
-      val crops = all.groupBy(_.cropCode).toList.map { case (crop, ls) =>
+      def cropsOf(labels: List[TrainingLabel]) = labels.groupBy(_.cropCode).toList.map { case (crop, ls) =>
         val off = ls.filter(isOfficer)
         val rec = ls.filter(l => isOfficer(l) || l.source == "RECORD")
         CropReadiness(crop, off.size, rec.size - off.size, ls.size - rec.size, off.map(_.villageId).distinct.size,
           rec.map(_.villageId).distinct.size, ls.map(_.villageId).distinct.size)
       }.sortBy(c => (-c.officerVerified, -c.fromRecords, -c.farmerConfirmed, c.cropCode))
+      val crops = cropsOf(all)
       val ready     = crops.count(_.officerVerified >= MinPerCrop)
       val readyRec  = crops.count(c => c.officerVerified + c.fromRecords >= MinPerCrop)
       val readyFarm = crops.count(c => c.officerVerified + c.fromRecords + c.farmerConfirmed >= MinPerCrop)
@@ -271,13 +281,28 @@ final case class MlRepositoryImpl(db: Db, scope: ScopeRepository, audit: AuditRe
         MinPerCrop, MinVillages, ReleaseMacroF1, ReleaseMinRecall, officer.size, withRecords.size - officer.size,
         all.size - withRecords.size, villages, villagesR, villagesF, ready, readyRec, readyFarm,
         ready >= 2 && villages >= MinVillages, readyRec >= 2 && villagesR >= MinVillages, readyFarm >= 2 && villagesF >= MinVillages, crops,
+        bySeasonType = {
+          val typeOf = seasonTypes.toMap
+          all.groupBy(l => typeOf.getOrElse(l.seasonId, "?")).toList.sortBy(_._1).map { case (st, ls) =>
+            val off = ls.filter(isOfficer)
+            val rec = ls.filter(l => isOfficer(l) || l.source == "RECORD")
+            val byCropOff = off.groupBy(_.cropCode).values.count(_.size >= MinPerCrop)
+            val byCropRec = rec.groupBy(_.cropCode).values.count(_.size >= MinPerCrop)
+            val vRec      = rec.map(_.villageId).distinct.size
+            SeasonTypeReadiness(st, off.size, rec.size - off.size, ls.size - rec.size, byCropOff, byCropRec, vRec,
+              byCropRec >= 2 && vRec >= MinVillages, cropsOf(ls))
+          }
+        },
       )
     }
 
   override def registerModel(session: CSSession, r: ModelRegister): Task[ModelVersionDto] =
     for {
       _       <- ZIO.fail(CSError.Validation("name and version are required")).when(r.name.isBlank || r.version.isBlank)
-      _       <- ZIO.fail(CSError.Validation("At least two crop classes are required", Some("cropClasses"))).when(r.cropClasses.distinct.size < 2)
+      // A model names at least two crops; the one exception is the experimental "no model yet" placeholder of a season
+      // type without labels (CropSakshiML classify.NoModel), which names none and only writes INSUFFICIENT_DATA.
+      _       <- ZIO.fail(CSError.Validation("At least two crop classes are required", Some("cropClasses")))
+                   .when(r.cropClasses.distinct.size < 2 && !(r.cropClasses.isEmpty && r.isExperimental))
       known   <- db.run(Tables.DictCrop.filter(_.code inSet r.cropClasses).map(_.code).result)
       unknown  = r.cropClasses.filterNot(known.contains)
       _       <- ZIO.fail(CSError.Validation(s"Unknown crop classes: ${unknown.mkString(",")}", Some("cropClasses"))).when(unknown.nonEmpty)
