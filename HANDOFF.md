@@ -5,6 +5,32 @@ learning guide). Last updated: 2026-11-18.
 
 ## Resume here (TL;DR)
 
+**18 Nov 2026, evening — TISC submission material final; application form filled, not yet submitted by Claude:**
+- Final files (gitignored `data/`): `submission/CropSakshi_TISC2026_Challenge07.pdf` (2.7 MB, 29 slides; this is
+  the one uploaded to the form's "Upload Pitch Deck", PDF/PPT max 10 MB) and `.pptx`; `submission_video/*_10MB.mp4`
+  (9.6 MB each, en 7.8 min / te 7.4 min); full quality + `.srt` in `demo_video/`. Previous versions:
+  `<scratchpad>/old_deliverables/`.
+- Videos are shared through the user's Google Drive folder (public, view only; checked without sign-in):
+  https://drive.google.com/drive/folders/17KTR-ZSlgxNwbv3Sy55OxwN0CqiQxRWd (subfolders "videos", "ppt&pdf"; the user
+  uploaded the `submission_video` copies). The link is on deck slides 1 and 29 and at the end of the form text. Keep
+  the folder unchanged until judging ends (Demo Day 1 Dec, T-Hub).
+- Form (forms.zohopublic.com THub TISC2026ApplicationForm): Researcher; problem 07; description = 1,474-char text
+  (max 1,500; saved at `<scratchpad>/form_desc.txt`); PDF attached (2.57 MB); confirmation ticked. Checked read-only;
+  suggested capitalising the name and dropping `?usp=sharing` from the link. The user submits; never submit for them.
+- Deck changes today: new slide 14 "How sure is an early estimate?" (accuracy dialog); slide 24 says area estimates
+  are far off official figures today (Manthani paddy +143%), a reason to verify, not a planning figure; slide 28 adds
+  "Why it stays affordable" (no cost figures; costs stay in `docs/RUNNING_COST.md`); theme link colour is light green
+  (`hlink BFE3C8`) so links read on dark slides. Video opens with a 9 s "Recorded from the running system" card.
+- Challenge fit (official page): all three asks met (satellite crop per parcel, farmer mobile verification, early
+  stress). Weak points a judge may raise: stand-in survey numbers (no cadastral data yet), Kharif macro-F1 0.77 below
+  the 0.80 release gate, area-vs-official gaps, synthetic farmers / SIMULATED insurance, single-person team.
+- Build tools (all in the session scratchpad, which macOS may clean): deck `deck/build_deck.js`
+  (`NODE_PATH=$PWD/node_modules node build_deck.js`, PDF via Keynote osascript — start Keynote first; pages via
+  `swift render.swift <pdf> pages`); videos `video/v2/build2.py en|te`, then `video/enc10.sh <in> <out>` (two-pass
+  x264, about 9.5 MB); frame grabs `video/grab.py`; clips `video/web_scenes.py`, `video/mobile_scenes.py`.
+- Repo: commits ec4912a (web fixes) and a839847 (docs) pushed to `model-panel-insurance-seasons`, PR #6 open, not
+  merged (the user merges). Background services from the recording (backend, ML, Metro, emulator) may still run.
+
 **18 Nov 2026 — clean-database demo run end to end (branch `model-panel-insurance-seasons`, PR after #5):**
 - DB reset with `scripts/reset_to_clean.sql -v keep_geography=1`, then everything loaded from the web (FLOWS §20 has
   the 16 steps with results and times). Training imagery: Kharif 2023-24 13 h, Rabi 2023-24 10 h (8 workers).
