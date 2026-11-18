@@ -152,7 +152,7 @@ export function MlRunPanel({ onFinished }: { onFinished: () => void }) {
             )}
             <Stack direction={{ xs: "column", lg: "row" }} spacing={3} divider={<Box sx={{ borderLeft: { lg: `1px solid ${INK.grid}` } }} />}>
                 {canRun && (
-                    <Box sx={{ flex: 3 }}>
+                    <Box sx={{ flex: 3, minWidth: 0 }}>
                         <Typography variant="subtitle2">{tr("Satellite update")}</Typography>
                         <Typography variant="caption" component="div" sx={{ color: INK.secondary, mb: 1 }}>
                             {bi("Fetches new Sentinel-2 and radar images for the season, reads every mapped field, and ", "సీజన్‌కు కొత్త Sentinel-2 మరియు రాడార్ చిత్రాలు తెచ్చి, పటంలోని ప్రతి పొలాన్ని చదివి, ")}
@@ -160,7 +160,7 @@ export function MlRunPanel({ onFinished }: { onFinished: () => void }) {
                                 : bi("writes crop predictions (and inspection tasks where unsure).", "పంట అంచనాలు రాస్తుంది (అనిశ్చితంగా ఉన్నచోట తనిఖీ పనులు కూడా).")}
                             {" "}{bi("Takes a few minutes per village.", "ఒక్కో గ్రామానికి కొన్ని నిమిషాలు పడుతుంది.")}
                         </Typography>
-                        <Stack direction={{ xs: "column", sm: "row" }} spacing={1.5} alignItems={{ sm: "center" }}>
+                        <Stack direction={{ xs: "column", sm: "row" }} spacing={1.5} alignItems={{ sm: "center" }} useFlexGap flexWrap="wrap">
                             <TextField select size="small" label={tr("Season")} value={seasonId} onChange={e => setSeasonId(e.target.value)} sx={{ minWidth: 200 }}>
                                 {seasons.map(s => <MenuItem key={s.id} value={s.id}>{label("CS_SEASON_TYPE", s.seasonCode) || s.seasonName} {s.agriYear}</MenuItem>)}
                             </TextField>
@@ -175,13 +175,13 @@ export function MlRunPanel({ onFinished }: { onFinished: () => void }) {
                     </Box>
                 )}
                 {canTrain && (
-                    <Box sx={{ flex: 2 }}>
+                    <Box sx={{ flex: 2, minWidth: 0 }}>
                         <Typography variant="subtitle2">{tr("Train crop model")}</Typography>
                         <Typography variant="caption" component="div" sx={{ color: INK.secondary, mb: 1 }}>
                             {bi("Learns from verified fields (and, if ticked, past records / farmer confirmations). Released only if it passes on officer-verified fields; otherwise saved as experimental. Check Training readiness first.",
                                 "ధృవీకరించిన పొలాల నుండి నేర్చుకుంటుంది (టిక్ చేస్తే పాత రికార్డులు / రైతు నిర్ధారణల నుండి కూడా). అధికారి ధృవీకరించిన పొలాలపై పరీక్షలో నెగ్గితేనే విడుదల అవుతుంది; లేకుంటే ప్రయోగాత్మకంగా సేవ్ అవుతుంది. ముందుగా శిక్షణ సన్నద్ధత చూడండి.")}
                         </Typography>
-                        <Stack direction={{ xs: "column", sm: "row" }} spacing={1} alignItems={{ sm: "center" }}>
+                        <Stack direction={{ xs: "column", sm: "row" }} spacing={1} alignItems={{ sm: "center" }} useFlexGap flexWrap="wrap">
                             <FormControlLabel control={<Checkbox size="small" checked={records} onChange={e => setRecords(e.target.checked)} />}
                                 label={<Typography variant="body2">{tr("Past crop records")}</Typography>} />
                             <FormControlLabel control={<Checkbox size="small" checked={farmer} onChange={e => setFarmer(e.target.checked)} />}

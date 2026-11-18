@@ -136,7 +136,7 @@ export function InsuranceUploadDialog({ onClose }: { onClose: (changed: boolean)
             </DialogContent>
             <DialogActions>
                 <Button onClick={() => onClose(!!result)}>{result ? tr("Close") : tr("Cancel")}</Button>
-                <Button variant="contained" disabled={busy || !file || !!file.error || !ok.length || source.trim().length < 3} onClick={upload}>
+                <Button variant="contained" disabled={busy || !!result || !file || !!file.error || !ok.length || source.trim().length < 3} onClick={upload}>
                     {bi(`Upload ${ok.length || ""} declaration(s)`, `${ok.length || ""} ప్రకటనలు అప్‌లోడ్`)}
                 </Button>
             </DialogActions>
