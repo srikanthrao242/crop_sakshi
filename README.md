@@ -107,6 +107,9 @@ the web and mobile UI show “DEMO” banners. Never present these as official r
   prediction alone never becomes the register crop.
 - **No forced prediction.** `INSUFFICIENT_DATA` carries no crop; `NEEDS_REVIEW` / confidence < 0.60 opens a review task.
 - **Disagreement opens a task.** A farmer correction creates a `DISPUTE` inspection; one open task per parcel/season/reason.
+  Automatic tasks open unassigned; the MAO assigns them, and a field officer sees only tasks assigned to them.
+- **An unsure satellite is not evidence.** The insurance check compares a declaration with the satellite only when the
+  model was at least 60% sure and knows the declared crop; otherwise it says "Not checked: satellite unsure".
 - **Server-side scope.** Officers see only villages from `user_geo_scope` (`cs_user_village_ids`); farmers only parcels
   linked through `farmer_land_link` (never inferred from phone number).
 - **Permissions like water_measure.** Each route declares its permission codes and self-registers them in

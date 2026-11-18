@@ -188,6 +188,20 @@ stateDiagram-v2
 `verification/inspect` requires a GPS fix **within 100 m of the parcel** when accuracy ≤ 50 m; GPS accuracy and the
 capture time are stored separately from upload time, so an inspection done offline is still honest.
 
+**Who sees a task.** Automatic tasks (dispute, low confidence, booking mismatch, insufficient data) open **unassigned**
+(`OPEN`). They appear in the web Verification queue for anyone with `CS_ASSIGN_TASK` (MAO, DAO, admin) in that area,
+disputes first (priority 1). A field officer (AEO) sees **only tasks assigned to them** (`TaskRepository.list`:
+`onlyMine` unless the user can assign), so the AEO app is empty until the MAO presses **Assign** and picks the AEO (and
+optionally a due date). One open task per parcel, season and reason (`unq_open_task`); resolving one task does not
+close another reason's task on the same field. Training uses one label per field and season (the most senior source:
+supervisor, then field officer, then record), so two MAO decisions on one field count once (`MlRepository.labels`).
+
+Tested end to end on 18 Nov 2026 (Shapur, Kharif 2026-27): the farmer of S127 corrected the satellite's cotton (41%) to
+maize on the phone → `DISPUTE` task, priority 1, unassigned → MAO `mao.raikode` assigned it to `aeo.shapur` → the AEO
+inspected with GPS inside the field (0.2 m from its centre, accuracy 5 m) and recorded maize → register
+`OFFICER_VERIFIED` → the MAO resolved it as maize → register `RESOLVED`, and the field's older low-confidence task was
+resolved too. Training readiness then showed 1 officer-verified field.
+
 ## 8. Satellite prediction pipeline
 
 This is where "ready within weeks of sowing" comes from: no field visit needed to get a first answer for every parcel.
@@ -746,30 +760,31 @@ picking at random among 5 crops is 20%. Red gram is the hardest early (38–53% 
 
 Trained with the previous season downloaded (Kharif: 172 sites, 68,813 optical + 14,789 radar readings back to Dec 2022;
 Rabi: 159 sites, 243,034 + 42,829 readings back to Apr 2023). Satellite only, no sowing date, no booking. Models in use:
-`cropsakshi-early-kharif 20261116.123236` and `cropsakshi-early-rabi 20261116.123158` (retrained by `train`; a retrain on
-the same labels moves the figures by 1–2 points).
+`cropsakshi-early-kharif 20261118.041447` and `cropsakshi-early-rabi 20261118.041531`, retrained on 18 Nov 2026 after
+the clean-database demo (all imagery re-read from the web, then **Train** with "Past crop records"). The 16 Nov run on
+the same labels gave figures within 1–2 points; a retrain always moves them that much.
 
-**Kharif** (1,075 fields, 284 villages, 43 mandals; paddy, cotton, maize, red gram, chilli)
+**Kharif** (1,074 fields, 283 villages, 42 mandals; paddy, cotton, maize, red gram, chilli)
 
 | Day after 1 June | New village | New mandal | Right when sure — new mandal (share sure) | **Odd one out** — new mandal |
 |---|---|---|---|---|
-| 0 | 68% | 62% | 75% (48%) | 56% |
-| 28 | 71% | 62% | 75% (50%) | 51% |
-| 56 | 76% | 66% | 80% (48%) | 57% |
-| 84 | 78% | 69% | 80% (52%) | 57% |
-| 98 | 81% | 74% | 83% (56%) | 60% |
-| 126 | 82% | 75% | 85% (62%) | 58% |
+| 0 | 68% | 63% | 74% (47%) | 55% |
+| 28 | 71% | 62% | 76% (49%) | 53% |
+| 56 | 75% | 65% | 81% (47%) | 54% |
+| 84 | 77% | 67% | 81% (52%) | 59% |
+| 98 | 81% | 73% | 84% (54%) | 63% |
+| 126 | 83% | 75% | 84% (61%) | 59% |
 
 **Rabi** (1,506 fields, 138 villages, 43 mandals; groundnut, paddy, maize, bengal gram, chilli, red gram)
 
 | Day after 1 October | New village | New mandal | Right when sure — new mandal (share sure) | **Odd one out** — new mandal |
 |---|---|---|---|---|
-| 0 | 78% | 77% | 88% (60%) | 40% |
-| 28 | 81% | 77% | 89% (66%) | 37% |
-| 56 | 82% | 76% | 91% (60%) | 40% |
-| 84 | 85% | 83% | 90% (76%) | 42% |
-| 98 | 85% | 83% | 91% (79%) | 44% |
-| 126 | 86% | 84% | 91% (79%) | 44% |
+| 0 | 79% | 77% | 88% (59%) | 40% |
+| 28 | 81% | 76% | 90% (65%) | 38% |
+| 56 | 81% | 77% | 92% (59%) | 41% |
+| 84 | 85% | 83% | 89% (76%) | 44% |
+| 98 | 86% | 84% | 91% (79%) | 46% |
+| 126 | 86% | 84% | 91% (80%) | 46% |
 
 **The labelled fields cluster by place.** In the Zindi data, 89% of a village's labelled fields grow the same crop
 (both seasons). So a model can score well by recognising *where* a field is (soil colour, canal command, the village's
@@ -778,13 +793,13 @@ usual crop) rather than *what* is growing. Checked three ways (`scratchpad` expe
 | Test (new mandal unless stated) | Kharif day 0 / 56 / 98 | Rabi day 0 / 56 / 98 |
 |---|---|---|
 | Field location only (latitude, longitude; no satellite) | 70% (all days) | 77% (all days) |
-| Early model | 62 / 66 / 74% | 77 / 76 / 83% |
+| Early model (18 Nov retrain) | 63 / 65 / 73% | 77 / 77 / 84% |
 | Early model, whole 55 km squares held out | 52 / 57 / 62% | 63 / 62 / 74% |
 | **Odd one out**: fields growing a different crop from the rest of their village — location only | 33% | 21% |
-| **Odd one out** — early model | 56 / 57 / 60% | 40 / 40 / 44% |
+| **Odd one out** — early model (18 Nov retrain) | 55 / 54 / 63% | 40 / 41 / 46% |
 
 What this means:
-* **Kharif:** the satellite sees the crop, not just the place: on odd-one-out fields it is right 51–60% against 33%
+* **Kharif:** the satellite sees the crop, not just the place: on odd-one-out fields it is right 53–63% against 33%
   from location. But headline accuracy for a new area is closer to 55–65% than to 75–82% before day 98.
 * **Rabi:** before about day 84 the early model mostly recognises the place (it gains little over location, and only
   40% on odd-one-out fields). From day 84–98 it clearly adds information (74% on held-out 55 km squares vs 62% from
@@ -800,16 +815,24 @@ What this means:
 Stored with each model: `metrics.byDay[day].oddOneOut` and `metrics.byDayNewMandal[day].oddOneOut`
 (`early.odd_one_out`).
 
-**Full-season models per season type** (`python -m cropsakshi_ml train --include-records`, 16 Nov 2026; GroupKFold by
-village; both experimental because release needs officer-verified fields): Kharif `cropsakshi-rf-kharif` 943 fields,
-macro-F1 0.76, lowest recall 72% (maize); Rabi `cropsakshi-rf-rabi` 1,477 fields, macro-F1 0.84, lowest recall 61% (red
-gram). The place-clustering above applies to these too, less strongly (a whole season shows the crop's own curve).
+**Full-season models per season type** (Processing jobs → Train with "Past crop records", 18 Nov 2026; same as
+`python -m cropsakshi_ml train --include-records`; GroupKFold by village; both experimental because release needs
+officer-verified fields): Kharif `cropsakshi-rf-kharif` 942 fields, macro-F1 0.77, lowest recall 72% (maize); Rabi
+`cropsakshi-rf-rabi` 1,477 fields, macro-F1 0.84, lowest recall 61% (red gram). The place-clustering above applies to these too, less strongly (a whole season shows the crop's own curve).
 
 **Live check, Shapur (Sangareddy; not in any training mandal).** Rabi 2026-27 on 16 Nov (day 46, day-42 model): 3 of
 173 fields sure (2 paddy, 1 groundnut), 170 "too early to tell". Kharif 2026 replayed at 15 Jun – 10 Aug: 6–27 sure
 fields per date, all cotton (and one paddy). Shapur has two verified Kharif fields, so these cannot be scored here;
 the low "sure" share is the expected behaviour for a mandal unlike the training data. One stress alert raised on an
 early-estimate field (a Kharif harvest seen as a drop) led to the rule that early estimates never feed stress alerts.
+
+**18 Nov re-run with the trained models** (Processing jobs, Shapur, "Re-read images already done" off: 18–21 s per
+season, because every image was already read). Kharif 2026-27 with `cropsakshi-rf-kharif`: 173 estimates, 8
+PROVISIONAL and 165 NEEDS_REVIEW (99 paddy, 51 red gram, 23 cotton as top crop; 59 fields below 40% confidence, 82 at
+40–50%, 24 at 50–60%, 8 at 60% or more), 146 new low-confidence tasks. The rules model had said 155 cotton with 25 to
+review. The trained model is unsure in Shapur because Raikode grows soybean, which no training label contains, and the
+mandal is outside the training area; sending those fields to officers is the intended behaviour. Rabi 2026-27 (day 48):
+170 "too early to tell", 3 early estimates (2 paddy, 1 groundnut).
 
 ### 12.5 The crop list grows with verified labels (2026-11-17)
 
@@ -829,16 +852,53 @@ flowchart LR
     M -- yes --> E[Normal estimate]
 ```
 
-* **Processing jobs → "Crops the model knows"**, per season type: the crops of the newest model (green), the crops it
-  learns next with progress towards 15 fields and 3 villages (officer-verified plus past records, the same tiers the
-  `train` command can use), and crops with no labels yet. A season type with no model (Summer) says so.
-  Data: `ml/training/readiness` → `bySeasonType[].crops` (new), model crops from `ml/models`.
+* **Processing jobs → Crop models** (right panel), one card per season type: the model's state (Released,
+  Experimental, Expert rules or No model yet), the crops it can name (green chips), its early-estimate accuracy in three
+  figures, the crops it learns next with progress towards 15 fields and 3 villages (officer-verified plus past records,
+  the same tiers the `train` command can use), and "Cannot name yet (goes to officers)" for crops with no labelled
+  field in that season type. Summer says "No model yet". See 12.6 for reading the accuracy figures.
+  Data: `ml/training/readiness` → `bySeasonType[].crops`, model crops from `ml/models`. Code: web
+  `Tiles/ModelPanel.tsx`.
 * **Field page:** when the officer-verified (else farmer-reported) crop is not among the model's crops, a note says
   "Soybean is not in this model yet", names the crops it knows, and says whether this field's verification counts
-  towards adding it. Shapur S89 (Kharif 2026, soybean, verified by AEO and MAO) shows it: soybean 1/15 fields, 1/3
-  villages.
+  towards adding it. Example from the 17 Nov demo data: Shapur S89 (Kharif 2026, soybean, verified by AEO and MAO)
+  showed soybean 1/15 fields, 1/3 villages. After the clean-database reset on 17 Nov no soybean field is verified, so
+  the Kharif card lists soybean under "Cannot name yet".
+* **Can we feed soybean labels from public data?** Checked 18 Nov: the Zindi file (7,888 fields) never has soybean as
+  the observed crop. It appears only in the farmer-reported "last crop" / "next crop" columns, which look generated
+  (lentil, wheat and pea are the most common crops before Rabi; every one of the 503 fields with last crop soybean grows
+  maize now; a field's current crop never equals its last crop), so they are not used as labels. Real soybean labels
+  must come from department crop-booking records (Past crop records) or officer verifications.
 * Nothing changes in prediction: no threshold, no model. Until a crop is learned its fields keep going to officers when
   the model is unsure, and a disagreement with a verified crop still opens an inspection.
+
+### 12.6 Reading the model panel and the accuracy dialog (2026-11-18)
+
+Each season card shows three figures from the early-season model's stored validation (villages it never saw):
+**right at sowing** (day 0), **right by week N** (the first two-week step at or above 80%), and **right when sure**
+(the range over the season). **How accurate, week by week →** opens a dialog: a line chart of *Right* (all fields),
+*Right when sure* and *Odd one out*, the *Sure* share as a grey band, a switch between **New village** and the stricter
+**New mandal**, a chart/table switch, and a worked example built from the real numbers of the week you click.
+
+| Column | Meaning |
+|---|---|
+| Day | Days after the season start (0, 14, 28 … 182). |
+| Right | Of all fields, how many the model's top crop got right. |
+| Sure | Fields where the top crop is at least 60% likely: only these show an early estimate; the rest say "too early to tell". |
+| Right when sure | Of the estimates people actually see, how many are right. The number that matters most. |
+| Odd one out | Fields growing a different crop from most of their village: shows whether the model reads the crop or the place. |
+
+**Worked example** (Rabi, new village, day 42 = week 6: Right 82%, Sure 69%, Right when sure 92%, Odd one out 44%).
+Take 100 Rabi fields in villages the model never saw, six weeks into the season: its top crop is right for 82; it is
+sure about 69, so only those 69 show an estimate and 31 say "too early to tell"; of the 69, about 63 are right and 6
+wrong; on a field unlike its village it is right only 44% of the time, so much of Rabi's score is the place. Kharif's
+odd-one-out figure (53–67%) shows it reads the crop itself better.
+
+**Experimental vs released.** A trained model predicts either way; *experimental* only limits what its results may be
+called (`classify.py`). Experimental: ≥ 60% → PROVISIONAL, else NEEDS_REVIEW. Released: ≥ 60% and a lead of 0.15 →
+PREDICTED, else NEEDS_REVIEW. Release is judged only on officer-verified fields in villages the model did not train on
+(≥ 5 per crop, macro-F1 ≥ 0.80, every crop's recall ≥ 0.60; `train.py`). Past records teach the model but never release
+it: a model graded on records could look good by repeating the records' mistakes.
 
 ## 13. Insurance integrity check
 
@@ -851,17 +911,27 @@ flowchart TD
     V -- yes, differs --> VM[VERIFIED_MISMATCH 🔴]
     V -- yes, same --> OK1[CONSISTENT 🟢]
     V -- no --> P{prediction?}
-    P -- FALLOW --> NC[NO_CROP_SIGNAL 🔴]
-    P -- differs --> SM[SATELLITE_MISMATCH 🟠]
-    P -- same --> OK2[SATELLITE_CONSISTENT 🟢]
     P -- none --> UV[UNVERIFIED ⚪]
+    P -- yes --> Q{model sure: PREDICTED / PROVISIONAL /<br/>EARLY_ESTIMATE, and knows the declared crop?}
+    Q -- no --> SU[SATELLITE_UNSURE ⚪<br/>Not checked: satellite unsure]
+    Q -- yes, FALLOW --> NC[NO_CROP_SIGNAL 🔴]
+    Q -- yes, differs, not a close call --> SM[SATELLITE_MISMATCH 🟠]
+    Q -- yes, same or close call --> OK2[SATELLITE_CONSISTENT 🟢]
     D --> A{insured ha > 110% of parcel ha?}
     A -- yes --> EX[EXCEEDS_PARCEL 🟠]
     A -- no --> OK3[OK]
     VM & NC & SM & EX --> BTN[Request inspection<br/>task reason INSURANCE_CHECK]
 ```
 
-A satellite-only mismatch is **a reason to inspect, never proof** — the officer's visit decides. The demo uses
+A satellite-only mismatch is **a reason to inspect, never proof** — the officer's visit decides.
+
+**The satellite only counts when it is sure** (migration `V202611180001`, 18 Nov 2026). Before, a declaration was
+compared with the model's top crop however unsure it was, and a declared crop the model cannot name (soybean) could
+never match. In Shapur, Kharif 2026-27, that gave 45 "differs from satellite" flags, 42 of them against estimates below
+60% (15 declared soybean). Now such a declaration is **SATELLITE_UNSURE** ("Not checked: satellite unsure", with its
+own count on the page). Shapur result with the 63 SIMULATED declarations: 0 differ from the register (nothing verified
+yet), **3 differ from the satellite** (S13 maize, S61 and S62 cotton, where the model is 74–84% sure of red gram), **6
+insured area > mapped field** (S6, S51, S52, S93, S107, S159), 60 not checked. The demo uses
 **SIMULATED** declarations (`realdata insurance`) generated from the parcels' own predictions with known injected
 errors (12% wrong crop, 8% inflated area, every FALLOW parcel declared as a crop), stored with `is_simulated = true`;
 the page shows a SIMULATED banner. Code: view `v_insurance_check`, `InsightRepository.insuranceCheck`, `InsuranceTile`.
@@ -1016,6 +1086,16 @@ stateDiagram-v2
     Retired --> Closed: make active again
 ```
 
+**Which season the apps show.** Seasons overlap: Kharif runs to 30 Nov and Rabi starts on 1 Oct, so in October and
+November two seasons are "in progress".
+* Web: the app-bar Season box. The choice is kept in the browser (`cropsakshi.season`, like the village) and survives
+  a reload; the first default is the season containing today. If a page looks empty (no estimates, no declarations),
+  check the season first.
+* Mobile (farmer and officer): the default is the in-progress season whose **booking is open**, else the first in
+  progress. A tap on the green "Season: … ▾" line switches it (current seasons and those ended within a year; the
+  training seasons such as 2023-24 are not listed). The choice is remembered on the phone. Code:
+  `SessionContext.tsx`, `SeasonPicker` in `components/UI.tsx`.
+
 Code (seasons): `SeasonRepository.scala`, `SeasonRoutes`, migration `V202611110002__season_admin.sql`, web `Tiles/SeasonTiles.tsx`.
 
 Code (farmers): `CropSakshiService/.../repository/FarmerRepository.scala`, routes `FarmerRoutes` (in `DomainRoutes.scala`),
@@ -1148,3 +1228,36 @@ Patterns used across the repositories:
 The one place still on SQL is `InsightRepository.rebuildBoundaries`: it updates mandal/district outlines from a
 spatial union (`ST_Union` aggregate inside `UPDATE … FROM`) with a per-transaction planner setting — neither can be
 expressed in Slick's typed API.
+
+## 20. End-to-end demo from a clean database (run 17–18 Nov 2026)
+
+Everything below was done from the web and mobile apps, except the reset itself. Files: `data/demo_upload/` (its
+README lists them, 01–11). Farmers and insurance rows are SYNTHETIC / SIMULATED and labelled so.
+
+| # | Step (where) | Result | Time |
+|---|---|---|---|
+| 0 | Reset (`scripts/reset_to_clean.sql`, `-v keep_geography=1`; trained model files moved aside) | Only admin, state.admin, ml.operator; villages kept | 1 min |
+| 1 | Seasons: Kharif 2026-27 (booking open), Rabi 2026-27, Kharif 2023-24, Rabi 2023-24 (training, active) | 4 seasons | 5 min |
+| 2 | Geography → Land parcels: 07 Shapur (Research field), 03 Zindi Kharif, 10 Zindi Rabi | 173 + 1,074 + 1,506 fields | 10 min |
+| 3 | Users: dao.sangareddy, mao.raikode, aeo.shapur (scoped) | 3 officers | 5 min |
+| 4 | Farmers → Import 08 | 118 SYNTHETIC farmers, 170 holdings, 5 joint-holding area warnings | 1 min |
+| 5 | Past crop records: 04 (Kharif 2023), 11 (Rabi 2023) | 1,074 + 1,506 records | 2 min |
+| 6 | Processing jobs → Shapur, Kharif 2026-27 (rules model before training) | 173 estimates: 148 provisional, 25 review | 7 min |
+| 7 | Processing jobs → Kharif 2023-24, "Every village with crop records" (imagery from 6 months before the season) | 178 sites, 1,218 fields, 163,195 optical + 35,823 radar readings; 1 of 19,535 images failed | 13 h |
+| 8 | Processing jobs → Rabi 2023-24, same | 159 sites, 1,659 fields, 222,958 + 38,498 readings; 6 of 18,439 images failed | 10 h |
+| 9 | Training readiness → Train with "Past crop records" | 4 experimental models (early + full season, Kharif and Rabi) | 2 min |
+| 10 | Processing jobs → Shapur, Kharif then Rabi 2026-27, "Re-read" off | Kharif: 8 provisional, 165 review, 146 tasks; Rabi: 170 too early, 3 early estimates | 20 s each |
+| 11 | Insurance integrity → upload 09 for Kharif 2026-27, Simulated | 63 declarations: 3 satellite flags, 6 area flags, 60 not checked | 1 min |
+| 12 | Mobile, farmer +91 90000 02021 (OTP in the backend log as `[DEV OTP]`): S127 "Is this right?" → No → maize | DISPUTE task, priority 1 | 1 min |
+| 13 | Web, Verification queue (MAO): Assign S127 to aeo.shapur | Task ASSIGNED | 30 s |
+| 14 | Mobile, aeo.shapur (emulator GPS set to the field): Inspect → maize | Register OFFICER_VERIFIED; GPS inside the field | 2 min |
+| 15 | Web, MAO: Resolve S127 as maize (and its low-confidence task) | Register RESOLVED; readiness: 1 officer-verified field | 1 min |
+
+Things learnt on the way, each now handled or documented:
+* An empty page usually means the wrong season (Kharif and Rabi overlap in Oct–Nov): see 17.3.
+* The AEO's app is empty until the MAO assigns tasks: see 7.
+* In a soybean village the model is unsure on most fields; the insurance check no longer flags against those guesses:
+  see 13. Soybean joins the model only through real labels: see 12.5.
+* Training from records gives experimental models; only officer-verified fields can release one: see 12.6.
+* Steps 7–8 are the slow part (about a day for both training seasons on one Mac with 8 workers); keep the machine awake.
+  An already-read scene and field pair is never read again unless "Re-read images already done" is ticked.

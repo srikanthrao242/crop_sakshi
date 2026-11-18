@@ -1,9 +1,29 @@
 # CropSakshi — session handoff
 
 Read this first when resuming work (with `README.md` for run instructions and design rules, `docs/FLOWS.md` for the
-learning guide). Last updated: 2026-11-16.
+learning guide). Last updated: 2026-11-18.
 
 ## Resume here (TL;DR)
+
+**18 Nov 2026 — clean-database demo run end to end (branch `model-panel-insurance-seasons`, PR after #5):**
+- DB reset with `scripts/reset_to_clean.sql -v keep_geography=1`, then everything loaded from the web (FLOWS §20 has
+  the 16 steps with results and times). Training imagery: Kharif 2023-24 13 h, Rabi 2023-24 10 h (8 workers).
+  Retrained 18 Nov: `cropsakshi-early-kharif 20261118.041447`, `-early-rabi 20261118.041531`, `-rf-kharif
+  20261118.041534` (F1 0.77), `-rf-rabi 20261118.041535` (F1 0.84), all experimental; figures within 1–2 points of
+  16 Nov (FLOWS §12.4 updated).
+- Processing jobs right panel rewritten (`Tiles/ModelPanel.tsx`): one card per season type, three accuracy figures,
+  "How accurate, week by week" dialog (chart, new village / new mandal, worked "100 fields" example), readiness with
+  counters, model history folded. FLOWS §12.6.
+- Insurance check: satellite counts only when the model is sure and knows the declared crop (migration
+  `V202611180001`, new code `SATELLITE_UNSURE`, "Not checked" tile). Shapur: 45 satellite flags → 3; 6 area flags; 60
+  not checked. FLOWS §13.
+- Seasons overlap in Oct–Nov: web keeps the chosen season across reloads; mobile defaults to the season with booking
+  open and has a season picker. FLOWS §17.3.
+- Workflow facts confirmed: automatic tasks open unassigned; AEO sees only assigned tasks; MAO assigns (FLOWS §7).
+  Live loop on S127: farmer maize vs satellite cotton → dispute → assigned → AEO GPS inspection → MAO resolved.
+- Soybean: no usable public labels (Zindi only has it in generated-looking last/next-crop columns); FLOWS §12.5.
+- Still to do: deck/PDF/video refresh for the new panel and insurance figures (recorder needs `scratchpad/admin_pw`,
+  recreated by the user); project document refreshed from FLOWS (`specwork/edit_spec18c.py`).
 
 **16 Nov 2026 — early-season work finished (draft PR #5, branch `early-season-models`):**
 - Downloads done; backend compiled and restarted (migrations V202611150001/2 applied); `WeeklyRunnerSpec` (4 tests).
