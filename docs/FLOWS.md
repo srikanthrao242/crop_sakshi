@@ -890,7 +890,7 @@ Each season card shows three figures from the early-season model's stored valida
 
 **Worked example** (Rabi, new village, day 42 = week 6: Right 82%, Sure 69%, Right when sure 92%, Odd one out 44%).
 Take 100 Rabi fields in villages the model never saw, six weeks into the season: its top crop is right for 82; it is
-sure about 69, so only those 69 show an estimate and 31 say "too early to tell"; of the 69, about 63 are right and 6
+sure about 69, so only those 69 show an estimate and 31 say "too early to tell"; of the 69, about 64 are right and 5
 wrong; on a field unlike its village it is right only 44% of the time, so much of Rabi's score is the place. Kharif's
 odd-one-out figure (53–67%) shows it reads the crop itself better.
 
@@ -929,9 +929,11 @@ A satellite-only mismatch is **a reason to inspect, never proof** — the office
 compared with the model's top crop however unsure it was, and a declared crop the model cannot name (soybean) could
 never match. In Shapur, Kharif 2026-27, that gave 45 "differs from satellite" flags, 42 of them against estimates below
 60% (15 declared soybean). Now such a declaration is **SATELLITE_UNSURE** ("Not checked: satellite unsure", with its
-own count on the page). Shapur result with the 63 SIMULATED declarations: 0 differ from the register (nothing verified
-yet), **3 differ from the satellite** (S13 maize, S61 and S62 cotton, where the model is 74–84% sure of red gram), **6
-insured area > mapped field** (S6, S51, S52, S93, S107, S159), 60 not checked. The demo uses
+own count on the page). Shapur result with the 63 SIMULATED declarations, 18 Nov after the demo recording (S89, S91
+and S127 verified): **2 differ from the register** (S89 declared red gram, verified soybean; S91 declared soybean,
+verified cotton), **3 differ from the satellite** (S13 maize, S61 and S62 cotton, where the model is 74–84% sure of red
+gram), **6 insured area > mapped field** (S6, S51, S52, S93, S107, S159), 58 not checked. Before the S89 and S91
+verifications the same file gave 0 / 3 / 6 / 60. The demo uses
 **SIMULATED** declarations (`realdata insurance`) generated from the parcels' own predictions with known injected
 errors (12% wrong crop, 8% inflated area, every FALLOW parcel declared as a crop), stored with `is_simulated = true`;
 the page shows a SIMULATED banner. Code: view `v_insurance_check`, `InsightRepository.insuranceCheck`, `InsuranceTile`.
@@ -1089,8 +1091,8 @@ stateDiagram-v2
 **Which season the apps show.** Seasons overlap: Kharif runs to 30 Nov and Rabi starts on 1 Oct, so in October and
 November two seasons are "in progress".
 * Web: the app-bar Season box. The choice is kept in the browser (`cropsakshi.season`, like the village) and survives
-  a reload; the first default is the season containing today. If a page looks empty (no estimates, no declarations),
-  check the season first.
+  a reload; with nothing stored, it opens the in-progress season whose booking is open (as the mobile app does). If a
+  page looks empty (no estimates, no declarations), check the season first.
 * Mobile (farmer and officer): the default is the in-progress season whose **booking is open**, else the first in
   progress. A tap on the green "Season: … ▾" line switches it (current seasons and those ended within a year; the
   training seasons such as 2023-24 are not listed). The choice is remembered on the phone. Code:
@@ -1253,11 +1255,27 @@ README lists them, 01–11). Farmers and insurance rows are SYNTHETIC / SIMULATE
 | 14 | Mobile, aeo.shapur (emulator GPS set to the field): Inspect → maize | Register OFFICER_VERIFIED; GPS inside the field | 2 min |
 | 15 | Web, MAO: Resolve S127 as maize (and its low-confidence task) | Register RESOLVED; readiness: 1 officer-verified field | 1 min |
 
+**Demo recording on the same database (18 Nov, 11:20–12:40), all on camera except setup:**
+
+| # | Step | Result |
+|---|---|---|
+| 16 | Users: aeo.raikode (EN take), ao.raikode (TE take) | 2 officers for the Raikode cluster |
+| 17 | Seasons: Kharif 2026-27 booking closed off camera, opened on camera | booking open |
+| 18 | Farmer app, +91 90000 02001 (EN): S54 booked soybean; S91 "No, it is different" → cotton | 1 booking, DISPUTE task |
+| 19 | Farmer app, +91 90000 02004 (TE): S66 booked cotton; S89 → soybean | 1 booking (opens BOOKING_MISMATCH: red gram 74%), DISPUTE task |
+| 20 | Web, ao.raikode assigns S91 and S89 to aeo.raikode; AEO inspects both with GPS; ao.raikode resolves | S91 verified cotton, S89 verified soybean |
+| 21 | Insurance: re-upload of file 09 (63 updated) | 2 differ from register (S89, S91), 3 from satellite, 6 area, 58 not checked |
+| 22 | Off camera: Kharif 2018-19 season, official areas `peddapalli_kharif_2018-19.csv` (238 rows, 10 mandals matched), estimates for Sulthanabad (11 min) and Manthani | Area vs official has data again |
+
+Database backup before the recording: `data/backups/before_rerecord_20261118.dump`.
+
 Things learnt on the way, each now handled or documented:
 * An empty page usually means the wrong season (Kharif and Rabi overlap in Oct–Nov): see 17.3.
 * The AEO's app is empty until the MAO assigns tasks: see 7.
 * In a soybean village the model is unsure on most fields; the insurance check no longer flags against those guesses:
   see 13. Soybean joins the model only through real labels: see 12.5.
 * Training from records gives experimental models; only officer-verified fields can release one: see 12.6.
+* At 1,600 px wide the training controls overflowed into the model panel: the control rows now wrap.
+* After a successful insurance import the Upload button stayed active; it is now disabled until another file is chosen.
 * Steps 7–8 are the slow part (about a day for both training seasons on one Mac with 8 workers); keep the machine awake.
   An already-read scene and field pair is never read again unless "Re-read images already done" is ticked.

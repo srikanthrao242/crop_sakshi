@@ -22,8 +22,14 @@ learning guide). Last updated: 2026-11-18.
 - Workflow facts confirmed: automatic tasks open unassigned; AEO sees only assigned tasks; MAO assigns (FLOWS §7).
   Live loop on S127: farmer maize vs satellite cotton → dispute → assigned → AEO GPS inspection → MAO resolved.
 - Soybean: no usable public labels (Zindi only has it in generated-looking last/next-crop columns); FLOWS §12.5.
-- Still to do: deck/PDF/video refresh for the new panel and insurance figures (recorder needs `scratchpad/admin_pw`,
-  recreated by the user); project document already updated ("Status at 18 November 2026", `specwork/edit_spec18c.py`).
+- Demo re-recorded on this database (FLOWS §20 steps 16–22): S91 verified cotton, S89 verified soybean, S54/S66 booked;
+  insurance 2 / 3 / 6 / 58; Kharif 2018-19 official areas + Sulthanabad/Manthani estimates. Backup before it:
+  `data/backups/before_rerecord_20261118.dump`. Recorder notes: the scratchpad venv lost its sources to macOS temp
+  cleanup, so `video/cdp.py` now uses a stdlib websocket (`video/miniws.py`); `mobile_scenes.hide_keyboard` matches
+  `mIsInputViewShown`. Fixes found while recording: web default season prefers booking open; training controls wrap;
+  insurance Upload disabled after success.
+- Deck gains slide "How sure is an early estimate?" (accuracy dialog); deck, PDF, videos and the project document are
+  rebuilt from this database.
 
 **16 Nov 2026 — early-season work finished (draft PR #5, branch `early-season-models`):**
 - Downloads done; backend compiled and restarted (migrations V202611150001/2 applied); `WeeklyRunnerSpec` (4 tests).
