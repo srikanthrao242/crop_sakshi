@@ -1,4 +1,4 @@
-import React, { ReactNode, useEffect, useRef } from 'react';
+import React, { ReactNode, useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Animated, Pressable, StyleSheet, Text, TextInput, TextInputProps, View } from 'react-native';
 import { useSession } from '../context/SessionContext';
 import { GROUP_STYLE, statusGroup, theme } from '../theme/theme';
@@ -65,6 +65,33 @@ export function Choice({ options, value, onChange }: { options: { code: string; 
           <Text style={[styles.cropChoiceText, o.code === value && { color: '#fff' }]}>{o.label}</Text>
         </Pressable>
       ))}
+    </View>
+  );
+}
+
+/** "Season: Kharif 2026-27 ▾": tap to switch season. Seasons overlap (Kharif to 30 Nov, Rabi from 1 Oct), so the
+ *  farmer or officer picks which one they are reporting for; the choice is remembered on this phone. */
+export function SeasonPicker() {
+  const { t, season, seasons, setSeasonId, seasonName } = useSession();
+  const [open, setOpen] = useState(false);
+  // Current and recent seasons only: the past-season training data (e.g. 2023-24) is not something to report on.
+  const yearAgo = new Date(Date.now() - 365 * 864e5).toISOString().slice(0, 10);
+  const recent = seasons.filter(s => s.endDate >= yearAgo || s.id === season?.id);
+  const canSwitch = recent.length > 1;
+  return (
+    <View style={{ marginBottom: 2 }}>
+      <Pressable disabled={!canSwitch} onPress={() => setOpen(o => !o)} accessibilityRole="button"
+        accessibilityLabel={`${t('season')}: ${seasonName(season)}`} hitSlop={8}>
+        <Text style={[styles.muted, canSwitch && { color: theme.primary, fontWeight: '700' }]}>
+          {t('season')}: {seasonName(season)}{canSwitch ? (open ? '  ▴' : '  ▾') : ''}
+        </Text>
+      </Pressable>
+      {open && (
+        <View style={{ marginTop: 8 }}>
+          <Choice value={season?.id} options={recent.map(s => ({ code: s.id, label: seasonName(s) }))}
+            onChange={id => { setSeasonId(id); setOpen(false); }} />
+        </View>
+      )}
     </View>
   );
 }

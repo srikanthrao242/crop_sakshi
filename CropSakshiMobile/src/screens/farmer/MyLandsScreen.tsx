@@ -2,13 +2,13 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { RefreshControl, ScrollView, Text, View } from 'react-native';
 import { Data, ParcelSummary } from '../../api/endpoints';
 import TileLayoutComponent from '../../components/Window/TileLayoutComponent';
-import { Banner, Loading, Panel, StatusPill, styles } from '../../components/UI';
+import { Banner, Loading, Panel, SeasonPicker, StatusPill, styles } from '../../components/UI';
 import { useSession } from '../../context/SessionContext';
 import { cached } from '../../offline/queue';
 import { theme } from '../../theme/theme';
 
 export default function MyLandsScreen() {
-  const { t, season, label, navigate, lang, vname, srv } = useSession();
+  const { t, season, label, navigate, vname, srv } = useSession();
   const [parcels, setParcels] = useState<ParcelSummary[] | null>(null);
   const [offline, setOffline] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -27,7 +27,7 @@ export default function MyLandsScreen() {
   return (
     <ScrollView contentContainerStyle={{ padding: 18, paddingBottom: 110 }}
       refreshControl={<RefreshControl refreshing={refreshing} onRefresh={async () => { setRefreshing(true); await load(); setRefreshing(false); }} />}>
-      <Text style={styles.muted}>{t('season')}: {season ? `${lang === 'te' && season.seasonNameTe ? season.seasonNameTe : season.seasonName} ${season.agriYear}` : '—'}</Text>
+      <SeasonPicker />
       <Text style={[styles.big, { marginBottom: 14 }]}>{t('myLands')}</Text>
       {offline && <Banner text={t('offline')} tone="info" />}
       {error && <Banner text={error} tone="error" />}
