@@ -21,6 +21,11 @@ type Ctx = {
   t: (k: StringKey) => string;
   toggleLang: () => void;
   season: Season | null;
+  /** All active seasons, for the season picker; the choice is remembered on this phone. */
+  seasons: Season[];
+  setSeasonId: (id: string) => void;
+  /** "Kharif (Vanakalam) 2026-27" in the UI language. */
+  seasonName: (s: Season | null) => string;
   dict: Record<string, DictEntry[]>;
   label: (type: string, code?: string | null) => string;
   /** Village name in the UI language (Telugu from LGD when the server sent one). */
@@ -36,12 +41,14 @@ type Ctx = {
 
 const SessionContext = createContext<Ctx | undefined>(undefined);
 const LANG_KEY = '@cropsakshi/lang';
+const SEASON_KEY = '@cropsakshi/season';
 
 export function SessionProvider({ children }: PropsWithChildren) {
   const [isRestoring, setRestoring] = useState(true);
   const [user, setUser] = useState<UserInfo | null>(null);
   const [lang, setLang] = useState<Lang>('te');
   const [season, setSeason] = useState<Season | null>(null);
+  const [seasons, setSeasons] = useState<Season[]>([]);
   const [dict, setDict] = useState<Record<string, DictEntry[]>>({});
   const [stack, setStack] = useState<Route[]>([{ name: 'home' }]);
 
@@ -54,10 +61,16 @@ export function SessionProvider({ children }: PropsWithChildren) {
 
   useEffect(() => {
     if (!user) return;
-    cached('seasons', () => Data.seasons().then(r => r.payload)).then(({ data }) => {
+    Promise.all([cached('seasons', () => Data.seasons().then(r => r.payload)), AsyncStorage.getItem(SEASON_KEY)]).then(([{ data }, saved]) => {
       const today = new Date().toISOString().slice(0, 10);
       const list = data ?? [];
-      setSeason(list.find(s => s.startDate <= today && today <= s.endDate) ?? list[0] ?? null);
+      setSeasons(list);
+      const chosen = list.find(s => s.id === saved);
+      if (chosen) { setSeason(chosen); return; }
+      // Seasons overlap (Kharif runs to 30 Nov, Rabi starts 1 Oct): of those in progress, prefer the one whose booking
+      // is open, i.e. the season farmers and officers are working on now.
+      const current = list.filter(s => s.startDate <= today && today <= s.endDate);
+      setSeason(current.find(s => s.bookingOpen) ?? current[0] ?? list[0] ?? null);
     }).catch(() => undefined);
     cached('dict', () => Data.dictionaries().then(r => r.payload)).then(({ data }) => setDict(data ?? {})).catch(() => undefined);
   }, [user]);
@@ -81,7 +94,12 @@ export function SessionProvider({ children }: PropsWithChildren) {
     isFarmer: user?.groupCode === 'CS_FARMER',
     t: k => strings[lang][k],
     toggleLang: () => setLang(l => { const n: Lang = l === 'te' ? 'en' : 'te'; void AsyncStorage.setItem(LANG_KEY, n); return n; }),
-    season, dict,
+    season, dict, seasons,
+    setSeasonId: id => {
+      const next = seasons.find(s => s.id === id);
+      if (next) { setSeason(next); void AsyncStorage.setItem(SEASON_KEY, id); }
+    },
+    seasonName: s => (s ? `${lang === 'te' && s.seasonNameTe ? s.seasonNameTe : s.seasonName} ${s.agriYear}` : '—'),
     label: (type, code) => {
       if (!code) return '—';
       const e = dict[type]?.find(x => x.code === code);
@@ -93,7 +111,7 @@ export function SessionProvider({ children }: PropsWithChildren) {
     navigate: r => setStack(s => (['home', 'sync', 'profile'].includes(r.name) ? [r] : [...s, r])),
     back: () => setStack(s => (s.length > 1 ? s.slice(0, -1) : s)),
     startSession, endSession,
-  }), [isRestoring, user, lang, season, dict, stack, startSession, endSession]);
+  }), [isRestoring, user, lang, season, seasons, dict, stack, startSession, endSession]);
 
   return <SessionContext.Provider value={value}>{children}</SessionContext.Provider>;
 }

@@ -7,6 +7,9 @@
 -- Usage (take a backup first):
 --   docker exec cropsakshi-postgis-1 pg_dump -U postgres -Fc cropsakshi > before_reset.dump
 --   docker exec -i cropsakshi-postgis-1 psql -U postgres -d cropsakshi -v ON_ERROR_STOP=1 < scripts/reset_to_clean.sql
+-- Keep districts, mandals and villages (skip re-uploading 10,650 village boundaries):
+--   ... psql ... -v ON_ERROR_STOP=1 -v keep_geography=1 < scripts/reset_to_clean.sql
+-- Trained model files live in CropSakshiML/models/; move them aside too, or the ML service still has them on disk.
 -- Restore:
 --   docker exec -i cropsakshi-postgis-1 pg_restore -U postgres -d cropsakshi --clean < before_reset.dump
 
@@ -16,6 +19,7 @@ BEGIN;
 DELETE FROM field_photo;
 DELETE FROM consent;
 DELETE FROM crop_stress_alert;
+DELETE FROM crop_area_alert;
 UPDATE inspection_task SET trigger_verification_id = NULL WHERE trigger_verification_id IS NOT NULL;
 DELETE FROM crop_verification;
 DELETE FROM inspection_task;
@@ -28,6 +32,7 @@ DELETE FROM crop_prediction;
 DELETE FROM parcel_feature;
 DELETE FROM satellite_observation;
 DELETE FROM official_crop_area;
+DELETE FROM crop_record;
 
 -- Farmers and land
 DELETE FROM farmer_land_link;
@@ -47,8 +52,12 @@ DELETE FROM user_role WHERE username NOT IN ('admin', 'state.admin', 'ml.operato
 DELETE FROM person WHERE id NOT IN (SELECT person_id FROM user_role);
 
 -- Geography
+\if :{?keep_geography}
+\echo 'keeping districts, mandals and villages'
+\else
 DELETE FROM village;
 DELETE FROM mandal;
 DELETE FROM district;
+\endif
 
 COMMIT;

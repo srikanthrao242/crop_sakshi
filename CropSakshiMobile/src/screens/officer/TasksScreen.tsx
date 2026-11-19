@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { Linking, Platform, RefreshControl, ScrollView, Text, View } from 'react-native';
 import { Data, Task } from '../../api/endpoints';
 import TileLayoutComponent from '../../components/Window/TileLayoutComponent';
-import { Banner, Button, Loading, Panel, styles } from '../../components/UI';
+import { Banner, Button, Loading, Panel, styles, SeasonPicker } from '../../components/UI';
 import { useSession } from '../../context/SessionContext';
 import { cached } from '../../offline/queue';
 import { theme } from '../../theme/theme';
@@ -37,6 +37,7 @@ export default function TasksScreen() {
   return (
     <ScrollView contentContainerStyle={{ padding: 18, paddingBottom: 110 }}
       refreshControl={<RefreshControl refreshing={refreshing} onRefresh={async () => { setRefreshing(true); await load(); setRefreshing(false); }} />}>
+      <SeasonPicker />
       <Text style={styles.muted}>{t('todayTasks')}</Text>
       <Text style={[styles.big, { marginBottom: 14 }]}>{t('tasks')} · {tasks?.filter(x => x.statusCode !== 'INSPECTED').length ?? 0}</Text>
       {offline && <Banner text={t('offline')} tone="info" />}

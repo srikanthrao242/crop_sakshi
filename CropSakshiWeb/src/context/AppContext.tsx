@@ -38,6 +38,7 @@ export const useApp = () => useContext(AppContext);
 
 const LANG_KEY = "cropsakshi.lang";
 const VILLAGE_KEY = "cropsakshi.village";
+const SEASON_KEY = "cropsakshi.season";
 
 export function AppProvider(props: PropsWithChildren) {
     const { user } = useAuth();
@@ -47,7 +48,15 @@ export function AppProvider(props: PropsWithChildren) {
     });
     setTrLang(lang);
     const [seasons, setSeasons] = useState<Season[]>([]);
-    const [seasonId, setSeasonId] = useState<string | null>(null);
+    // Remember the chosen season across reloads (per browser only); the season list still decides if it is valid.
+    const [seasonId, setSeasonIdRaw] = useState<string | null>(() => {
+        try { return localStorage.getItem(SEASON_KEY); } catch { return null; }
+    });
+    const setSeasonId = useCallback((id: string | null | ((p: string | null) => string | null)) => setSeasonIdRaw(prev => {
+        const next = typeof id === "function" ? id(prev) : id;
+        try { next ? localStorage.setItem(SEASON_KEY, next) : localStorage.removeItem(SEASON_KEY); } catch { /* ignore */ }
+        return next;
+    }), []);
     const [villages, setVillages] = useState<GeoUnit[]>([]);
     const [villageId, setVillageIdRaw] = useState<string | null>(() => {
         try { return localStorage.getItem(VILLAGE_KEY); } catch { return null; }
@@ -70,7 +79,10 @@ export function AppProvider(props: PropsWithChildren) {
                 setSeasons(s.payload);
                 // Default to the season whose window contains today, else the latest.
                 const today = new Date().toISOString().slice(0, 10);
-                const current = s.payload.find(x => x.startDate <= today && today <= x.endDate) ?? s.payload[0];
+                // Seasons overlap (Kharif runs to 30 Nov, Rabi starts 1 Oct): of those in progress, prefer the one whose
+                // booking is open, as the mobile app does.
+                const inProgress = s.payload.filter(x => x.startDate <= today && today <= x.endDate);
+                const current = inProgress.find(x => x.bookingOpen) ?? inProgress[0] ?? s.payload[0];
                 // Keep the previous choice only if it is still valid for this user (it survives sign-out / sign-in as someone else).
                 setSeasonId(prev => (prev && s.payload.some(x => x.id === prev) ? prev : current?.id ?? null));
                 setVillages(v.payload);

@@ -132,6 +132,7 @@ const CHECKS: Record<string, { tone: Tone; en: string; te: string; hint: string;
     EXCEEDS_PARCEL: { tone: "warning", en: "Area exceeds parcel", te: "విస్తీర్ణం ఎక్కువ", hint: "Insured area is larger than the parcel's mapped area.", hintTe: "బీమా విస్తీర్ణం భూమి కొలిచిన విస్తీర్ణం కంటే ఎక్కువ." },
     CONSISTENT: { tone: "good", en: "Matches register", te: "రిజిస్టర్‌తో సరిపోలింది", hint: "Matches the verified crop register.", hintTe: "ధృవీకరించిన పంట రిజిస్టర్‌తో సరిపోలింది." },
     SATELLITE_CONSISTENT: { tone: "good", en: "Matches satellite", te: "ఉపగ్రహంతో సరిపోలింది", hint: "Matches the model prediction (not yet verified).", hintTe: "మోడల్ అంచనాతో సరిపోలింది (ఇంకా ధృవీకరించలేదు)." },
+    SATELLITE_UNSURE: { tone: "neutral", en: "Not checked: satellite unsure", te: "తనిఖీ కాలేదు: ఉపగ్రహం ఖచ్చితంగా లేదు", hint: "The model was below 60% confident on this field, or cannot name the declared crop (e.g. soybean), so the satellite is not used as evidence. Rely on the register or an inspection.", hintTe: "ఈ పొలంపై మోడల్ నమ్మకం 60% కంటే తక్కువ, లేదా ప్రకటించిన పంట (ఉదా. సోయాబీన్) మోడల్‌కు తెలియదు, కాబట్టి ఉపగ్రహాన్ని సాక్ష్యంగా వాడలేదు. రిజిస్టర్ లేదా తనిఖీపై ఆధారపడండి." },
     OK: { tone: "good", en: "Area OK", te: "విస్తీర్ణం సరి", hint: "Insured area within the parcel area.", hintTe: "బీమా విస్తీర్ణం భూమి విస్తీర్ణంలోపే ఉంది." },
     UNVERIFIED: { tone: "neutral", en: "No evidence yet", te: "సాక్ష్యం లేదు", hint: "No verified crop and no usable prediction.", hintTe: "ధృవీకరించిన పంట లేదా ఉపయోగపడే అంచనా లేదు." },
     NO_GEOMETRY: { tone: "neutral", en: "No parcel area", te: "విస్తీర్ణం లేదు", hint: "Parcel has no mapped area to compare.", hintTe: "పోల్చడానికి భూమి విస్తీర్ణం లేదు." },
@@ -194,6 +195,7 @@ export function InsuranceTile() {
         { k: CHECKS.SATELLITE_MISMATCH[lang], v: flagged(bc, ["SATELLITE_MISMATCH"]), tone: "warning" as Tone },
         { k: CHECKS.EXCEEDS_PARCEL[lang], v: flagged(ba, ["EXCEEDS_PARCEL"]), tone: "warning" as Tone },
         { k: t("consistent"), v: flagged(bc, ["CONSISTENT", "SATELLITE_CONSISTENT"]), tone: "good" as Tone },
+        { k: lang === "te" ? "తనిఖీ కాలేదు" : "Not checked", v: flagged(bc, ["SATELLITE_UNSURE", "UNVERIFIED"]), tone: "neutral" as Tone },
     ];
     return (
         <Box sx={{ width: "100%", display: "flex", flexDirection: "column", p: 1 }}>
